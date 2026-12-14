@@ -341,7 +341,7 @@ html, body {
   right: 0;
   bottom: 0;
   overflow: hidden;
-  background: #07070A;
+  background: #040408;
 }
 
 /* Status bar handling */
@@ -375,7 +375,7 @@ input, textarea, select {
    RESET & BASE
 ════════════════════════════════════════════════ */
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
-html,body{height:100%;overflow:hidden;background:#07070A}
+html,body{height:100%;overflow:hidden;background:#040408}
 body{font-family:'Syne',sans-serif;color:#EEEEF5;-webkit-font-smoothing:antialiased}
 ::-webkit-scrollbar{width:3px;height:3px}
 ::-webkit-scrollbar-thumb{background:#1A1A24;border-radius:2px}
@@ -385,7 +385,7 @@ body{font-family:'Syne',sans-serif;color:#EEEEF5;-webkit-font-smoothing:antialia
    DESIGN TOKENS
 ════════════════════════════════════════════════ */
 :root{
-  --bg:#07070A; --s:#0E0E13; --s2:#131318; --s3:#17171D;
+  --bg:#040408; --s:#08090F; --s2:#0D0E16; --s3:#12131D;
   --b:#1A1A24; --b2:#22222F;
   --t1:#EEEEF5; --t2:#74748A; --t3:#363646;
   --paid:#2DD4A8; --paid-d:#0F9C7A; --paid-bg:rgba(45,212,168,.08); --paid-bd:rgba(45,212,168,.22);
@@ -399,7 +399,7 @@ body{font-family:'Syne',sans-serif;color:#EEEEF5;-webkit-font-smoothing:antialia
 /* ════════════════════════════════════════════════
    APP SHELL
 ════════════════════════════════════════════════ */
-#app{display:flex;flex-direction:column;height:100dvh;width:100vw;max-width:100vw;margin:0;position:fixed;top:0;left:0;right:0;bottom:0;overflow:hidden;background:#07070A}
+#app{display:flex;flex-direction:column;height:100dvh;width:100vw;max-width:100vw;margin:0;position:fixed;top:0;left:0;right:0;bottom:0;overflow:hidden;background:#040408}
 .view{display:none;position:relative;height:100%;width:100%;overflow:hidden}
 .view.active{display:block}
 .scroll-area{position:absolute;top:0;left:0;right:0;bottom:0;overflow-y:auto;overflow-x:hidden;padding:calc(64px + env(safe-area-inset-top, 0px)) 16px calc(98px + env(safe-area-inset-bottom, 0px))}
@@ -584,17 +584,17 @@ body{font-family:'Syne',sans-serif;color:#EEEEF5;-webkit-font-smoothing:antialia
   padding: calc(10px + env(safe-area-inset-top, 0px)) 16px 20px;
   z-index: 100;
   flex-shrink: 0;
-  /* Dark fade from top to bottom (upper side dark, fading down) */
+  /* Dark blurred fade from top to bottom */
   background: linear-gradient(
     180deg,
-    rgba(7, 7, 10, 0.96) 0%,
-    rgba(8, 8, 12, 0.88) 45%,
-    rgba(9, 9, 14, 0.55) 75%,
-    rgba(7, 7, 10, 0.0) 100%
+    rgba(3, 4, 8, 0.97) 0%,
+    rgba(5, 6, 11, 0.92) 48%,
+    rgba(6, 7, 13, 0.65) 78%,
+    rgba(4, 4, 8, 0.0) 100%
   );
-  /* Light subtle blur that softly fades downwards */
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  /* Deeper dark-blurred glass top bar fade */
+  backdrop-filter: blur(18px) saturate(160%) brightness(88%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%) brightness(88%);
   -webkit-mask-image: linear-gradient(to bottom, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 60%, rgba(0,0,0,0.6) 82%, transparent 100%);
   mask-image: linear-gradient(to bottom, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 60%, rgba(0,0,0,0.6) 82%, transparent 100%);
   border: none;
@@ -631,38 +631,38 @@ body{font-family:'Syne',sans-serif;color:#EEEEF5;-webkit-font-smoothing:antialia
 .hdr-icon{width:36px;height:36px;border-radius:12px;background:var(--s);border:1px solid var(--b);display:flex;align-items:center;justify-content:center;font-size:18px;flex-shrink:0;cursor:pointer}
 
 /* ════════════════════════════════════════════════
-   CARDS & HERO SECTION (LIQUID GLASS EFFECT)
+   CARDS & HERO SECTION (DARK-BLURRED LIQUID GLASS)
 ════════════════════════════════════════════════ */
 .card{
-  background: rgba(16, 16, 26, 0.52);
-  border: 1px solid rgba(255, 255, 255, 0.10);
+  background: rgba(8, 9, 16, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.09);
   border-radius: 20px;
   padding: 16px;
   position: relative;
   overflow: hidden;
   margin-bottom: 14px;
-  backdrop-filter: blur(20px) saturate(190%);
-  -webkit-backdrop-filter: blur(20px) saturate(190%);
+  backdrop-filter: blur(22px) saturate(160%) brightness(92%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%) brightness(92%);
   box-shadow: 
-    inset 0 1px 1.5px rgba(255, 255, 255, 0.14),
-    0 10px 30px rgba(0, 0, 0, 0.28);
+    inset 0 1px 1px rgba(255, 255, 255, 0.10),
+    0 12px 32px rgba(0, 0, 0, 0.42);
   transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease;
 }
 .card.hero-card, .scroll-area > .card:first-child{
   background: linear-gradient(
     135deg,
-    rgba(26, 24, 44, 0.62) 0%,
-    rgba(16, 16, 28, 0.70) 46%,
-    rgba(124, 111, 237, 0.14) 100%
+    rgba(16, 17, 32, 0.80) 0%,
+    rgba(7, 8, 15, 0.88) 54%,
+    rgba(90, 77, 214, 0.16) 100%
   );
   border: none !important;
   border-radius: 24px;
-  backdrop-filter: blur(40px) saturate(220%) contrast(105%) brightness(105%);
-  -webkit-backdrop-filter: blur(40px) saturate(220%) contrast(105%) brightness(105%);
+  backdrop-filter: blur(36px) saturate(180%) contrast(106%) brightness(90%);
+  -webkit-backdrop-filter: blur(36px) saturate(180%) contrast(106%) brightness(90%);
   box-shadow: 
-    0 22px 50px -10px rgba(0, 0, 0, 0.58),
-    0 6px 22px rgba(0, 0, 0, 0.35),
-    0 0 34px rgba(124, 111, 237, 0.16);
+    0 22px 50px -10px rgba(0, 0, 0, 0.72),
+    0 6px 22px rgba(0, 0, 0, 0.45),
+    0 0 34px rgba(124, 111, 237, 0.14);
   position: relative;
   overflow: hidden;
 }
@@ -1445,12 +1445,12 @@ body{font-family:'Syne',sans-serif;color:#EEEEF5;-webkit-font-smoothing:antialia
 .moverlay {
   position: fixed;
   inset: 0;
-  background: rgba(4, 4, 8, 0.76);
+  background: rgba(2, 3, 7, 0.82);
   z-index: 4000;
   display: flex;
   align-items: flex-end;
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(18px) brightness(86%);
+  backdrop-filter: blur(18px) brightness(86%);
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
@@ -1472,9 +1472,9 @@ body{font-family:'Syne',sans-serif;color:#EEEEF5;-webkit-font-smoothing:antialia
 }
 .msheet {
   background: var(--s);
-  background: linear-gradient(180deg, rgba(22, 22, 32, 0.96) 0%, rgba(14, 14, 20, 0.98) 100%);
-  -webkit-backdrop-filter: blur(28px) saturate(180%);
-  backdrop-filter: blur(28px) saturate(180%);
+  background: linear-gradient(180deg, rgba(11, 12, 22, 0.94) 0%, rgba(5, 6, 11, 0.98) 100%);
+  -webkit-backdrop-filter: blur(32px) saturate(165%) brightness(90%);
+  backdrop-filter: blur(32px) saturate(165%) brightness(90%);
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-bottom: none;
   border-radius: 26px 26px 0 0;
@@ -1964,15 +1964,15 @@ select option{background:var(--s)}
   z-index: 1000;
   box-sizing: border-box;
 
-  /* Frosted Liquid Glass Background — Ultra-clean translucency */
+  /* Dark-Blurred Liquid Glass Capsule */
   background: linear-gradient(
     135deg,
-    rgba(20, 20, 32, 0.45) 0%,
-    rgba(14, 14, 24, 0.35) 50%,
-    rgba(10, 10, 18, 0.40) 100%
+    rgba(10, 11, 21, 0.76) 0%,
+    rgba(6, 7, 14, 0.80) 50%,
+    rgba(4, 5, 10, 0.86) 100%
   );
-  backdrop-filter: blur(24px) saturate(190%) contrast(105%) brightness(112%);
-  -webkit-backdrop-filter: blur(24px) saturate(190%) contrast(105%) brightness(112%);
+  backdrop-filter: blur(28px) saturate(165%) contrast(106%) brightness(88%);
+  -webkit-backdrop-filter: blur(28px) saturate(165%) contrast(106%) brightness(88%);
   
   /* Liquid glass specular borders & floating elevation */
   border: 1px solid rgba(255, 255, 255, 0.16);
@@ -2040,13 +2040,13 @@ select option{background:var(--s)}
   color: #FFFFFF;
   background: linear-gradient(
     135deg,
-    rgba(255, 255, 255, 0.20) 0%,
-    rgba(255, 255, 255, 0.08) 50%,
-    rgba(255, 255, 255, 0.14) 100%
+    rgba(255, 255, 255, 0.14) 0%,
+    rgba(12, 14, 26, 0.46) 50%,
+    rgba(255, 255, 255, 0.10) 100%
   );
-  -webkit-backdrop-filter: blur(16px) saturate(180%) brightness(115%);
-  backdrop-filter: blur(16px) saturate(180%) brightness(115%);
-  border: 1px solid rgba(255, 255, 255, 0.28);
+  -webkit-backdrop-filter: blur(18px) saturate(160%) brightness(94%);
+  backdrop-filter: blur(18px) saturate(160%) brightness(94%);
+  border: 1px solid rgba(255, 255, 255, 0.22);
   box-shadow: 
     inset 0 1px 1.5px 0 rgba(255, 255, 255, 0.50),
     inset 0 -1px 1px 0 rgba(0, 0, 0, 0.20),
@@ -2709,9 +2709,9 @@ button, .ss-btn, .nitem, .pill, .fchip, .more-row, .cfl-row, .entry-item, .clien
 .univ-search-backdrop {
   position: absolute;
   inset: 0;
-  background: rgba(4, 4, 9, 0.55);
-  backdrop-filter: blur(6px) saturate(140%);
-  -webkit-backdrop-filter: blur(6px) saturate(140%);
+  background: rgba(2, 3, 7, 0.72);
+  backdrop-filter: blur(16px) saturate(140%) brightness(85%);
+  -webkit-backdrop-filter: blur(16px) saturate(140%) brightness(85%);
   opacity: 0;
   transition: opacity 0.28s cubic-bezier(0.4, 0, 0.2, 1);
 }
@@ -2732,7 +2732,9 @@ button, .ss-btn, .nitem, .pill, .fchip, .more-row, .cfl-row, .entry-item, .clien
   box-sizing: border-box;
   margin-top: calc(env(safe-area-inset-top, 0px) + 8px);
   border-radius: 24px;
-  background: linear-gradient(160deg, rgba(18, 18, 28, 0.98) 0%, rgba(10, 10, 18, 0.99) 100%);
+  background: linear-gradient(160deg, rgba(10, 11, 20, 0.96) 0%, rgba(5, 6, 12, 0.99) 100%);
+  -webkit-backdrop-filter: blur(26px) saturate(160%);
+  backdrop-filter: blur(26px) saturate(160%);
   border: 1.5px solid rgba(255, 255, 255, 0.1);
   box-shadow:
     0 24px 80px rgba(0, 0, 0, 0.75),

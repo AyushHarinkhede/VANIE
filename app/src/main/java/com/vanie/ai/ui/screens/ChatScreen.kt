@@ -9,7 +9,6 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
@@ -18,7 +17,6 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -37,10 +35,15 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -198,38 +201,42 @@ fun ChatScreen(
 
         // Dynamic Animated Typing Container Feedback & Surface Properties
         val isTyping = textState.isNotBlank()
-        val containerColor by animateColorAsState(
-            targetValue = if (isTyping) {
-                MaterialTheme.colorScheme.surfaceContainerHigh
-            } else {
-                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f)
-            },
-            animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing),
-            label = "inputContainerColor"
-        )
         val barElevation by animateDpAsState(
             targetValue = if (isTyping) 8.dp else 4.dp,
             animationSpec = spring(stiffness = Spring.StiffnessLow),
             label = "barElevation"
         )
 
-        // Floating Liquid Glass Redesigned Input Action Bar
+        // Floating Dark-Blurred Liquid Glass Redesigned Input Action Bar
+        val barShape = RoundedCornerShape(32.dp)
         Surface(
             tonalElevation = barElevation,
             shadowElevation = barElevation,
-            shape = RoundedCornerShape(32.dp),
-            color = containerColor,
+            shape = barShape,
+            color = Color.Transparent,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 10.dp, vertical = 8.dp)
                 .navigationBarsPadding()
+                .clip(barShape)
+                .border(
+                    width = 1.dp,
+                    color = Color.White.copy(alpha = if (isTyping) 0.24f else 0.14f),
+                    shape = barShape
+                )
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 6.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            Box(modifier = Modifier.fillMaxWidth()) {
+                DarkBlurredSurfaceLayer(
+                    topTint = Color(0xFF0C1022).copy(alpha = 0.84f),
+                    bottomTint = Color(0xFF04050B).copy(alpha = 0.94f),
+                    glowTint = AccentCyan.copy(alpha = 0.16f)
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                 // Water Drop Attach File Button
                 IconButton(
                     onClick = {
@@ -349,6 +356,7 @@ fun ChatScreen(
                     }
                 }
             }
+            }
         }
     }
 }
@@ -388,27 +396,38 @@ fun GlassmorphicChatBubble(
         }
     }
 
+    val bubbleShape = RoundedCornerShape(
+        topStart = 22.dp,
+        topEnd = 22.dp,
+        bottomStart = if (isUser) 22.dp else 6.dp,
+        bottomEnd = if (isUser) 6.dp else 22.dp
+    )
+
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = alignment
     ) {
         Surface(
-            shape = RoundedCornerShape(
-                topStart = 22.dp,
-                topEnd = 22.dp,
-                bottomStart = if (isUser) 22.dp else 6.dp,
-                bottomEnd = if (isUser) 6.dp else 22.dp
-            ),
-            color = if (isUser) {
-                MaterialTheme.colorScheme.primaryContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f)
-            },
-            tonalElevation = if (isUser) 3.dp else 1.dp,
-            shadowElevation = if (isUser) 2.dp else 0.dp,
-            modifier = Modifier.widthIn(max = 310.dp)
+            shape = bubbleShape,
+            color = Color.Transparent,
+            tonalElevation = 0.dp,
+            shadowElevation = if (isUser) 4.dp else 2.dp,
+            modifier = Modifier
+                .widthIn(max = 310.dp)
+                .clip(bubbleShape)
+                .border(
+                    width = 1.dp,
+                    color = if (isUser) AccentCyan.copy(alpha = 0.34f) else Color.White.copy(alpha = 0.14f),
+                    shape = bubbleShape
+                )
         ) {
-            Column(modifier = Modifier.padding(14.dp)) {
+            Box {
+                DarkBlurredSurfaceLayer(
+                    topTint = if (isUser) Color(0xFF102038).copy(alpha = 0.84f) else Color(0xFF0C101E).copy(alpha = 0.84f),
+                    bottomTint = if (isUser) Color(0xFF050B16).copy(alpha = 0.93f) else Color(0xFF04050B).copy(alpha = 0.93f),
+                    glowTint = if (isUser) AccentCyan.copy(alpha = 0.18f) else AccentPurple.copy(alpha = 0.16f)
+                )
+                Column(modifier = Modifier.padding(14.dp)) {
                 // Header badge for VANIE responses
                 if (!isUser) {
                     Row(
@@ -525,6 +544,7 @@ fun GlassmorphicChatBubble(
                     }
                 }
             }
+            }
         }
     }
 }
@@ -542,34 +562,79 @@ fun ThinkingIndicator() {
         label = "dotAlpha"
     )
 
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
+    val chipShape = RoundedCornerShape(22.dp)
+    Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(22.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f))
-            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .clip(chipShape)
+            .border(1.dp, Color.White.copy(alpha = 0.14f), chipShape)
     ) {
-        Image(
-            painter = painterResource(id = R.drawable.vanie),
-            contentDescription = null,
-            modifier = Modifier.size(18.dp)
+        DarkBlurredSurfaceLayer(
+            topTint = Color(0xFF0C101E).copy(alpha = 0.84f),
+            bottomTint = Color(0xFF04050B).copy(alpha = 0.93f),
+            glowTint = AccentPurple.copy(alpha = 0.16f)
         )
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-            text = "VANIE is thinking...",
-            fontSize = 13.sp,
-            color = AccentCyan,
-            fontFamily = FontFamily.Monospace,
-            fontWeight = FontWeight.Medium
-        )
-        Spacer(modifier = Modifier.width(6.dp))
-        Box(
-            modifier = Modifier
-                .size(6.dp)
-                .clip(CircleShape)
-                .background(AccentPurple.copy(alpha = dotAlpha))
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+        ) {
+            Image(
+                painter = painterResource(id = R.drawable.vanie),
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = "VANIE is thinking...",
+                fontSize = 13.sp,
+                color = AccentCyan,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Medium
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(AccentPurple.copy(alpha = dotAlpha))
+            )
+        }
     }
+}
+
+@Composable
+private fun BoxScope.DarkBlurredSurfaceLayer(
+    topTint: Color,
+    bottomTint: Color,
+    glowTint: Color
+) {
+    Box(
+        modifier = Modifier
+            .matchParentSize()
+            .zIndex(-1f)
+            .background(Brush.verticalGradient(listOf(topTint, bottomTint)))
+            .blur(16.dp, edgeTreatment = BlurredEdgeTreatment.Rectangle)
+            .drawWithCache {
+                onDrawBehind {
+                    val center = Offset(size.width * 0.25f, size.height * 0.2f)
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(glowTint, Color.Transparent),
+                            center = center,
+                            radius = size.maxDimension * 0.85f
+                        ),
+                        radius = size.maxDimension * 0.85f,
+                        center = center
+                    )
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.26f)),
+                            startY = size.height * 0.55f,
+                            endY = size.height
+                        )
+                    )
+                }
+            }
+    )
 }
 
 

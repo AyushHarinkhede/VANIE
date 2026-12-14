@@ -31,7 +31,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -261,8 +264,8 @@ fun VanieVoiceOverlay(
             },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             shape = RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp),
-            containerColor = Color(0xFF0D1117).copy(alpha = 0.95f),
-            scrimColor = Color.Black.copy(alpha = 0.6f)
+            containerColor = Color(0xFF05070E).copy(alpha = 0.94f),
+            scrimColor = Color.Black.copy(alpha = 0.78f)
         ) {
             Column(
                 modifier = Modifier
@@ -280,14 +283,29 @@ fun VanieVoiceOverlay(
 
                 Spacer(modifier = Modifier.height(28.dp))
 
-                // Clean Live Subtitle Transcript Display
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = Color.White.copy(alpha = 0.07f),
+                // Clean Dark-Blurred Live Subtitle Transcript Display
+                val transcriptShape = RoundedCornerShape(24.dp)
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 4.dp)
+                        .clip(transcriptShape)
+                        .border(1.dp, Color.White.copy(alpha = 0.14f), transcriptShape)
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .zIndex(-1f)
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        Color(0xFF0C101F).copy(alpha = 0.84f),
+                                        Color(0xFF04050B).copy(alpha = 0.94f)
+                                    )
+                                )
+                            )
+                            .blur(16.dp, edgeTreatment = BlurredEdgeTreatment.Rectangle)
+                    )
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
