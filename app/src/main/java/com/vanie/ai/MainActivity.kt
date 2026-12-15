@@ -46,7 +46,15 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
 import com.google.gson.Gson
 import com.google.gson.JsonObject
+import com.google.gson.reflect.TypeToken
+import com.vanie.ai.api.ApiProvider
+import com.vanie.ai.api.ApiSettingsSnapshot
+import com.vanie.ai.api.ChatHistoryTurn
+import com.vanie.ai.api.VanieApiConfig
+import com.vanie.ai.api.VanieOnlineApiClient
 import com.vanie.ai.control.VanieDeviceController
+import com.vanie.ai.control.VanieStopwatch
+import com.vanie.ai.control.VanieTaskManager
 import com.vanie.ai.nlp.ActionCommand
 import com.vanie.ai.notification.VanieNotificationService
 import com.vanie.ai.python.VaniePythonBridge
@@ -73,6 +81,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private lateinit var pythonBridge: VaniePythonBridge
     private lateinit var deviceController: VanieDeviceController
     private lateinit var telephonyController: VanieTelephonyController
+    private lateinit var apiConfig: VanieApiConfig
+    private lateinit var onlineApiClient: VanieOnlineApiClient
+    private val aiChatHistory = mutableListOf<ChatHistoryTurn>()
     private val callReceiver = VanieCallReceiver()
 
     private var textToSpeech: TextToSpeech? = null
@@ -87,8 +98,15 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             Manifest.permission.READ_CONTACTS,
             Manifest.permission.SEND_SMS,
             Manifest.permission.READ_PHONE_STATE,
+            Manifest.permission.READ_CALL_LOG,
             Manifest.permission.VIBRATE
         )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            list.add(Manifest.permission.ANSWER_PHONE_CALLS)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            list.add(Manifest.permission.BLUETOOTH_CONNECT)
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             list.add(Manifest.permission.POST_NOTIFICATIONS)
         }
@@ -122,6 +140,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
         enableHighRefreshRate()
 
+        VanieTaskManager.init(this)
+        apiConfig = VanieApiConfig(this)
+        onlineApiClient = VanieOnlineApiClient(this)
         pythonBridge = VaniePythonBridge(this)
         deviceController = VanieDeviceController(this)
         telephonyController = VanieTelephonyController(this)
@@ -447,29 +468,103 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             }
         }
 
-        // ── VANIE Neural AI Processing Bridge ──
+        // ── VANIE Hybrid Offline-First + Online AI Processing Bridge ──
         @JavascriptInterface
         fun processAI(query: String) {
             lifecycleScope.launch(Dispatchers.IO) {
                 try {
                     val pyResult = pythonBridge.processWithPython(query)
-                    var responseText = pyResult.responseText
+                    var finalResponse = pyResult.responseText
+                    var finalIntent = pyResult.intent
+                    var finalAction = pyResult.actionCommand
+                    var finalTarget = pyResult.targetName
+                    var finalMessage = pyResult.messageBody
+                    var responseSource = "offline_npu"
+
+                    val settings = apiConfig.load()
+                    val hasInternet = onlineApiClient.isNetworkAvailable()
+
+                    // 1. Live Weather Enrichment (Open-Meteo API, no API key required)
+                    if (pyResult.intent == "weather" && settings.weatherApiEnabled && hasInternet) {
+                        val weatherRes = onlineApiClient.fetchLiveWeather(query)
+                        if (weatherRes.success && weatherRes.reply.isNotBlank()) {
+                            finalResponse = weatherRes.reply
+                            responseSource = "weather_api"
+                        }
+                    } else if (
+                        pyResult.actionCommand == ActionCommand.NONE &&
+                        pyResult.intent in setOf("general", "science_space", "tech_ai", "study_work")
+                    ) {
+                        // 2. Unknown / Deep Knowledge Query -> Route to Online AI API (or free web fallback)
+                        val providerEnum = ApiProvider.fromId(settings.provider)
+                        val hasAiCredentials = settings.onlineAiEnabled &&
+                            (settings.apiKey.isNotBlank() || providerEnum == ApiProvider.CUSTOM)
+
+                        if (hasAiCredentials && hasInternet) {
+                            val historyCopy = synchronized(aiChatHistory) { aiChatHistory.toList() }
+                            val deviceCtx = "Battery ${deviceController.getBatteryPercentage()}%, " +
+                                "Audio ${deviceController.getRingerModeName()}, " +
+                                "Brightness ${deviceController.getScreenBrightnessPercent()}%, " +
+                                "Volume ${deviceController.getVolumePercent()}%, " +
+                                "Torch ${if (deviceController.isTorchEnabled()) "ON" else "OFF"}"
+                            val aiRes = onlineApiClient.queryOnlineAi(
+                                query = query,
+                                settings = settings,
+                                history = historyCopy,
+                                deviceContextSummary = deviceCtx
+                            )
+                            if (aiRes.success && aiRes.reply.isNotBlank()) {
+                                finalResponse = aiRes.reply
+                                finalAction = VaniePythonBridge.resolveExactActionTag(aiRes.action)
+                                finalTarget = aiRes.targetName
+                                finalMessage = aiRes.messageBody
+                                finalIntent = "online_ai"
+                                responseSource = "online_ai"
+                            } else if (settings.webFallbackEnabled && pyResult.intent == "general") {
+                                val webRes = onlineApiClient.fetchInstantKnowledge(query)
+                                if (webRes.success && webRes.reply.isNotBlank()) {
+                                    finalResponse = webRes.reply
+                                    finalIntent = "web_api"
+                                    responseSource = "web_api"
+                                } else if (!aiRes.error.isNullOrBlank()) {
+                                    finalResponse = "⚠️ ${aiRes.error}\n\n${pyResult.responseText}"
+                                }
+                            } else if (pyResult.intent == "general" && !aiRes.error.isNullOrBlank()) {
+                                finalResponse = "⚠️ ${aiRes.error}\n\n${pyResult.responseText}"
+                            }
+                        } else if (pyResult.intent == "general" && settings.webFallbackEnabled && hasInternet) {
+                            val webRes = onlineApiClient.fetchInstantKnowledge(query)
+                            if (webRes.success && webRes.reply.isNotBlank()) {
+                                finalResponse = webRes.reply
+                                finalIntent = "web_api"
+                                responseSource = "web_api"
+                            }
+                        }
+                    }
 
                     // Execute corresponding hardware or telephony actions
                     withContext(Dispatchers.Main) {
                         try {
-                            val actionFeedback = executeAction(pyResult.actionCommand, pyResult.targetName, pyResult.messageBody)
+                            val actionFeedback = executeAction(finalAction, finalTarget, finalMessage)
                             if (!actionFeedback.isNullOrBlank()) {
-                                responseText = actionFeedback
+                                finalResponse = actionFeedback
                             }
                         } catch (e: Exception) {
                             e.printStackTrace()
                         }
 
+                        synchronized(aiChatHistory) {
+                            aiChatHistory.add(ChatHistoryTurn("user", query))
+                            aiChatHistory.add(ChatHistoryTurn("assistant", finalResponse))
+                            while (aiChatHistory.size > 12) {
+                                aiChatHistory.removeAt(0)
+                            }
+                        }
+
                         // Speak out loud via TTS (strip emojis/markdown symbols first)
                         if (isTtsReady) {
                             try {
-                                val cleanSpeech = VanieTtsUtils.cleanTextForTts(responseText)
+                                val cleanSpeech = VanieTtsUtils.cleanTextForTts(finalResponse)
                                 if (cleanSpeech.isNotBlank()) {
                                     textToSpeech?.speak(cleanSpeech, TextToSpeech.QUEUE_FLUSH, null, "VanieResponse")
                                 }
@@ -480,13 +575,13 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
                         // Dispatch JSON back to WebView
                         val json = JsonObject()
-                        json.addProperty("responseText", responseText)
-                        json.addProperty("intent", pyResult.intent)
+                        json.addProperty("responseText", finalResponse)
+                        json.addProperty("intent", finalIntent)
                         json.addProperty("confidence", pyResult.confidence)
-                        json.addProperty("actionCommand", pyResult.actionCommand.name)
+                        json.addProperty("actionCommand", finalAction.name)
+                        json.addProperty("source", responseSource)
 
-                        val gson = Gson()
-                        val jsonString = gson.toJson(json)
+                        val jsonString = Gson().toJson(json)
                         webView.evaluateJavascript("window.onVanieAIResponse($jsonString);", null)
                     }
                 } catch (e: Exception) {
@@ -495,8 +590,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                         val fallback = "I processed your command offline with zero latency."
                         val json = JsonObject()
                         json.addProperty("responseText", fallback)
-                        val gson = Gson()
-                        val jsonString = gson.toJson(json)
+                        json.addProperty("source", "offline_npu")
+                        val jsonString = Gson().toJson(json)
                         webView.evaluateJavascript("window.onVanieAIResponse($jsonString);", null)
                     }
                 }
@@ -697,13 +792,133 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
         @JavascriptInterface
         fun sendSms(number: String, message: String): String {
-            telephonyController.sendSms(number, message)
-            return "SMS queued for $number"
+            return telephonyController.sendSms(number, message)
         }
 
         @JavascriptInterface
         fun sendWhatsAppMessage(contact: String, message: String): String {
             return telephonyController.prepareWhatsAppDraft(contact, message)
+        }
+
+        // ── Extended Control Center, Permissions & Online API Bridges ──
+        @JavascriptInterface
+        fun setVolume(percent: Int): String {
+            return deviceController.setVolumePercent(percent)
+        }
+
+        @JavascriptInterface
+        fun getVolume(): Int {
+            return deviceController.getVolumePercent()
+        }
+
+        @JavascriptInterface
+        fun getBrightness(): Int {
+            return deviceController.getScreenBrightnessPercent()
+        }
+
+        @JavascriptInterface
+        fun toggleBluetooth(enable: Boolean): String {
+            return deviceController.setBluetoothMode(enable)
+        }
+
+        @JavascriptInterface
+        fun openWifiPanel(): Boolean {
+            return deviceController.openWifiPanel()
+        }
+
+        @JavascriptInterface
+        fun openInternetPanel(): Boolean {
+            return deviceController.openInternetPanel()
+        }
+
+        @JavascriptInterface
+        fun openVolumePanel(): Boolean {
+            return deviceController.openVolumePanel()
+        }
+
+        @JavascriptInterface
+        fun openHotspotSettings(): Boolean {
+            return deviceController.openHotspotSettings()
+        }
+
+        @JavascriptInterface
+        fun openAirplaneSettings(): Boolean {
+            return deviceController.openAirplaneSettings()
+        }
+
+        @JavascriptInterface
+        fun openLocationSettings() {
+            deviceController.openLocationSettings()
+        }
+
+        @JavascriptInterface
+        fun getPermissionStatus(): String {
+            return deviceController.getPermissionStatusJson()
+        }
+
+        @JavascriptInterface
+        fun openSpecialPermission(type: String): Boolean {
+            return deviceController.openSpecialPermissionSetting(type)
+        }
+
+        @JavascriptInterface
+        fun requestAllRuntimePermissions() {
+            runOnUiThread {
+                requestRequiredPermissions()
+            }
+        }
+
+        @JavascriptInterface
+        fun triggerAccessibilityAction(action: String): String {
+            return deviceController.triggerAccessibilityAction(action).second
+        }
+
+        @JavascriptInterface
+        fun getApiConfig(): String {
+            return apiConfig.getPublicConfigJson()
+        }
+
+        @JavascriptInterface
+        fun saveApiConfig(jsonConfig: String): String {
+            apiConfig.updateFromJson(jsonConfig)
+            return apiConfig.getPublicConfigJson()
+        }
+
+        @JavascriptInterface
+        fun testApiConnection(jsonOverride: String?) {
+            lifecycleScope.launch(Dispatchers.IO) {
+                val snapshot = try {
+                    val saved = apiConfig.load()
+                    if (!jsonOverride.isNullOrBlank()) {
+                        val mapType = object : TypeToken<Map<String, Any?>>() {}.type
+                        val incoming: Map<String, Any?> = Gson().fromJson(jsonOverride, mapType) ?: emptyMap()
+                        val rawKey = (incoming["apiKey"] as? String)?.trim()
+                        val resolvedKey = if (!rawKey.isNullOrEmpty() && !rawKey.contains("••••")) rawKey else saved.apiKey
+                        val pId = (incoming["provider"] as? String) ?: saved.provider
+                        val prov = ApiProvider.fromId(pId)
+                        ApiSettingsSnapshot(
+                            onlineAiEnabled = (incoming["onlineAiEnabled"] as? Boolean) ?: saved.onlineAiEnabled,
+                            provider = prov.id,
+                            apiKey = resolvedKey,
+                            model = (incoming["model"] as? String)?.trim()?.ifBlank { prov.defaultModel } ?: saved.effectiveModel(),
+                            customBaseUrl = (incoming["customBaseUrl"] as? String)?.trim() ?: saved.customBaseUrl,
+                            weatherApiEnabled = (incoming["weatherApiEnabled"] as? Boolean) ?: saved.weatherApiEnabled,
+                            webFallbackEnabled = (incoming["webFallbackEnabled"] as? Boolean) ?: saved.webFallbackEnabled,
+                            systemPromptExtra = (incoming["systemPromptExtra"] as? String)?.trim() ?: saved.systemPromptExtra
+                        )
+                    } else {
+                        saved
+                    }
+                } catch (_: Exception) {
+                    apiConfig.load()
+                }
+
+                val testRes = onlineApiClient.testApiConnection(snapshot)
+                val jsonString = Gson().toJson(testRes)
+                withContext(Dispatchers.Main) {
+                    webView.evaluateJavascript("if(window.onVanieApiTestResult) window.onVanieApiTestResult($jsonString);", null)
+                }
+            }
         }
 
         // ── Native Persistent Flash Disk Key-Value Storage ──
@@ -897,7 +1112,10 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             when (action) {
                 ActionCommand.TORCH_ON -> deviceController.setTorchMode(true)
                 ActionCommand.TORCH_OFF -> deviceController.setTorchMode(false)
-                ActionCommand.WIFI_ON, ActionCommand.WIFI_OFF -> deviceController.openWifiSettings()
+                ActionCommand.WIFI_ON, ActionCommand.WIFI_OFF -> deviceController.openWifiPanel()
+                ActionCommand.INTERNET_PANEL -> deviceController.openInternetPanel()
+                ActionCommand.HOTSPOT_SETTINGS -> deviceController.openHotspotSettings()
+                ActionCommand.AIRPLANE_SETTINGS -> deviceController.openAirplaneSettings()
                 ActionCommand.BLUETOOTH_ON -> return deviceController.setBluetoothMode(true)
                 ActionCommand.BLUETOOTH_OFF -> return deviceController.setBluetoothMode(false)
                 ActionCommand.DND_ON -> deviceController.setDoNotDisturb(true)
@@ -909,7 +1127,14 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     val pct = targetName?.filter { it.isDigit() }?.toIntOrNull() ?: 75
                     deviceController.setScreenBrightness(pct)
                 }
-                ActionCommand.LAUNCH_APP -> if (!targetName.isNullOrBlank()) deviceController.launchApp(targetName)
+                ActionCommand.SET_VOLUME -> {
+                    val pct = targetName?.filter { it.isDigit() }?.toIntOrNull() ?: 60
+                    return deviceController.setVolumePercent(pct)
+                }
+                ActionCommand.LAUNCH_APP -> {
+                    val appTarget = targetName ?: messageBody
+                    if (!appTarget.isNullOrBlank()) deviceController.launchApp(appTarget)
+                }
                 ActionCommand.ALARM, ActionCommand.SET_ALARM -> {
                     val parts = targetName?.split(":")
                     val hour = parts?.getOrNull(0)?.trim()?.toIntOrNull() ?: 7
@@ -938,6 +1163,12 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     val seconds = targetName?.filter { it.isDigit() }?.toIntOrNull() ?: 300
                     deviceController.setTimer(seconds, "VANIE Timer")
                 }
+                ActionCommand.START_STOPWATCH -> return VanieStopwatch.start()
+                ActionCommand.PAUSE_STOPWATCH -> return VanieStopwatch.pause()
+                ActionCommand.RESET_STOPWATCH -> return VanieStopwatch.reset()
+                ActionCommand.ADD_TASK -> return VanieTaskManager.addTask(messageBody ?: targetName ?: "")
+                ActionCommand.SHOW_TASKS -> return VanieTaskManager.getTasks()
+                ActionCommand.CLEAR_TASKS -> return VanieTaskManager.clearTasks()
                 ActionCommand.BATTERY, ActionCommand.GET_DETAILED_BATTERY -> {
                     return deviceController.getDetailedBatteryInfo()
                 }
@@ -952,6 +1183,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 ActionCommand.SEND_WHATSAPP -> return telephonyController.prepareWhatsAppDraft(targetName, messageBody)
                 ActionCommand.SEND_WHATSAPP_CALL -> return telephonyController.makeWhatsAppCall(targetName)
                 ActionCommand.CONFIRM_SEND_DRAFT -> return telephonyController.confirmAndSendPendingDraft()
+                ActionCommand.CANCEL_DRAFT -> return telephonyController.cancelPendingDraft()
                 ActionCommand.ANSWER_CALL -> callReceiver.answerCall(this)
                 ActionCommand.REJECT_CALL -> callReceiver.cutCall(this)
                 ActionCommand.LOCATION_INFO -> deviceController.openLocationSettings()
@@ -964,6 +1196,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 ActionCommand.OPEN_MAPS -> deviceController.openMaps()
                 ActionCommand.OPEN_PLAYSTORE -> deviceController.openPlayStore()
                 ActionCommand.OPEN_CALCULATOR -> deviceController.openCalculator()
+                ActionCommand.QUICK_SETTINGS -> return deviceController.triggerAccessibilityAction("quick_settings").second
+                ActionCommand.NOTIFICATIONS_PANEL -> return deviceController.triggerAccessibilityAction("notifications").second
+                ActionCommand.TAKE_SCREENSHOT -> return deviceController.triggerAccessibilityAction("screenshot").second
+                ActionCommand.LOCK_SCREEN -> return deviceController.triggerAccessibilityAction("lock_screen").second
+                ActionCommand.GO_HOME -> return deviceController.triggerAccessibilityAction("home").second
                 else -> {}
             }
         } catch (e: Exception) {

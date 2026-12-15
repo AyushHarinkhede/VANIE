@@ -224,27 +224,52 @@ class VANIEEnhanced:
             },
             'intents': {
                 # ── Hardware & Controls ──
-                'torch_on': r'\b(torch on|flashlight on|flash on|turn on torch|turn on flashlight|light on|लाइट चालू|लाइट ऑन|टॉर्च ऑन|टॉर्च चालू|light jalao|torch jalao)\b',
                 'torch_off': r'\b(torch off|flashlight off|flash off|turn off torch|turn off flashlight|light off|लाइट बंद|लाइट ऑफ|टॉर्च ऑफ|टॉर्च बंद|light band karo|torch band karo)\b',
+                'torch_on': r'\b(torch on|flashlight on|flash on|turn on torch|turn on flashlight|light on|लाइट चालू|लाइट ऑन|टॉर्च ऑन|टॉर्च चालू|light jalao|torch jalao)\b',
+                'brightness': r'\b(brightness|screen light|display light|ब्राइटनेस|रोशनी|chamkila)\b',
                 'wifi_on': r'\b(wifi on|turn on wifi|enable wifi|वाईफाई ऑन|वाईफाई चालू|wifi chalu karo)\b',
                 'wifi_off': r'\b(wifi off|turn off wifi|disable wifi|वाईफाई ऑफ|वाईफाई बंद|wifi band karo)\b',
+                'internet_panel': r'\b(mobile data|cellular data|internet panel|internet settings|data on|data off|net on|net off)\b',
+                'hotspot_settings': r'\b(hotspot|mobile hotspot|tethering|wifi hotspot)\b',
+                'airplane_settings': r'\b(airplane mode|flight mode|aeroplane mode)\b',
                 'bluetooth_on': r'\b(bluetooth on|turn on bluetooth|enable bluetooth|ब्लूटूथ ऑन|ब्लूटूथ चालू|bluetooth chalu karo)\b',
                 'bluetooth_off': r'\b(bluetooth off|turn off bluetooth|disable bluetooth|ब्लूटूथ ऑफ|ब्लूटूथ बंद|bluetooth band karo)\b',
-                'brightness': r'\b(brightness|screen light|display light|ब्राइटनेस|रोशनी|chamkila)\b',
-                'dnd_on': r'\b(dnd on|do not disturb on|silent phone|डीएनडी चालू|डिस्टर्ब न करें|dnd chalu karo)\b',
+                'dnd_on': r'\b(dnd on|do not disturb on|डीएनडी चालू|डिस्टर्ब न करें|dnd chalu karo)\b',
                 'dnd_off': r'\b(dnd off|do not disturb off|डीएनडी बंद|dnd band karo)\b',
-                'mode_silent': r'\b(silent mode|phone silent|साइलेंट मोड|साइलेंट करो)\b',
+                'mode_silent': r'\b(silent mode|phone silent|silent phone|साइलेंट मोड|साइलेंट करो)\b',
                 'mode_vibrate': r'\b(vibrate mode|phone vibrate|वाइब्रेट मोड|वाइब्रेट करो)\b',
                 'mode_ring': r'\b(ring mode|normal mode|sound mode|रिंग मोड|रिंगर ऑन)\b',
+                'volume_set': r'\b((?:set\s+)?volume\s+(?:to\s+)?\d+%?|sound\s+(?:at|to)\s+\d+%?)\b',
+                'volume_up': r'\b(volume up|increase volume|louder|volume badhao|awaaz badhao|sound up)\b',
+                'volume_down': r'\b(volume down|decrease volume|lower volume|volume kam|awaaz kam|sound down)\b',
+                'volume_mute': r'\b(mute|mute media|volume mute|awaaz band|sound off)\b',
+                'quick_settings': r'\b(quick settings|control panel|control center|toggle panel)\b',
+                'notifications_panel': r'\b(open notifications|notification panel|notification shade|notifications kholo)\b',
+                'take_screenshot': r'\b(take screenshot|screenshot|screen capture|screenshot lo)\b',
+                'lock_screen': r'\b(lock screen|lock phone|lock the phone|phone lock karo|screen lock)\b',
                 'battery_status': r'\b(battery|charging|charge|battery kitni hai|battery percentage|बैटरी|चार्जिंग)\b',
+                'notification_read': r'\b(read notifications?|unread notifications?|unread messages?|kya notification|notifications? padho)\b',
+                'get_network_info': r'\b(network info|network status|sim info|operator|signal|internet status|4g|5g|wifi status)\b',
+                'location_info': r'\b(location|gps settings|my location|gps)\b',
 
                 # ── Telephony & Messaging ──
+                'confirm_send': r'^\s*(send it|bhej do|confirm send|yes send|ha bhej do|haan bhej do|confirm)\s*$',
+                'cancel_draft': r'\b(cancel draft|mat bhejo|cancel message|dont send|don\'t send)\b',
+                'answer_call': r'\b(answer call|pickup call|pick up call|call uthao)\b',
+                'reject_call': r'\b(reject call|cut call|end call|hangup|hang up|call kaato|call kato)\b',
+                'send_whatsapp_call': r'\b(whatsapp call|call on whatsapp|whatsapp se call|video call whatsapp)\b',
                 'make_call': r'\b(call|make a call|dial|phone karo|call lagao|call karo|फोन करो|कॉल करो|कॉल लगाओ|baat karao)\b',
                 'send_whatsapp': r'\b(whatsapp|send whatsapp|whatsapp message|व्हाट्सएप करो|व्हाट्सएप मैसेज|whatsapp bhejo)\b',
                 'send_sms': r'\b(text message|send text|send sms|sms bhejo|message bhejo|मैसेज करो|एसएमएस भेजो)\b',
-                'app_launch': r'\b(open youtube|open whatsapp|open camera|open chrome|open settings|open clock|open map|open maps|open gmail|open play store|launch|kholo|खोलो)\b',
+                'app_launch': r'\b(open\s+[a-zA-Z0-9]+|launch\s+[a-zA-Z0-9]+|kholo|खोलो)\b',
                 'set_alarm': r'\b(set alarm|alarm lagao|wake me up|अलार्म|alarm)\b',
                 'set_timer': r'\b(set timer|timer lagao|start timer|टाइमर|timer)\b',
+                'stopwatch_pause': r'\b(pause stopwatch|stop stopwatch|stopwatch band|stopwatch rok)\b',
+                'stopwatch_reset': r'\b(reset stopwatch|stopwatch reset)\b',
+                'stopwatch_start': r'\b(start stopwatch|stopwatch chalu|stopwatch on|stopwatch)\b',
+                'show_tasks': r'\b(show tasks|list tasks|my tasks|pending tasks|mere tasks)\b',
+                'clear_tasks': r'\b(clear tasks|delete tasks|tasks clear|sab task hatao)\b',
+                'add_task': r'\b(add task|remind me|todo|to-do|task add|yaad dilana)\b',
 
                 # ── Time & Temporal ──
                 'time': r'\b(time|samay|baja|current time|abhi kya time|kitne baje|baje hain|ghadi|समय|घड़ी)\b',
@@ -330,11 +355,20 @@ class VANIEEnhanced:
             response_text = "🔦 Flashlight turned OFF!"
             action_tag = "TORCH_OFF"
         elif intent == 'wifi_on':
-            response_text = "📶 Opening Wi-Fi settings to enable..."
+            response_text = "📶 Opening Wi-Fi quick control panel..."
             action_tag = "WIFI_ON"
         elif intent == 'wifi_off':
-            response_text = "📶 Opening Wi-Fi settings to disable..."
+            response_text = "📶 Opening Wi-Fi quick control panel..."
             action_tag = "WIFI_OFF"
+        elif intent == 'internet_panel':
+            response_text = "🌐 Opening Internet & Mobile Data quick panel..."
+            action_tag = "INTERNET_PANEL"
+        elif intent == 'hotspot_settings':
+            response_text = "📡 Opening Hotspot & Tethering settings..."
+            action_tag = "HOTSPOT_SETTINGS"
+        elif intent == 'airplane_settings':
+            response_text = "✈️ Opening Airplane Mode settings..."
+            action_tag = "AIRPLANE_SETTINGS"
         elif intent == 'bluetooth_on':
             response_text = "🔵 Enabling Bluetooth controls..."
             action_tag = "BLUETOOTH_ON"
@@ -347,9 +381,61 @@ class VANIEEnhanced:
             response_text = f"☀️ Setting screen brightness to {pct}%..."
             action_tag = "SET_BRIGHTNESS"
             target_name = str(pct)
+        elif intent == 'volume_set':
+            nums = self.nlp.extract_numbers(raw_text)
+            pct = int(nums[0]) if nums else 60
+            response_text = f"🔊 Setting media volume to {pct}%..."
+            action_tag = "SET_VOLUME"
+            target_name = str(pct)
+        elif intent == 'volume_up':
+            response_text = "🔊 Increasing media volume..."
+            action_tag = "VOLUME_UP"
+        elif intent == 'volume_down':
+            response_text = "🔉 Decreasing media volume..."
+            action_tag = "VOLUME_DOWN"
+        elif intent == 'volume_mute':
+            response_text = "🔇 Muting media volume..."
+            action_tag = "VOLUME_MUTE"
+        elif intent == 'quick_settings':
+            response_text = "🎛️ Opening Quick Settings panel..."
+            action_tag = "QUICK_SETTINGS"
+        elif intent == 'notifications_panel':
+            response_text = "🔔 Opening Notification shade..."
+            action_tag = "NOTIFICATIONS_PANEL"
+        elif intent == 'take_screenshot':
+            response_text = "📸 Capturing screenshot..."
+            action_tag = "TAKE_SCREENSHOT"
+        elif intent == 'lock_screen':
+            response_text = "🔒 Locking screen..."
+            action_tag = "LOCK_SCREEN"
         elif intent == 'battery_status':
             response_text = "🔋 Fetching live battery health and charging state..."
             action_tag = "GET_DETAILED_BATTERY"
+        elif intent == 'notification_read':
+            response_text = "🔔 Checking unread notifications..."
+            action_tag = "NOTIFICATION_READ"
+        elif intent == 'get_network_info':
+            response_text = "📶 Checking live network and SIM status..."
+            action_tag = "GET_NETWORK_INFO"
+        elif intent == 'location_info':
+            response_text = "📍 Opening GPS & Location settings..."
+            action_tag = "LOCATION_INFO"
+        elif intent == 'confirm_send':
+            response_text = "✉️ Sending pending draft..."
+            action_tag = "CONFIRM_SEND_DRAFT"
+        elif intent == 'cancel_draft':
+            response_text = "🗑️ Cancelling pending draft..."
+            action_tag = "CANCEL_DRAFT"
+        elif intent == 'answer_call':
+            response_text = "📞 Answering incoming call..."
+            action_tag = "ANSWER_CALL"
+        elif intent == 'reject_call':
+            response_text = "📵 Disconnecting call..."
+            action_tag = "REJECT_CALL"
+        elif intent == 'send_whatsapp_call':
+            target_name = self._extract_name_target(raw_text, ['whatsapp', 'call', 'on', 'se', 'video', 'karo', 'lagao'])
+            response_text = f"📞 Initiating WhatsApp call to {target_name or 'contact'}..."
+            action_tag = "SEND_WHATSAPP_CALL"
         elif intent == 'dnd_on':
             response_text = "🔕 Do Not Disturb (DND) mode activated!"
             action_tag = "DND_ON"
@@ -366,16 +452,16 @@ class VANIEEnhanced:
             response_text = "🔔 Audio set to Normal Ringing Mode."
             action_tag = "MODE_RING"
         elif intent == 'make_call':
-            target_name = self._extract_name_target(raw_text, ['call', 'dial', 'karo', 'lagao', 'ko', 'phone'])
+            target_name = self._extract_name_target(raw_text, ['call', 'dial', 'karo', 'lagao', 'ko', 'phone', 'make', 'a', 'to'])
             response_text = f"📞 Initiating call to {target_name or 'contact'}..."
             action_tag = "CALL_CONTACT"
         elif intent == 'send_whatsapp':
             target_name, message_body = self._extract_message_and_target(raw_text, 'whatsapp')
-            response_text = f"💬 Opening WhatsApp draft for {target_name or 'contact'}: '{message_body or 'Hello'}'"
+            response_text = f"💬 Drafting WhatsApp message for {target_name or 'contact'}: '{message_body or 'Hello'}'"
             action_tag = "SEND_WHATSAPP"
         elif intent == 'send_sms':
             target_name, message_body = self._extract_message_and_target(raw_text, 'sms')
-            response_text = f"📨 Drafting SMS for {target_name or 'contact'}: '{message_body or 'Hello'}'"
+            response_text = f"📨 Sending SMS to {target_name or 'contact'}: '{message_body or 'Hello'}'"
             action_tag = "SEND_SMS"
         elif intent == 'app_launch':
             target_name = self._extract_app_target(raw_text)
@@ -406,6 +492,26 @@ class VANIEEnhanced:
             response_text = f"⏱️ Timer set for {sec} seconds..."
             action_tag = "SET_TIMER"
             target_name = str(sec)
+        elif intent == 'stopwatch_start':
+            response_text = "⏱️ Starting Stopwatch..."
+            action_tag = "START_STOPWATCH"
+        elif intent == 'stopwatch_pause':
+            response_text = "⏸️ Pausing Stopwatch..."
+            action_tag = "PAUSE_STOPWATCH"
+        elif intent == 'stopwatch_reset':
+            response_text = "🔄 Resetting Stopwatch..."
+            action_tag = "RESET_STOPWATCH"
+        elif intent == 'add_task':
+            cleaned_task = re.sub(r'(?i)\b(add|task|remind me to|remind me|remind|yaad dilana|to-do|todo|karo)\b', '', raw_text).strip()
+            target_name = cleaned_task or raw_text
+            response_text = f"📝 Adding task: {target_name}"
+            action_tag = "ADD_TASK"
+        elif intent == 'show_tasks':
+            response_text = "📋 Fetching your saved tasks..."
+            action_tag = "SHOW_TASKS"
+        elif intent == 'clear_tasks':
+            response_text = "🗑️ Clearing task list..."
+            action_tag = "CLEAR_TASKS"
         elif intent == 'time' or intent == 'date' or intent == 'day_night_phase':
             response_text = self._handle_temporal_query(raw_text)
         elif intent == 'age_calc':
@@ -521,12 +627,13 @@ class VANIEEnhanced:
         for intent_name, pattern in self.knowledge_base['intents'].items():
             matches = re.findall(pattern, text_lower, re.IGNORECASE)
             if matches:
-                score = min(0.75 + (len(matches) * 0.15), 1.0)
+                matched_len = sum(len(m if isinstance(m, str) else "".join(m)) for m in matches)
+                score = min(0.75 + (len(matches) * 0.12) + min(matched_len * 0.005, 0.13), 1.0)
                 if score > best_score:
                     best_score = score
                     best_intent = intent_name
 
-        return best_intent, (best_score if best_score > 0 else 0.5)
+        return best_intent, (best_score if best_score > 0 else 0.35)
 
     def _apply_contextual_reasoning(self, text: str, matched_intent: str) -> str:
         """Resolve pronouns ('he', 'she', 'usme', 'aur kal?') based on conversation memory"""
@@ -885,13 +992,20 @@ class VANIEEnhanced:
         tl = text.lower()
         if 'youtube' in tl: return 'YouTube'
         if 'whatsapp' in tl: return 'WhatsApp'
+        if 'instagram' in tl or 'insta' in tl: return 'Instagram'
+        if 'facebook' in tl: return 'Facebook'
+        if 'telegram' in tl: return 'Telegram'
+        if 'spotify' in tl: return 'Spotify'
         if 'camera' in tl: return 'Camera'
+        if 'gallery' in tl or 'photos' in tl: return 'Photos'
+        if 'calculator' in tl or 'calc' in tl: return 'Calculator'
         if 'chrome' in tl or 'browser' in tl: return 'Chrome'
         if 'setting' in tl: return 'Settings'
         if 'map' in tl: return 'Google Maps'
         if 'gmail' in tl or 'email' in tl: return 'Gmail'
+        if 'play store' in tl or 'playstore' in tl: return 'Play Store'
         if 'clock' in tl: return 'Clock'
-        words = [w for w in text.split() if w.lower() not in ('open', 'launch', 'kholo', 'chalu', 'karo')]
+        words = [w for w in text.split() if w.lower() not in ('open', 'launch', 'start', 'kholo', 'chalu', 'karo', 'app', 'please')]
         return " ".join(words) if words else "App"
 
 

@@ -28,6 +28,9 @@ enum class ActionCommand {
     TORCH_OFF,
     WIFI_ON,
     WIFI_OFF,
+    INTERNET_PANEL,
+    HOTSPOT_SETTINGS,
+    AIRPLANE_SETTINGS,
     BLUETOOTH_ON,
     BLUETOOTH_OFF,
     DND_ON,
@@ -40,6 +43,7 @@ enum class ActionCommand {
     SEND_WHATSAPP,
     SEND_WHATSAPP_CALL,
     CONFIRM_SEND_DRAFT,
+    CANCEL_DRAFT,
     ANSWER_CALL,
     REJECT_CALL,
     BRIGHTNESS,
@@ -53,6 +57,7 @@ enum class ActionCommand {
     VOLUME_UP,
     VOLUME_DOWN,
     VOLUME_MUTE,
+    SET_VOLUME,
     OPEN_CAMERA,
     OPEN_GALLERY,
     OPEN_SETTINGS,
@@ -68,7 +73,12 @@ enum class ActionCommand {
     RESET_STOPWATCH,
     ADD_TASK,
     SHOW_TASKS,
-    CLEAR_TASKS
+    CLEAR_TASKS,
+    QUICK_SETTINGS,
+    NOTIFICATIONS_PANEL,
+    TAKE_SCREENSHOT,
+    LOCK_SCREEN,
+    GO_HOME
 }
 
 class VanieNlpEngine(private val context: Context) {
@@ -185,8 +195,8 @@ class VanieNlpEngine(private val context: Context) {
             )
         }
 
-        // 2. Draft Send Confirmation Check ("send it", "bhej do", "ha bhej do", "confirm send")
-        if (lower == "send it" || lower == "bhej do" || lower == "confirm send" || lower == "yes send" || lower == "ha bhej do" || lower == "send") {
+        // 2. Draft Send Confirmation / Cancellation Check
+        if (lower == "send it" || lower == "bhej do" || lower == "confirm send" || lower == "yes send" || lower == "ha bhej do" || lower == "haan bhej do" || lower == "send") {
             return NlpResult(
                 intent = "confirm_send",
                 confidence = 1.0f,
@@ -196,32 +206,57 @@ class VanieNlpEngine(private val context: Context) {
                 actionCommand = ActionCommand.CONFIRM_SEND_DRAFT
             )
         }
+        if (lower.contains("cancel draft") || lower == "mat bhejo" || lower == "cancel message" || lower == "dont send") {
+            return NlpResult(
+                intent = "cancel_draft",
+                confidence = 1.0f,
+                sentiment = "neutral",
+                sentimentConfidence = 0.9f,
+                responseText = "Cancelling draft message...",
+                actionCommand = ActionCommand.CANCEL_DRAFT
+            )
+        }
 
         // 3. Multi-Variation Natural Language Intent Matcher
         when {
-            // Torch / Flashlight ON variations
+            // Brightness vs Torch / Flashlight variations
+            lower.contains("brightness") || lower.contains("screen light") || lower.contains("brighten") -> bestIntent = "brightness"
+
+            lower.contains("torch off") || lower.contains("flashlight off") || lower.contains("flash off") ||
+            lower.contains("light off") || lower.contains("turn off torch") || lower.contains("turn off flashlight") ||
+            lower.contains("disable torch") || lower.contains("batti bujha") || lower.contains("batti off") ||
+            lower.contains("torch band") || lower.contains("light band") || lower.contains("flash band") -> bestIntent = "torch_off"
+
             lower.contains("torch on") || lower.contains("flashlight on") || lower.contains("flash on") ||
             lower.contains("light on") || lower.contains("turn on torch") || lower.contains("turn on flashlight") ||
             lower.contains("enable torch") || lower.contains("light up") || lower.contains("batti jalao") ||
             lower.contains("batti on") || lower.contains("torch chalu") || lower.contains("light chalu") ||
             lower.contains("flash chalu") || lower.contains("light start") -> bestIntent = "torch_on"
 
-            // Torch / Flashlight OFF variations
-            lower.contains("torch off") || lower.contains("flashlight off") || lower.contains("flash off") ||
-            lower.contains("light off") || lower.contains("turn off torch") || lower.contains("turn off flashlight") ||
-            lower.contains("disable torch") || lower.contains("batti bujha") || lower.contains("batti off") ||
-            lower.contains("torch band") || lower.contains("light band") || lower.contains("flash band") -> bestIntent = "torch_off"
+            // WiFi & Connectivity Panels
+            lower.contains("hotspot") || lower.contains("tethering") -> bestIntent = "hotspot_settings"
+            lower.contains("airplane mode") || lower.contains("flight mode") || lower.contains("aeroplane mode") -> bestIntent = "airplane_settings"
+            lower.contains("mobile data") || lower.contains("internet panel") || lower.contains("data on") ||
+            lower.contains("data off") || lower.contains("net on") || lower.contains("net off") -> bestIntent = "internet_panel"
 
-            // WiFi ON variations (including data/internet/net synonyms)
             lower.contains("wifi on") || lower.contains("turn on wifi") || lower.contains("enable wifi") ||
-            lower.contains("wifi chalu") || lower.contains("wifi start") || lower.contains("net on") ||
-            lower.contains("data on") || lower.contains("internet on") || lower.contains("mobile data on") ||
-            lower.contains("connect wifi") -> bestIntent = "wifi_on"
+            lower.contains("wifi chalu") || lower.contains("wifi start") || lower.contains("connect wifi") -> bestIntent = "wifi_on"
 
-            // WiFi OFF variations
             lower.contains("wifi off") || lower.contains("turn off wifi") || lower.contains("disable wifi") ||
-            lower.contains("wifi band") || lower.contains("net off") || lower.contains("data off") ||
-            lower.contains("internet off") -> bestIntent = "wifi_off"
+            lower.contains("wifi band") -> bestIntent = "wifi_off"
+
+            // System Control Panel / Accessibility Actions
+            lower.contains("quick settings") || lower.contains("control panel") || lower.contains("control center") -> bestIntent = "quick_settings"
+            lower.contains("notification panel") || lower.contains("open notification") || lower.contains("notification shade") -> bestIntent = "notifications_panel"
+            lower.contains("screenshot") || lower.contains("screen capture") -> bestIntent = "take_screenshot"
+            lower.contains("lock screen") || lower.contains("lock phone") || lower.contains("screen lock") -> bestIntent = "lock_screen"
+            lower == "go home" || lower == "home screen" -> bestIntent = "go_home"
+
+            // Volume Controls
+            (lower.contains("volume") || lower.contains("sound")) && Regex("\\d+").containsMatchIn(lower) -> bestIntent = "set_volume"
+            lower.contains("volume up") || lower.contains("increase volume") || lower.contains("awaaz badhao") || lower.contains("volume badhao") -> bestIntent = "volume_up"
+            lower.contains("volume down") || lower.contains("decrease volume") || lower.contains("awaaz kam") || lower.contains("volume kam") -> bestIntent = "volume_down"
+            lower.contains("mute") -> bestIntent = "volume_mute"
 
             // Bluetooth ON variations
             lower.contains("bluetooth on") || lower.contains("turn on bluetooth") || lower.contains("enable bluetooth") ||
@@ -260,15 +295,22 @@ class VanieNlpEngine(private val context: Context) {
             lower.contains("battery percentage") || lower.contains("charge percent") || lower.contains("kitni charge") ||
             lower.contains("battery status") || lower.contains("battery info") || lower.contains("power status") -> bestIntent = "get_detailed_battery"
 
+            // Answer / Reject Incoming Calls
+            lower.contains("answer call") || lower.contains("pickup call") || lower.contains("call uthao") -> bestIntent = "answer_call"
+            lower.contains("cut call") || lower.contains("reject call") || lower.contains("end call") || lower.contains("call kato") -> bestIntent = "reject_call"
+
             // WhatsApp Voice Call vs Normal Cellular Call
             lower.contains("whatsapp call") || lower.contains("call on whatsapp") || lower.contains("whatsapp se call") ||
             (lower.contains("call ") && lower.contains("whatsapp")) -> bestIntent = "send_whatsapp_call"
 
             lower.contains("call ") || lower.contains("dial ") || lower.contains("phone karo") ||
-            lower.contains("call lagaao") || lower.contains("milaao") -> bestIntent = "make_call"
+            lower.contains("call lagaao") || lower.contains("call lagao") || lower.contains("milaao") -> bestIntent = "make_call"
 
             lower.contains("whatsapp") || lower.contains("whatsapp karo") || lower.contains("message on whatsapp") -> bestIntent = "send_whatsapp"
             lower.contains("text ") || lower.contains("sms ") || lower.contains("message karo") -> bestIntent = "send_sms"
+
+            // App Launcher ("open <app>", "launch <app>", "<app> kholo")
+            lower.startsWith("open ") || lower.startsWith("launch ") || lower.contains("kholo") || lower.contains("खोलो") -> bestIntent = "launch_app"
 
             // Status & Info
             lower.contains("battery") || lower.contains("charge") || lower.contains("kitni battery") -> bestIntent = "battery"
@@ -315,7 +357,47 @@ class VanieNlpEngine(private val context: Context) {
             }
             "wifi_off" -> {
                 actionCommand = ActionCommand.WIFI_OFF
-                responseText = "Opening Wi-Fi settings to disable..."
+                responseText = "Opening Wi-Fi quick panel..."
+            }
+            "internet_panel" -> {
+                actionCommand = ActionCommand.INTERNET_PANEL
+                responseText = "Opening Internet & Mobile Data panel..."
+            }
+            "hotspot_settings" -> {
+                actionCommand = ActionCommand.HOTSPOT_SETTINGS
+                responseText = "Opening Hotspot & Tethering settings..."
+            }
+            "airplane_settings" -> {
+                actionCommand = ActionCommand.AIRPLANE_SETTINGS
+                responseText = "Opening Airplane Mode settings..."
+            }
+            "quick_settings" -> {
+                actionCommand = ActionCommand.QUICK_SETTINGS
+                responseText = "Opening Quick Settings control panel..."
+            }
+            "notifications_panel" -> {
+                actionCommand = ActionCommand.NOTIFICATIONS_PANEL
+                responseText = "Opening Notification shade..."
+            }
+            "take_screenshot" -> {
+                actionCommand = ActionCommand.TAKE_SCREENSHOT
+                responseText = "Capturing screenshot..."
+            }
+            "lock_screen" -> {
+                actionCommand = ActionCommand.LOCK_SCREEN
+                responseText = "Locking device screen..."
+            }
+            "go_home" -> {
+                actionCommand = ActionCommand.GO_HOME
+                responseText = "Going to Home screen..."
+            }
+            "answer_call" -> {
+                actionCommand = ActionCommand.ANSWER_CALL
+                responseText = "Answering incoming call..."
+            }
+            "reject_call" -> {
+                actionCommand = ActionCommand.REJECT_CALL
+                responseText = "Ending/rejecting call..."
             }
             "bluetooth_on" -> {
                 actionCommand = ActionCommand.BLUETOOTH_ON
@@ -356,6 +438,12 @@ class VanieNlpEngine(private val context: Context) {
             "volume_mute" -> {
                 actionCommand = ActionCommand.VOLUME_MUTE
                 responseText = "Muting media volume..."
+            }
+            "set_volume" -> {
+                actionCommand = ActionCommand.SET_VOLUME
+                val num = Regex("\\d+").find(cleanInput)?.value
+                targetName = num ?: "60"
+                responseText = "Setting media volume to ${targetName}%..."
             }
             "open_camera" -> {
                 actionCommand = ActionCommand.OPEN_CAMERA

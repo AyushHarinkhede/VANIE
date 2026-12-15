@@ -2,12 +2,21 @@ package com.vanie.ai
 
 import com.google.gson.Gson
 import com.google.gson.JsonObject
+import com.vanie.ai.api.ApiProvider
+import com.vanie.ai.api.ApiSettingsSnapshot
+import com.vanie.ai.api.ChatHistoryTurn
+import com.vanie.ai.api.VanieApiConfig
+import com.vanie.ai.api.VanieOnlineApiClient
 import com.vanie.ai.control.VanieAlarmState
 import com.vanie.ai.control.VanieStopwatch
 import com.vanie.ai.control.VanieTaskManager
+import com.vanie.ai.nlp.ActionCommand
+import com.vanie.ai.python.VaniePythonBridge
 import com.vanie.ai.util.VanieTtsUtils
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -34,6 +43,7 @@ class VanieCoreUnitTest {
         val added = VanieTaskManager.addTask("Buy milk")
         assertTrue(added.contains("Buy milk"))
         assertTrue(VanieTaskManager.getTasks().contains("1. Buy milk"))
+        assertEquals(listOf("Buy milk"), VanieTaskManager.getTaskListSnapshot())
         VanieTaskManager.clearTasks()
 
         assertTrue(VanieStopwatch.reset().contains("00:00"))
@@ -72,5 +82,117 @@ class VanieCoreUnitTest {
             Pattern.CASE_INSENSITIVE or Pattern.UNICODE_CASE or Pattern.UNICODE_CHARACTER_CLASS
         )
         assertTrue("Hindi torch_on phrase must match", torchHindi.matcher("लाइट चालू").find())
+    }
+
+    @Test
+    fun apiConfigProvidersAndMaskingWorkCorrectly() {
+        assertEquals(ApiProvider.GROQ, ApiProvider.fromId("groq"))
+        assertEquals("llama-3.3-70b-versatile", ApiProvider.GROQ.defaultModel)
+        assertEquals(ApiProvider.GEMINI, ApiProvider.fromId("unknown_provider"))
+
+        val snapshot = ApiSettingsSnapshot(
+            onlineAiEnabled = true,
+            provider = "gemini",
+            apiKey = "AIzaSySecretKey12349xYz",
+            model = "",
+            customBaseUrl = ""
+        )
+        assertEquals("gemini-2.5-flash", snapshot.effectiveModel())
+        assertEquals("https://generativelanguage.googleapis.com/v1beta", snapshot.effectiveBaseUrl())
+        assertEquals("AIza••••9xYz", snapshot.maskedKey())
+
+        val publicMap = VanieApiConfig.buildPublicConfigMap(snapshot)
+        assertEquals(true, publicMap["hasApiKey"])
+        assertEquals("AIza••••9xYz", publicMap["maskedApiKey"])
+        assertNull("Raw API key must never be serialized into public map", publicMap["apiKey"])
+    }
+
+    @Test
+    fun onlineAiStructuredJsonAndPlainTextParsingWork() {
+        val fencedJson = """
+            ```json
+            {"reply":"Turning on your torch now!","action":"TORCH_ON","target":null,"message":null}
+            ```
+        """.trimIndent()
+        val torchResult = VanieOnlineApiClient.parseStructuredAiResponse(fencedJson)
+        assertTrue(torchResult.success)
+        assertEquals("Turning on your torch now!", torchResult.reply)
+        assertEquals("TORCH_ON", torchResult.action)
+        assertNull(torchResult.targetName)
+
+        val msgJson = """{"reply":"Drafted WhatsApp for Mom","action":"SEND_WHATSAPP","target":"Mom","message":"Reached safely"}"""
+        val msgResult = VanieOnlineApiClient.parseStructuredAiResponse(msgJson)
+        assertTrue(msgResult.success)
+        assertEquals("SEND_WHATSAPP", msgResult.action)
+        assertEquals("Mom", msgResult.targetName)
+        assertEquals("Reached safely", msgResult.messageBody)
+
+        val plainResult = VanieOnlineApiClient.parseStructuredAiResponse("Photosynthesis converts sunlight into chemical energy.")
+        assertTrue(plainResult.success)
+        assertEquals("NONE", plainResult.action)
+        assertTrue(plainResult.reply.contains("Photosynthesis"))
+    }
+
+    @Test
+    fun onlineAiPayloadsWeatherAndWebParsersWork() {
+        val geminiReq = VanieOnlineApiClient.buildGeminiPayload(
+            systemPrompt = "System",
+            history = listOf(ChatHistoryTurn("user", "Hi"), ChatHistoryTurn("assistant", "Hello")),
+            userQuery = "What is AI?"
+        )
+        assertTrue(geminiReq.contains("systemInstruction"))
+        assertTrue(geminiReq.contains("What is AI?"))
+
+        val geminiResp = """{"candidates":[{"content":{"parts":[{"text":"{\"reply\":\"AI is smart\",\"action\":\"NONE\"}"}]}}]}"""
+        assertEquals("{\"reply\":\"AI is smart\",\"action\":\"NONE\"}", VanieOnlineApiClient.extractModelText(ApiProvider.GEMINI, geminiResp))
+
+        val openAiResp = """{"choices":[{"message":{"content":"{\"reply\":\"Done\",\"action\":\"WIFI_ON\"}"}}]}"""
+        assertEquals("{\"reply\":\"Done\",\"action\":\"WIFI_ON\"}", VanieOnlineApiClient.extractModelText(ApiProvider.OPENAI, openAiResp))
+
+        assertEquals(
+            "https://api.groq.com/openai/v1/chat/completions",
+            VanieOnlineApiClient.resolveOpenAiCompletionsUrl("https://api.groq.com/openai/v1")
+        )
+        assertEquals(
+            "https://my.proxy.local/v1/chat/completions",
+            VanieOnlineApiClient.resolveOpenAiCompletionsUrl("https://my.proxy.local/v1/chat/completions")
+        )
+
+        assertEquals("mumbai", VanieOnlineApiClient.extractCityName("What is the weather in Mumbai?"))
+        val geo = VanieOnlineApiClient.parseGeocodingResult(
+            """{"results":[{"name":"Mumbai","country":"India","latitude":19.076,"longitude":72.8777}]}"""
+        )
+        assertNotNull(geo)
+        assertEquals("Mumbai, India", geo!!.displayName)
+
+        val weather = VanieOnlineApiClient.parseOpenMeteoForecast(
+            """{"current":{"temperature_2m":31.4,"apparent_temperature":34.2,"relative_humidity_2m":64,"wind_speed_10m":12.3,"weather_code":2}}""",
+            geo.displayName
+        )
+        assertNotNull(weather)
+        assertTrue(weather!!.contains("Mumbai, India"))
+        assertTrue(weather.contains("Partly cloudy"))
+        assertTrue(weather.contains("31°C"))
+
+        assertEquals("Alan Turing", VanieOnlineApiClient.cleanTopicForWiki("Who is Alan Turing?"))
+        val wiki = VanieOnlineApiClient.parseWikipediaSummary("""{"extract":"Alan Turing was an English mathematician."}""")
+        assertEquals("Alan Turing was an English mathematician.", wiki)
+    }
+
+    @Test
+    fun pythonBridgeActionTagResolverCoversAllDeviceCommands() {
+        assertEquals(ActionCommand.TORCH_ON, VaniePythonBridge.resolveExactActionTag("TORCH_ON"))
+        assertEquals(ActionCommand.SET_VOLUME, VaniePythonBridge.resolveExactActionTag("set_volume"))
+        assertEquals(ActionCommand.INTERNET_PANEL, VaniePythonBridge.resolveExactActionTag("INTERNET_PANEL"))
+        assertEquals(ActionCommand.QUICK_SETTINGS, VaniePythonBridge.resolveExactActionTag("QUICK_SETTINGS"))
+        assertEquals(ActionCommand.TAKE_SCREENSHOT, VaniePythonBridge.resolveExactActionTag("TAKE_SCREENSHOT"))
+        assertEquals(ActionCommand.LOCK_SCREEN, VaniePythonBridge.resolveExactActionTag("LOCK_SCREEN"))
+        assertEquals(ActionCommand.ADD_TASK, VaniePythonBridge.resolveExactActionTag("ADD_TASK"))
+        assertEquals(ActionCommand.START_STOPWATCH, VaniePythonBridge.resolveExactActionTag("START_STOPWATCH"))
+        assertEquals(ActionCommand.CANCEL_DRAFT, VaniePythonBridge.resolveExactActionTag("CANCEL_DRAFT"))
+        assertEquals(ActionCommand.CONFIRM_SEND_DRAFT, VaniePythonBridge.resolveExactActionTag("CONFIRM_SEND_DRAFT"))
+        assertEquals(ActionCommand.MAKE_CALL, VaniePythonBridge.resolveExactActionTag("CALL_CONTACT"))
+        assertEquals(ActionCommand.BRIGHTNESS, VaniePythonBridge.resolveExactActionTag("SET_BRIGHTNESS"))
+        assertEquals(ActionCommand.NONE, VaniePythonBridge.resolveExactActionTag("UNKNOWN_XYZ"))
     }
 }

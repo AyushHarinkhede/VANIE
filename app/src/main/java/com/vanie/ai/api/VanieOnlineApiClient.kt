@@ -1,0 +1,584 @@
+package com.vanie.ai.api
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import com.google.gson.Gson
+import com.google.gson.JsonElement
+import com.google.gson.JsonParser
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.io.OutputStreamWriter
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import kotlin.math.roundToInt
+
+data class HttpResponseData(
+    val statusCode: Int,
+    val body: String,
+    val error: String? = null
+)
+
+data class ChatHistoryTurn(
+    val role: String,
+    val text: String
+)
+
+data class OnlineAiResult(
+    val success: Boolean,
+    val reply: String,
+    val action: String = "NONE",
+    val targetName: String? = null,
+    val messageBody: String? = null,
+    val source: String = "online_ai",
+    val error: String? = null
+)
+
+data class ApiTestResult(
+    val ok: Boolean,
+    val provider: String,
+    val model: String,
+    val message: String,
+    val latencyMs: Long = 0L
+)
+
+fun interface HttpTransport {
+    fun execute(
+        url: String,
+        method: String,
+        headers: Map<String, String>,
+        body: String?
+    ): HttpResponseData
+}
+
+class VanieOnlineApiClient(
+    context: Context,
+    private val transport: HttpTransport = defaultHttpTransport
+) {
+    private val appContext = context.applicationContext
+
+    fun isNetworkAvailable(): Boolean {
+        return try {
+            val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                ?: return false
+            val network = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(network) ?: return false
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun queryOnlineAi(
+        query: String,
+        settings: ApiSettingsSnapshot,
+        history: List<ChatHistoryTurn> = emptyList(),
+        deviceContextSummary: String = ""
+    ): OnlineAiResult {
+        if (!settings.onlineAiEnabled) {
+            return OnlineAiResult(false, "", error = "Online AI API is disabled in API Setup.")
+        }
+        val provider = ApiProvider.fromId(settings.provider)
+        if (provider != ApiProvider.CUSTOM && settings.apiKey.isBlank()) {
+            return OnlineAiResult(false, "", error = "No API key configured for ${provider.displayName}.")
+        }
+        if (provider == ApiProvider.CUSTOM && settings.effectiveBaseUrl().isBlank()) {
+            return OnlineAiResult(false, "", error = "Custom API base URL is empty.")
+        }
+
+        val startMs = System.currentTimeMillis()
+        val systemPrompt = buildSystemPrompt(deviceContextSummary, settings.systemPromptExtra)
+        val response = dispatchChatRequest(provider, settings, systemPrompt, history, query)
+        val elapsed = System.currentTimeMillis() - startMs
+
+        if (response.statusCode !in 200..299) {
+            val apiError = extractApiError(response.body).ifBlank {
+                response.error ?: "HTTP ${response.statusCode}"
+            }
+            return OnlineAiResult(
+                success = false,
+                reply = "",
+                error = "${provider.displayName} API error ($apiError)"
+            )
+        }
+
+        val rawText = extractModelText(provider, response.body)
+        if (rawText.isBlank()) {
+            return OnlineAiResult(
+                success = false,
+                reply = "",
+                error = "${provider.displayName} returned an empty response (${elapsed}ms)."
+            )
+        }
+
+        return parseStructuredAiResponse(rawText, source = "online_ai")
+    }
+
+    fun testApiConnection(settings: ApiSettingsSnapshot): ApiTestResult {
+        val provider = ApiProvider.fromId(settings.provider)
+        val model = settings.effectiveModel()
+        if (provider != ApiProvider.CUSTOM && settings.apiKey.isBlank()) {
+            return ApiTestResult(
+                ok = false,
+                provider = provider.displayName,
+                model = model,
+                message = "Please enter an API key first."
+            )
+        }
+        if (!isNetworkAvailable()) {
+            return ApiTestResult(
+                ok = false,
+                provider = provider.displayName,
+                model = model,
+                message = "No active internet connection detected."
+            )
+        }
+
+        val startMs = System.currentTimeMillis()
+        val response = dispatchChatRequest(
+            provider = provider,
+            settings = settings,
+            systemPrompt = "Respond strictly with valid JSON: {\"reply\":\"Connection OK\",\"action\":\"NONE\",\"target\":null,\"message\":null}",
+            history = emptyList(),
+            userQuery = "Ping connection test"
+        )
+        val elapsed = System.currentTimeMillis() - startMs
+
+        if (response.statusCode !in 200..299) {
+            val err = extractApiError(response.body).ifBlank { response.error ?: "HTTP ${response.statusCode}" }
+            return ApiTestResult(false, provider.displayName, model, "Failed: $err", elapsed)
+        }
+
+        val text = extractModelText(provider, response.body)
+        return if (text.isNotBlank()) {
+            val parsed = parseStructuredAiResponse(text)
+            ApiTestResult(
+                ok = true,
+                provider = provider.displayName,
+                model = model,
+                message = "Connected (${elapsed}ms): ${parsed.reply.take(80)}",
+                latencyMs = elapsed
+            )
+        } else {
+            ApiTestResult(false, provider.displayName, model, "Empty reply from API (${elapsed}ms).", elapsed)
+        }
+    }
+
+    fun fetchLiveWeather(cityQuery: String): OnlineAiResult {
+        val cleanCity = extractCityName(cityQuery).ifBlank { "New Delhi" }
+        val encodedCity = URLEncoder.encode(cleanCity, "UTF-8")
+        val geoUrl = "https://geocoding-api.open-meteo.com/v1/search?name=$encodedCity&count=1&format=json"
+        val geoResp = transport.execute(geoUrl, "GET", emptyMap(), null)
+        if (geoResp.statusCode !in 200..299) {
+            return OnlineAiResult(false, "", error = "Weather geocoding failed (${geoResp.statusCode}).")
+        }
+
+        val location = parseGeocodingResult(geoResp.body)
+            ?: return OnlineAiResult(false, "", error = "Could not find city '$cleanCity' in Open-Meteo.")
+
+        val forecastUrl =
+            "https://api.open-meteo.com/v1/forecast?latitude=${location.lat}&longitude=${location.lon}" +
+                "&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code&timezone=auto"
+        val weatherResp = transport.execute(forecastUrl, "GET", emptyMap(), null)
+        if (weatherResp.statusCode !in 200..299) {
+            return OnlineAiResult(false, "", error = "Weather forecast fetch failed (${weatherResp.statusCode}).")
+        }
+
+        val formatted = parseOpenMeteoForecast(weatherResp.body, location.displayName)
+            ?: return OnlineAiResult(false, "", error = "Could not parse weather forecast.")
+
+        return OnlineAiResult(
+            success = true,
+            reply = formatted,
+            action = "NONE",
+            source = "weather_api"
+        )
+    }
+
+    fun fetchInstantKnowledge(query: String): OnlineAiResult {
+        val clean = query.trim()
+        if (clean.isBlank()) {
+            return OnlineAiResult(false, "", error = "Blank query.")
+        }
+
+        // 1. Try DuckDuckGo Instant Answer API (free, no key)
+        val ddgUrl = "https://api.duckduckgo.com/?q=${URLEncoder.encode(clean, "UTF-8")}&format=json&no_html=1&skip_disambig=1"
+        val ddgResp = transport.execute(ddgUrl, "GET", mapOf("Accept" to "application/json"), null)
+        if (ddgResp.statusCode in 200..299) {
+            val ddgAnswer = parseDuckDuckGoAnswer(ddgResp.body)
+            if (!ddgAnswer.isNullOrBlank()) {
+                return OnlineAiResult(
+                    success = true,
+                    reply = ddgAnswer,
+                    action = "NONE",
+                    source = "web_api"
+                )
+            }
+        }
+
+        // 2. Fallback to Wikipedia REST Summary API (free, no key)
+        val topic = cleanTopicForWiki(clean)
+        if (topic.isNotBlank()) {
+            val wikiSlug = URLEncoder.encode(topic.replace(" ", "_"), "UTF-8").replace("+", "%20")
+            val wikiUrl = "https://en.wikipedia.org/api/rest_v1/page/summary/$wikiSlug"
+            val wikiResp = transport.execute(wikiUrl, "GET", mapOf("Accept" to "application/json"), null)
+            if (wikiResp.statusCode in 200..299) {
+                val summary = parseWikipediaSummary(wikiResp.body)
+                if (!summary.isNullOrBlank()) {
+                    return OnlineAiResult(
+                        success = true,
+                        reply = summary,
+                        action = "NONE",
+                        source = "web_api"
+                    )
+                }
+            }
+        }
+
+        return OnlineAiResult(false, "", error = "No instant web answer found.")
+    }
+
+    private fun dispatchChatRequest(
+        provider: ApiProvider,
+        settings: ApiSettingsSnapshot,
+        systemPrompt: String,
+        history: List<ChatHistoryTurn>,
+        userQuery: String
+    ): HttpResponseData {
+        return if (provider == ApiProvider.GEMINI) {
+            val baseUrl = settings.effectiveBaseUrl().trimEnd('/')
+            val model = settings.effectiveModel().removePrefix("models/")
+            val url = "$baseUrl/models/$model:generateContent?key=${URLEncoder.encode(settings.apiKey.trim(), "UTF-8")}"
+            val payload = buildGeminiPayload(systemPrompt, history, userQuery)
+            transport.execute(
+                url = url,
+                method = "POST",
+                headers = mapOf("Content-Type" to "application/json"),
+                body = payload
+            )
+        } else {
+            val url = resolveOpenAiCompletionsUrl(settings.effectiveBaseUrl())
+            val payload = buildOpenAiPayload(settings.effectiveModel(), systemPrompt, history, userQuery)
+            val headers = mutableMapOf("Content-Type" to "application/json")
+            if (settings.apiKey.isNotBlank()) {
+                headers["Authorization"] = "Bearer ${settings.apiKey.trim()}"
+            }
+            if (provider == ApiProvider.OPENROUTER) {
+                headers["HTTP-Referer"] = "https://vanie-ai.local"
+                headers["X-Title"] = "VANIE Android Assistant"
+            }
+            transport.execute(url = url, method = "POST", headers = headers, body = payload)
+        }
+    }
+
+    companion object {
+        private val gson = Gson()
+
+        val defaultHttpTransport = HttpTransport { urlStr, method, headers, body ->
+            var conn: HttpURLConnection? = null
+            try {
+                conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                    requestMethod = method
+                    connectTimeout = 12_000
+                    readTimeout = 20_000
+                    setRequestProperty("User-Agent", "VANIE-Android-AI/2.0")
+                    headers.forEach { (k, v) -> setRequestProperty(k, v) }
+                    if (body != null && (method == "POST" || method == "PUT")) {
+                        doOutput = true
+                        OutputStreamWriter(outputStream, Charsets.UTF_8).use { writer ->
+                            writer.write(body)
+                            writer.flush()
+                        }
+                    }
+                }
+
+                val code = conn.responseCode
+                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                val respBody = if (stream != null) {
+                    BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { it.readText() }
+                } else {
+                    ""
+                }
+                HttpResponseData(code, respBody)
+            } catch (e: Exception) {
+                HttpResponseData(0, "", e.message ?: "Network error")
+            } finally {
+                conn?.disconnect()
+            }
+        }
+
+        fun buildSystemPrompt(deviceContextSummary: String, extraPrompt: String): String {
+            val extraBlock = if (extraPrompt.isNotBlank()) "\nUser preference: $extraPrompt" else ""
+            val ctxBlock = if (deviceContextSummary.isNotBlank()) "\nLive Device State: $deviceContextSummary" else ""
+            return """
+You are VANIE, a smart bilingual (English + Hinglish) Android device AI assistant.
+Answer general knowledge, coding, daily questions concisely and helpfully.
+If the user is asking you to perform a device action (even indirectly like "it's dark here" -> TORCH_ON, or "call mom" -> MAKE_CALL), return BOTH a natural confirmation in "reply" AND the matching "action".
+Allowed "action" values:
+NONE, TORCH_ON, TORCH_OFF, WIFI_ON, WIFI_OFF, BLUETOOTH_ON, BLUETOOTH_OFF, DND_ON, DND_OFF, MODE_SILENT, MODE_VIBRATE, MODE_RING, MAKE_CALL, SEND_SMS, SEND_WHATSAPP, SEND_WHATSAPP_CALL, CONFIRM_SEND_DRAFT, CANCEL_DRAFT, BRIGHTNESS, SET_VOLUME, VOLUME_UP, VOLUME_DOWN, VOLUME_MUTE, LAUNCH_APP, SET_ALARM, SET_TIMER, START_STOPWATCH, PAUSE_STOPWATCH, RESET_STOPWATCH, ADD_TASK, SHOW_TASKS, CLEAR_TASKS, GET_DETAILED_BATTERY, GET_NETWORK_INFO, NOTIFICATION_READ, QUICK_SETTINGS, NOTIFICATIONS_PANEL, TAKE_SCREENSHOT, LOCK_SCREEN, GO_HOME, HOTSPOT_SETTINGS, AIRPLANE_SETTINGS.
+Strictly respond with ONLY raw JSON matching this schema:
+{"reply": "<concise answer or confirmation>", "action": "<ACTION_NAME_OR_NONE>", "target": "<optional number, contact, app name, or 0-100 percentage>", "message": "<optional SMS/WhatsApp message or task text>"}
+$ctxBlock$extraBlock
+            """.trim()
+        }
+
+        fun resolveOpenAiCompletionsUrl(baseUrl: String): String {
+            val clean = baseUrl.trim().trimEnd('/')
+            if (clean.endsWith("/chat/completions")) return clean
+            if (clean.endsWith("/v1")) return "$clean/chat/completions"
+            return "$clean/chat/completions"
+        }
+
+        fun buildGeminiPayload(
+            systemPrompt: String,
+            history: List<ChatHistoryTurn>,
+            userQuery: String
+        ): String {
+            val contents = mutableListOf<Map<String, Any>>()
+            history.takeLast(6).forEach { turn ->
+                val geminiRole = if (turn.role.equals("assistant", ignoreCase = true) ||
+                    turn.role.equals("model", ignoreCase = true)
+                ) "model" else "user"
+                contents.add(mapOf("role" to geminiRole, "parts" to listOf(mapOf("text" to turn.text))))
+            }
+            contents.add(mapOf("role" to "user", "parts" to listOf(mapOf("text" to userQuery))))
+
+            val root = mapOf(
+                "systemInstruction" to mapOf("parts" to listOf(mapOf("text" to systemPrompt))),
+                "contents" to contents,
+                "generationConfig" to mapOf(
+                    "temperature" to 0.4,
+                    "maxOutputTokens" to 700,
+                    "responseMimeType" to "application/json"
+                )
+            )
+            return gson.toJson(root)
+        }
+
+        fun buildOpenAiPayload(
+            model: String,
+            systemPrompt: String,
+            history: List<ChatHistoryTurn>,
+            userQuery: String
+        ): String {
+            val messages = mutableListOf<Map<String, String>>()
+            messages.add(mapOf("role" to "system", "content" to systemPrompt))
+            history.takeLast(6).forEach { turn ->
+                val role = if (turn.role.equals("assistant", ignoreCase = true)) "assistant" else "user"
+                messages.add(mapOf("role" to role, "content" to turn.text))
+            }
+            messages.add(mapOf("role" to "user", "content" to userQuery))
+
+            val root = mapOf(
+                "model" to model,
+                "messages" to messages,
+                "temperature" to 0.4,
+                "max_tokens" to 700
+            )
+            return gson.toJson(root)
+        }
+
+        fun extractModelText(provider: ApiProvider, responseBody: String): String {
+            return try {
+                val root = JsonParser.parseString(responseBody).asJsonObject
+                if (provider == ApiProvider.GEMINI) {
+                    root.getAsJsonArray("candidates")
+                        ?.firstOrNull()
+                        ?.asJsonObject
+                        ?.getAsJsonObject("content")
+                        ?.getAsJsonArray("parts")
+                        ?.firstOrNull()
+                        ?.asJsonObject
+                        ?.get("text")
+                        ?.asString
+                        ?.trim()
+                        ?: ""
+                } else {
+                    root.getAsJsonArray("choices")
+                        ?.firstOrNull()
+                        ?.asJsonObject
+                        ?.getAsJsonObject("message")
+                        ?.get("content")
+                        ?.asString
+                        ?.trim()
+                        ?: ""
+                }
+            } catch (_: Exception) {
+                ""
+            }
+        }
+
+        fun extractApiError(responseBody: String): String {
+            return try {
+                val obj = JsonParser.parseString(responseBody).asJsonObject
+                val errEl = obj.get("error")
+                when {
+                    errEl != null && errEl.isJsonObject -> {
+                        errEl.asJsonObject.get("message")?.asString ?: responseBody.take(160)
+                    }
+                    errEl != null && errEl.isJsonPrimitive -> errEl.asString
+                    obj.has("message") -> obj.get("message").asString
+                    else -> responseBody.take(160)
+                }
+            } catch (_: Exception) {
+                responseBody.take(160)
+            }
+        }
+
+        fun parseStructuredAiResponse(rawText: String, source: String = "online_ai"): OnlineAiResult {
+            val trimmed = rawText.trim()
+            if (trimmed.isBlank()) {
+                return OnlineAiResult(false, "", error = "Empty response")
+            }
+
+            val strippedFence = trimmed
+                .removePrefix("```json")
+                .removePrefix("```")
+                .removeSuffix("```")
+                .trim()
+
+            val jsonCandidate = extractFirstJsonObject(strippedFence)
+            if (jsonCandidate != null) {
+                try {
+                    val obj = JsonParser.parseString(jsonCandidate).asJsonObject
+                    val reply = obj.get("reply")?.takeIf { !it.isJsonNull }?.asString?.trim()
+                    if (!reply.isNullOrBlank()) {
+                        val action = obj.get("action")?.takeIf { !it.isJsonNull }?.asString
+                            ?.uppercase()?.trim() ?: "NONE"
+                        val target = extractOptionalString(obj.get("target"))
+                        val message = extractOptionalString(obj.get("message"))
+                        return OnlineAiResult(
+                            success = true,
+                            reply = reply,
+                            action = action.ifBlank { "NONE" },
+                            targetName = target,
+                            messageBody = message,
+                            source = source
+                        )
+                    }
+                } catch (_: Exception) {
+                }
+            }
+
+            return OnlineAiResult(
+                success = true,
+                reply = strippedFence,
+                action = "NONE",
+                source = source
+            )
+        }
+
+        private fun extractOptionalString(el: JsonElement?): String? {
+            if (el == null || el.isJsonNull) return null
+            val text = try {
+                el.asString.trim()
+            } catch (_: Exception) {
+                el.toString().trim()
+            }
+            return text.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+        }
+
+        private fun extractFirstJsonObject(text: String): String? {
+            val start = text.indexOf('{')
+            val end = text.lastIndexOf('}')
+            if (start == -1 || end <= start) return null
+            return text.substring(start, end + 1)
+        }
+
+        data class GeoCityResult(val displayName: String, val lat: Double, val lon: Double)
+
+        fun parseGeocodingResult(jsonStr: String): GeoCityResult? {
+            return try {
+                val root = JsonParser.parseString(jsonStr).asJsonObject
+                val first = root.getAsJsonArray("results")?.firstOrNull()?.asJsonObject ?: return null
+                val name = first.get("name")?.asString ?: return null
+                val country = first.get("country")?.asString ?: ""
+                val lat = first.get("latitude")?.asDouble ?: return null
+                val lon = first.get("longitude")?.asDouble ?: return null
+                val label = if (country.isNotBlank()) "$name, $country" else name
+                GeoCityResult(label, lat, lon)
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+        fun parseOpenMeteoForecast(jsonStr: String, locationLabel: String): String? {
+            return try {
+                val root = JsonParser.parseString(jsonStr).asJsonObject
+                val current = root.getAsJsonObject("current") ?: return null
+                val temp = current.get("temperature_2m")?.asDouble ?: return null
+                val feelsLike = current.get("apparent_temperature")?.asDouble ?: temp
+                val humidity = current.get("relative_humidity_2m")?.asInt ?: 0
+                val wind = current.get("wind_speed_10m")?.asDouble ?: 0.0
+                val wmoCode = current.get("weather_code")?.asInt ?: 0
+                val condition = describeWmoCode(wmoCode)
+                "Live Weather ($locationLabel): $condition, ${temp.roundToInt()}°C " +
+                    "(feels like ${feelsLike.roundToInt()}°C), Humidity $humidity%, Wind ${wind.roundToInt()} km/h."
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+        fun describeWmoCode(code: Int): String = when (code) {
+            0 -> "Clear sky"
+            1, 2, 3 -> "Partly cloudy"
+            45, 48 -> "Foggy"
+            51, 53, 55, 56, 57 -> "Drizzle"
+            61, 63, 65, 66, 67 -> "Rain"
+            71, 73, 75, 77 -> "Snowfall"
+            80, 81, 82 -> "Rain showers"
+            85, 86 -> "Snow showers"
+            95, 96, 99 -> "Thunderstorm"
+            else -> "Clear"
+        }
+
+        fun extractCityName(query: String): String {
+            val cleaned = query.lowercase()
+                .replace(Regex("\\b(what|is|the|how|mausam|weather|forecast|temperature|temp|climate|today|aaj|ka|ki|ke|mein|me|in|at|for|of|batao|bata|tell|me|kaisa|hai|check|live)\\b"), " ")
+                .replace(Regex("[^a-zA-Z\\s]"), " ")
+                .replace(Regex("\\s+"), " ")
+                .trim()
+            return cleaned
+        }
+
+        fun parseDuckDuckGoAnswer(jsonStr: String): String? {
+            return try {
+                val obj = JsonParser.parseString(jsonStr).asJsonObject
+                val answer = obj.get("Answer")?.asString?.trim()
+                if (!answer.isNullOrBlank()) return answer
+                val abstractText = obj.get("AbstractText")?.asString?.trim()
+                if (!abstractText.isNullOrBlank()) return abstractText
+                val definition = obj.get("Definition")?.asString?.trim()
+                if (!definition.isNullOrBlank()) return definition
+                val related = obj.getAsJsonArray("RelatedTopics")
+                if (related != null && related.size() > 0) {
+                    val firstText = related[0]?.asJsonObject?.get("Text")?.asString?.trim()
+                    if (!firstText.isNullOrBlank()) return firstText
+                }
+                null
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+        fun cleanTopicForWiki(query: String): String {
+            return query.trim()
+                .replace(Regex("(?i)^(what is|who is|where is|when was|define|explain|tell me about|search|lookup|google|kya hai|kaun hai|ke baare mein batao)\\s+"), "")
+                .replace(Regex("[?!.]+$"), "")
+                .trim()
+        }
+
+        fun parseWikipediaSummary(jsonStr: String): String? {
+            return try {
+                val obj = JsonParser.parseString(jsonStr).asJsonObject
+                val extract = obj.get("extract")?.asString?.trim()
+                if (extract.isNullOrBlank()) return null
+                if (extract.length > 420) "${extract.take(417).trim()}..." else extract
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+}

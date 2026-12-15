@@ -8,7 +8,10 @@ class VanieNotificationService : NotificationListenerService() {
 
     companion object {
         private const val TAG = "VanieNotificationService"
+        @Volatile
         private var instance: VanieNotificationService? = null
+
+        fun isConnected(): Boolean = instance != null
 
         fun getUnreadNotificationsSummary(): String {
             val service = instance ?: return "Notification listener permission is not enabled."

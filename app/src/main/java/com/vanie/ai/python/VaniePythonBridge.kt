@@ -28,6 +28,66 @@ class VaniePythonBridge(private val context: Context) {
                 }
             }
         }
+
+        fun resolveExactActionTag(actionTag: String?): ActionCommand {
+            return when (actionTag?.uppercase()?.trim()) {
+                "GET_NETWORK_INFO" -> ActionCommand.GET_NETWORK_INFO
+                "GET_DETAILED_BATTERY" -> ActionCommand.GET_DETAILED_BATTERY
+                "SEND_WHATSAPP_CALL" -> ActionCommand.SEND_WHATSAPP_CALL
+                "CONFIRM_SEND_DRAFT" -> ActionCommand.CONFIRM_SEND_DRAFT
+                "CANCEL_DRAFT" -> ActionCommand.CANCEL_DRAFT
+                "LOCATION_INFO" -> ActionCommand.LOCATION_INFO
+                "TORCH_ON" -> ActionCommand.TORCH_ON
+                "TORCH_OFF" -> ActionCommand.TORCH_OFF
+                "WIFI_ON" -> ActionCommand.WIFI_ON
+                "WIFI_OFF" -> ActionCommand.WIFI_OFF
+                "INTERNET_PANEL" -> ActionCommand.INTERNET_PANEL
+                "HOTSPOT_SETTINGS" -> ActionCommand.HOTSPOT_SETTINGS
+                "AIRPLANE_SETTINGS" -> ActionCommand.AIRPLANE_SETTINGS
+                "BLUETOOTH_ON" -> ActionCommand.BLUETOOTH_ON
+                "BLUETOOTH_OFF" -> ActionCommand.BLUETOOTH_OFF
+                "DND_ON" -> ActionCommand.DND_ON
+                "DND_OFF" -> ActionCommand.DND_OFF
+                "MODE_SILENT" -> ActionCommand.MODE_SILENT
+                "MODE_VIBRATE" -> ActionCommand.MODE_VIBRATE
+                "MODE_RING" -> ActionCommand.MODE_RING
+                "MAKE_CALL", "CALL_CONTACT" -> ActionCommand.MAKE_CALL
+                "SEND_SMS" -> ActionCommand.SEND_SMS
+                "SEND_WHATSAPP" -> ActionCommand.SEND_WHATSAPP
+                "ANSWER_CALL" -> ActionCommand.ANSWER_CALL
+                "REJECT_CALL" -> ActionCommand.REJECT_CALL
+                "BRIGHTNESS", "SET_BRIGHTNESS" -> ActionCommand.BRIGHTNESS
+                "SET_VOLUME" -> ActionCommand.SET_VOLUME
+                "VOLUME_UP" -> ActionCommand.VOLUME_UP
+                "VOLUME_DOWN" -> ActionCommand.VOLUME_DOWN
+                "VOLUME_MUTE" -> ActionCommand.VOLUME_MUTE
+                "ALARM", "SET_ALARM" -> ActionCommand.SET_ALARM
+                "CONFIRM_ALARM_AM" -> ActionCommand.CONFIRM_ALARM_AM
+                "CONFIRM_ALARM_PM" -> ActionCommand.CONFIRM_ALARM_PM
+                "TIMER", "SET_TIMER" -> ActionCommand.SET_TIMER
+                "START_STOPWATCH" -> ActionCommand.START_STOPWATCH
+                "PAUSE_STOPWATCH" -> ActionCommand.PAUSE_STOPWATCH
+                "RESET_STOPWATCH" -> ActionCommand.RESET_STOPWATCH
+                "ADD_TASK" -> ActionCommand.ADD_TASK
+                "SHOW_TASKS" -> ActionCommand.SHOW_TASKS
+                "CLEAR_TASKS" -> ActionCommand.CLEAR_TASKS
+                "BATTERY" -> ActionCommand.BATTERY
+                "NOTIFICATION_READ" -> ActionCommand.NOTIFICATION_READ
+                "LAUNCH_APP" -> ActionCommand.LAUNCH_APP
+                "QUICK_SETTINGS" -> ActionCommand.QUICK_SETTINGS
+                "NOTIFICATIONS_PANEL" -> ActionCommand.NOTIFICATIONS_PANEL
+                "TAKE_SCREENSHOT" -> ActionCommand.TAKE_SCREENSHOT
+                "LOCK_SCREEN" -> ActionCommand.LOCK_SCREEN
+                "GO_HOME" -> ActionCommand.GO_HOME
+                "OPEN_CAMERA" -> ActionCommand.OPEN_CAMERA
+                "OPEN_GALLERY" -> ActionCommand.OPEN_GALLERY
+                "OPEN_SETTINGS" -> ActionCommand.OPEN_SETTINGS
+                "OPEN_MAPS" -> ActionCommand.OPEN_MAPS
+                "OPEN_PLAYSTORE" -> ActionCommand.OPEN_PLAYSTORE
+                "OPEN_CALCULATOR" -> ActionCommand.OPEN_CALCULATOR
+                else -> ActionCommand.NONE
+            }
+        }
     }
 
     private suspend fun initPython() = withContext(Dispatchers.IO) {
@@ -95,44 +155,22 @@ class VaniePythonBridge(private val context: Context) {
     }
 
     private fun mapActionTagToEnum(actionTag: String, intentStr: String, rawInput: String): ActionCommand {
+        val exact = resolveExactActionTag(actionTag)
+        if (exact != ActionCommand.NONE) return exact
+
         val lower = rawInput.lowercase()
-
-        when (actionTag) {
-            "GET_NETWORK_INFO" -> return ActionCommand.GET_NETWORK_INFO
-            "GET_DETAILED_BATTERY" -> return ActionCommand.GET_DETAILED_BATTERY
-            "SEND_WHATSAPP_CALL" -> return ActionCommand.SEND_WHATSAPP_CALL
-            "CONFIRM_SEND_DRAFT" -> return ActionCommand.CONFIRM_SEND_DRAFT
-            "LOCATION_INFO" -> return ActionCommand.LOCATION_INFO
-            "TORCH_ON" -> return ActionCommand.TORCH_ON
-            "TORCH_OFF" -> return ActionCommand.TORCH_OFF
-            "WIFI_ON" -> return ActionCommand.WIFI_ON
-            "WIFI_OFF" -> return ActionCommand.WIFI_OFF
-            "BLUETOOTH_ON" -> return ActionCommand.BLUETOOTH_ON
-            "BLUETOOTH_OFF" -> return ActionCommand.BLUETOOTH_OFF
-            "DND_ON" -> return ActionCommand.DND_ON
-            "DND_OFF" -> return ActionCommand.DND_OFF
-            "MODE_SILENT" -> return ActionCommand.MODE_SILENT
-            "MODE_VIBRATE" -> return ActionCommand.MODE_VIBRATE
-            "MODE_RING" -> return ActionCommand.MODE_RING
-            "MAKE_CALL", "CALL_CONTACT" -> return ActionCommand.MAKE_CALL
-            "SEND_SMS" -> return ActionCommand.SEND_SMS
-            "SEND_WHATSAPP" -> return ActionCommand.SEND_WHATSAPP
-            "ANSWER_CALL" -> return ActionCommand.ANSWER_CALL
-            "REJECT_CALL" -> return ActionCommand.REJECT_CALL
-            "BRIGHTNESS", "SET_BRIGHTNESS" -> return ActionCommand.BRIGHTNESS
-            "ALARM", "SET_ALARM" -> return ActionCommand.SET_ALARM
-            "TIMER", "SET_TIMER" -> return ActionCommand.SET_TIMER
-            "BATTERY" -> return ActionCommand.BATTERY
-            "NOTIFICATION_READ" -> return ActionCommand.NOTIFICATION_READ
-            "LAUNCH_APP" -> return ActionCommand.LAUNCH_APP
-        }
-
         return when {
             lower == "send it" || lower == "bhej do" || lower == "confirm send" || lower == "yes send" || lower == "ha bhej do" -> ActionCommand.CONFIRM_SEND_DRAFT
-            lower.contains("torch on") || lower.contains("flashlight on") || lower.contains("flash on") || lower.contains("turn on flashlight") || lower.contains("लाइट चालू") || lower.contains("टॉर्च चालू") || intentStr == "torch_on" -> ActionCommand.TORCH_ON
+            lower.contains("cancel draft") || lower == "mat bhejo" || lower == "dont send" -> ActionCommand.CANCEL_DRAFT
             lower.contains("torch off") || lower.contains("flashlight off") || lower.contains("flash off") || lower.contains("turn off flashlight") || lower.contains("लाइट बंद") || lower.contains("टॉर्च बंद") || intentStr == "torch_off" -> ActionCommand.TORCH_OFF
+            lower.contains("torch on") || lower.contains("flashlight on") || lower.contains("flash on") || lower.contains("turn on flashlight") || lower.contains("लाइट चालू") || lower.contains("टॉर्च चालू") || intentStr == "torch_on" -> ActionCommand.TORCH_ON
             lower.contains("wifi on") || lower.contains("turn on wifi") || lower.contains("enable wifi") || lower.contains("वाईफाई चालू") -> ActionCommand.WIFI_ON
             lower.contains("wifi off") || lower.contains("turn off wifi") || lower.contains("disable wifi") || lower.contains("वाईफाई बंद") -> ActionCommand.WIFI_OFF
+            lower.contains("hotspot") || lower.contains("tethering") -> ActionCommand.HOTSPOT_SETTINGS
+            lower.contains("airplane mode") || lower.contains("flight mode") -> ActionCommand.AIRPLANE_SETTINGS
+            lower.contains("quick settings") || lower.contains("control panel") -> ActionCommand.QUICK_SETTINGS
+            lower.contains("screenshot") -> ActionCommand.TAKE_SCREENSHOT
+            lower.contains("lock screen") || lower.contains("lock phone") -> ActionCommand.LOCK_SCREEN
             lower.contains("bluetooth on") || lower.contains("turn on bluetooth") || lower.contains("ब्लूटूथ चालू") -> ActionCommand.BLUETOOTH_ON
             lower.contains("bluetooth off") || lower.contains("turn off bluetooth") || lower.contains("ब्लूटूथ बंद") -> ActionCommand.BLUETOOTH_OFF
             lower.contains("dnd on") || lower.contains("do not disturb on") || lower.contains("डीएनडी चालू") -> ActionCommand.DND_ON
@@ -140,17 +178,21 @@ class VaniePythonBridge(private val context: Context) {
             lower.contains("silent mode") || lower.contains("phone silent") || lower.contains("साइलेंट करो") -> ActionCommand.MODE_SILENT
             lower.contains("vibrate mode") || lower.contains("phone vibrate") || lower.contains("वाइब्रेट करो") -> ActionCommand.MODE_VIBRATE
             lower.contains("ring mode") || lower.contains("normal mode") || lower.contains("रिंगर ऑन") -> ActionCommand.MODE_RING
+            lower.contains("volume up") || lower.contains("increase volume") || lower.contains("volume badhao") -> ActionCommand.VOLUME_UP
+            lower.contains("volume down") || lower.contains("decrease volume") || lower.contains("volume kam") -> ActionCommand.VOLUME_DOWN
+            lower.contains("mute") -> ActionCommand.VOLUME_MUTE
             lower.contains("network type") || lower.contains("sim info") || lower.contains("operator") -> ActionCommand.GET_NETWORK_INFO
             lower.contains("battery percentage") || lower.contains("kitni charge") || lower.contains("power status") -> ActionCommand.GET_DETAILED_BATTERY
             lower.contains("whatsapp call") || lower.contains("call on whatsapp") || lower.contains("whatsapp se call") -> ActionCommand.SEND_WHATSAPP_CALL
-            lower.contains("open youtube") || lower.contains("open whatsapp") || lower.contains("open chrome") || lower.contains("open camera") || lower.startsWith("open ") || lower.contains("खोलो") -> ActionCommand.LAUNCH_APP
+            lower.contains("open ") || lower.startsWith("launch ") || lower.contains("खोलो") || lower.contains("kholo") -> ActionCommand.LAUNCH_APP
             lower.contains("call ") || lower.contains("dial ") || lower.contains("कॉल करो") || lower.contains("फोन करो") || intentStr == "make_call" -> ActionCommand.MAKE_CALL
             lower.contains("text ") || lower.contains("sms ") || lower.contains("send text") || lower.contains("मैसेज करो") || intentStr == "send_sms" -> ActionCommand.SEND_SMS
             lower.contains("whatsapp ") || lower.contains("send whatsapp") || lower.contains("व्हाट्सएप करो") || intentStr == "send_whatsapp" -> ActionCommand.SEND_WHATSAPP
             lower.contains("pickup call") || lower.contains("answer call") || lower.contains("कॉल उठाओ") || intentStr == "answer_call" -> ActionCommand.ANSWER_CALL
             lower.contains("cut call") || lower.contains("hangup") || lower.contains("reject call") || lower.contains("कॉल काटो") || intentStr == "reject_call" -> ActionCommand.REJECT_CALL
             lower.contains("brightness") || lower.contains("screen light") || lower.contains("ब्राइटनेस") -> ActionCommand.BRIGHTNESS
-            lower.contains("alarm") || lower.contains("timer") || lower.contains("अलार्म") -> ActionCommand.ALARM
+            lower.contains("alarm") || lower.contains("अलार्म") -> ActionCommand.SET_ALARM
+            lower.contains("timer") -> ActionCommand.SET_TIMER
             lower.contains("battery") || lower.contains("charge") || lower.contains("बैटरी") -> ActionCommand.BATTERY
             lower.contains("notification") || lower.contains("read messages") || lower.contains("unread") -> ActionCommand.NOTIFICATION_READ
             else -> ActionCommand.NONE

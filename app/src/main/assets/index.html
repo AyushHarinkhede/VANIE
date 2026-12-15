@@ -3519,12 +3519,16 @@ button, .ss-btn, .nitem, .pill, .fchip, .more-row, .cfl-row, .entry-item, .clien
   <div class="scroll-area">
     <!-- VANIE Live Neural Engine & System Status Card -->
     <div class="card anim" style="background:linear-gradient(135deg, rgba(20,20,35,0.7), rgba(124,111,237,0.12)); border:1px solid rgba(124,111,237,0.25); border-radius:20px; padding:14px; margin-bottom:14px;">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:8px; flex-wrap:wrap;">
         <div style="display:flex; align-items:center; gap:8px;">
           <span class="sync-dot live" id="npu-status-dot"></span>
-          <span style="font-size:11px; font-weight:700; color:var(--paid); letter-spacing:.08em; text-transform:uppercase;">NPU BRAIN • OFFLINE ON-DEVICE</span>
+          <span id="npu-mode-label" style="font-size:11px; font-weight:700; color:var(--paid); letter-spacing:.08em; text-transform:uppercase;">NPU BRAIN • OFFLINE + API</span>
         </div>
-        <div style="font-size:10px; font-weight:600; color:var(--acc); background:var(--acc-bg); border:1px solid var(--acc-bd); padding:2px 8px; border-radius:6px;" id="sys-refresh-rate">120Hz ULTRA-SMOOTH</div>
+        <div style="display:flex; align-items:center; gap:6px;">
+          <button class="ss-btn" onclick="openVanieControlModal()" style="padding:3px 8px; border-radius:7px; background:var(--s2); border:1px solid var(--b2); font-size:10px; font-weight:700; color:var(--t1); cursor:pointer;">🎛️ Controls</button>
+          <button class="ss-btn" onclick="openVanieApiModal()" style="padding:3px 8px; border-radius:7px; background:var(--acc-bg); border:1px solid var(--acc-bd); font-size:10px; font-weight:700; color:var(--acc); cursor:pointer;">🔑 API</button>
+          <div style="font-size:10px; font-weight:600; color:var(--acc); background:var(--acc-bg); border:1px solid var(--acc-bd); padding:2px 8px; border-radius:6px;" id="sys-refresh-rate">120Hz</div>
+        </div>
       </div>
       
       <div style="display:grid; grid-template-columns:repeat(4, 1fr); gap:8px;">
@@ -3585,7 +3589,10 @@ button, .ss-btn, .nitem, .pill, .fchip, .more-row, .cfl-row, .entry-item, .clien
 
       <!-- Quick Command Chips Carousel -->
       <div style="display:flex; gap:6px; overflow-x:auto; padding:8px 0 10px; scrollbar-width:none; -webkit-overflow-scrolling:touch;">
+        <button class="ss-btn quick-chip" onclick="openVanieControlModal()" style="white-space:nowrap; padding:4px 10px; border-radius:99px; background:var(--acc-bg); border:1px solid var(--acc-bd); font-size:10px; font-weight:700; color:var(--acc);">🎛️ Control Panel</button>
+        <button class="ss-btn quick-chip" onclick="openVanieApiModal()" style="white-space:nowrap; padding:4px 10px; border-radius:99px; background:var(--paid-bg); border:1px solid var(--paid-bd); font-size:10px; font-weight:700; color:var(--paid);">🔑 API Setup</button>
         <button class="ss-btn quick-chip" onclick="handleQuickPrompt('Turn on flashlight')" style="white-space:nowrap; padding:4px 10px; border-radius:99px; background:var(--s2); border:1px solid var(--b2); font-size:10px; font-weight:700; color:var(--t1);">⚡ Torch</button>
+        <button class="ss-btn quick-chip" onclick="handleQuickPrompt('What is the weather in Delhi?')" style="white-space:nowrap; padding:4px 10px; border-radius:99px; background:var(--s2); border:1px solid var(--b2); font-size:10px; font-weight:700; color:var(--t1);">🌤️ Weather</button>
         <button class="ss-btn quick-chip" onclick="handleQuickPrompt('Check battery status')" style="white-space:nowrap; padding:4px 10px; border-radius:99px; background:var(--s2); border:1px solid var(--b2); font-size:10px; font-weight:700; color:var(--t1);">🔋 Battery</button>
         <button class="ss-btn quick-chip" onclick="handleQuickPrompt('Tell me a joke')" style="white-space:nowrap; padding:4px 10px; border-radius:99px; background:var(--s2); border:1px solid var(--b2); font-size:10px; font-weight:700; color:var(--t1);">😄 Joke</button>
         <button class="ss-btn quick-chip" onclick="handleQuickPrompt('Open YouTube')" style="white-space:nowrap; padding:4px 10px; border-radius:99px; background:var(--s2); border:1px solid var(--b2); font-size:10px; font-weight:700; color:var(--t1);">📺 YouTube</button>
@@ -16353,13 +16360,40 @@ function openSciCalcModal(initialExpr) {
 
 function syncDeviceStatusChips() {
   try {
-    if (window.AndroidApp && typeof window.AndroidApp.getBatteryLevel === 'function') {
+    if (window.AndroidApp && typeof window.AndroidApp.getPermissionStatus === 'function') {
+      const status = JSON.parse(window.AndroidApp.getPermissionStatus() || '{}');
+      vanieTorchState = !!status.torch;
+      const torchEl = document.getElementById('chip-torch-state');
+      if (torchEl) {
+        torchEl.textContent = vanieTorchState ? 'ON ⚡' : 'OFF';
+        torchEl.style.color = vanieTorchState ? 'var(--paid)' : 'var(--t1)';
+      }
+      const batEl = document.getElementById('chip-battery-state');
+      if (batEl && typeof status.batteryPercent === 'number') {
+        batEl.textContent = status.batteryPercent + '%';
+      }
+      const audioEl = document.getElementById('chip-audio-state');
+      if (audioEl && status.ringerMode) {
+        const prettyMode = status.ringerMode === 'SILENT' ? 'Silent' : (status.ringerMode === 'VIBRATE' ? 'Vibrate' : 'Ring');
+        audioEl.textContent = prettyMode;
+      }
+      renderPermissionModalStatus(status);
+    } else if (window.AndroidApp && typeof window.AndroidApp.getBatteryLevel === 'function') {
       const info = window.AndroidApp.getBatteryLevel() || '';
       const pctMatch = info.match(/(\d+%)/);
       const chipEl = document.getElementById('chip-battery-state');
       if (chipEl && pctMatch) {
         const charging = /charging/i.test(info) && !/discharging/i.test(info);
         chipEl.textContent = pctMatch[1] + (charging ? ' ⚡' : '');
+      }
+    }
+    if (window.AndroidApp && typeof window.AndroidApp.getApiConfig === 'function') {
+      const cfg = JSON.parse(window.AndroidApp.getApiConfig() || '{}');
+      const modeLabel = document.getElementById('npu-mode-label');
+      if (modeLabel) {
+        modeLabel.textContent = (cfg.onlineAiEnabled && cfg.hasApiKey)
+          ? 'HYBRID BRAIN • OFFLINE + ' + String(cfg.provider || 'API').toUpperCase()
+          : 'NPU BRAIN • OFFLINE + FREE WEB API';
       }
     }
   } catch (e) {}
@@ -16402,7 +16436,17 @@ function handleQuickPrompt(promptText) {
   }
 }
 
-function appendVanieChatBubble(sender, text) {
+function formatVanieSourceBadge(source) {
+  switch (source) {
+    case 'online_ai': return { label: '🌐 Online AI API', color: '#38BDF8' };
+    case 'weather_api': return { label: '🌤️ Live Weather API', color: '#38BDF8' };
+    case 'web_api': return { label: '🔎 Web Knowledge API', color: '#A78BFA' };
+    case 'offline_npu': return { label: '⚡ Offline NPU', color: 'var(--paid)' };
+    default: return { label: 'VANIE AI', color: 'var(--acc)' };
+  }
+}
+
+function appendVanieChatBubble(sender, text, source) {
   const stream = document.getElementById('vanie-chat-stream');
   if (!stream) return;
   
@@ -16416,10 +16460,11 @@ function appendVanieChatBubble(sender, text) {
     div.style.cssText = 'align-self:flex-start; max-width:90%; background:rgba(26, 24, 44, 0.7); border:1px solid rgba(124, 111, 237, 0.25); border-radius:16px 16px 16px 4px; padding:10px 12px; backdrop-filter:blur(12px); color:#EEEEF5; font-size:12px; line-height:1.45;';
     
     const safeHtml = escapeHtml(text).replace(/\n/g, '<br>');
+    const badge = formatVanieSourceBadge(source);
     div.innerHTML = `
       <div>${safeHtml}</div>
       <div style="display:flex; justify-content:space-between; align-items:center; margin-top:6px;">
-        <span style="font-size:9px; font-weight:600; color:var(--acc);">VANIE AI</span>
+        <span style="font-size:9px; font-weight:700; color:${badge.color};">${badge.label}</span>
         <div style="display:flex; gap:6px;">
           <button class="ss-btn" onclick="copyMessageText(this)" style="background:transparent; border:none; color:var(--t2); font-size:11px; cursor:pointer;" title="Copy">📋</button>
           <button class="ss-btn" onclick="speakMessageText(this)" style="background:transparent; border:none; color:var(--t2); font-size:11px; cursor:pointer;" title="Speak">🔊</button>
@@ -16456,9 +16501,9 @@ window.onVanieAIResponse = function(jsonStr) {
     const data = typeof jsonStr === 'string' ? JSON.parse(jsonStr) : jsonStr;
     document.querySelectorAll('[id^="thinking-"]').forEach(el => el.remove());
     
-    appendVanieChatBubble('vanie', data.responseText || 'Done.');
-    if (data.actionCommand === 'GET_DETAILED_BATTERY' || data.actionCommand === 'BATTERY') {
-      syncDeviceStatusChips();
+    appendVanieChatBubble('vanie', data.responseText || 'Done.', data.source || 'offline_npu');
+    if (data.actionCommand && data.actionCommand !== 'NONE') {
+      setTimeout(syncDeviceStatusChips, 250);
     }
     
     if (window.AndroidApp && window.AndroidApp.performHaptic) {
@@ -16652,14 +16697,439 @@ function fallbackLocalAI(text) {
     resp = "Hello! Ready for action. How can I help you today?";
   }
   
-  appendVanieChatBubble('vanie', resp);
+  appendVanieChatBubble('vanie', resp, 'offline_npu');
   if (window.AndroidApp && window.AndroidApp.speakText) {
     window.AndroidApp.speakText(resp);
   }
 }
+
+// ── VANIE Device Control Center & Online API Setup Controllers ──
+let vanieBtNextState = true;
+let vanieProvidersMeta = [
+  { id: 'gemini', displayName: 'Google Gemini', defaultBaseUrl: 'https://generativelanguage.googleapis.com/v1beta', defaultModel: 'gemini-2.5-flash' },
+  { id: 'openai', displayName: 'OpenAI (GPT)', defaultBaseUrl: 'https://api.openai.com/v1', defaultModel: 'gpt-4o-mini' },
+  { id: 'groq', displayName: 'Groq (Llama)', defaultBaseUrl: 'https://api.groq.com/openai/v1', defaultModel: 'llama-3.3-70b-versatile' },
+  { id: 'openrouter', displayName: 'OpenRouter', defaultBaseUrl: 'https://openrouter.ai/api/v1', defaultModel: 'google/gemini-2.0-flash-001' },
+  { id: 'custom', displayName: 'Custom OpenAI-Compatible', defaultBaseUrl: '', defaultModel: 'gpt-4o-mini' }
+];
+let vanieBrightnessDebounce = null;
+let vanieVolumeDebounce = null;
+
+function openVanieControlModal() {
+  const modal = document.getElementById('vanie-control-modal');
+  if (modal) modal.style.display = 'flex';
+  refreshControlCenterState();
+}
+
+function closeVanieControlModal() {
+  const modal = document.getElementById('vanie-control-modal');
+  if (modal) modal.style.display = 'none';
+}
+
+function refreshControlCenterState() {
+  try {
+    if (window.AndroidApp && typeof window.AndroidApp.getPermissionStatus === 'function') {
+      const status = JSON.parse(window.AndroidApp.getPermissionStatus() || '{}');
+      renderPermissionModalStatus(status);
+    }
+  } catch (e) {}
+}
+
+function renderPermissionModalStatus(status) {
+  if (!status || typeof status !== 'object') return;
+  const bSlider = document.getElementById('ctrl-brightness-slider');
+  const bVal = document.getElementById('ctrl-brightness-val');
+  if (bSlider && typeof status.brightnessPercent === 'number') {
+    bSlider.value = status.brightnessPercent;
+  }
+  if (bVal && typeof status.brightnessPercent === 'number') {
+    bVal.textContent = status.brightnessPercent + '%';
+  }
+
+  const vSlider = document.getElementById('ctrl-volume-slider');
+  const vVal = document.getElementById('ctrl-volume-val');
+  if (vSlider && typeof status.volumePercent === 'number') {
+    vSlider.value = status.volumePercent;
+  }
+  if (vVal && typeof status.volumePercent === 'number') {
+    vVal.textContent = status.volumePercent + '%';
+  }
+
+  vanieBtNextState = !status.bluetooth;
+  const btStateEl = document.getElementById('ctrl-bt-badge');
+  if (btStateEl) {
+    btStateEl.textContent = status.bluetooth ? 'ON' : 'OFF';
+    btStateEl.style.color = status.bluetooth ? 'var(--paid)' : 'var(--t2)';
+  }
+
+  const wifiStateEl = document.getElementById('ctrl-wifi-badge');
+  if (wifiStateEl) {
+    wifiStateEl.textContent = status.wifi ? 'ON' : 'Panel';
+    wifiStateEl.style.color = status.wifi ? 'var(--paid)' : 'var(--t2)';
+  }
+
+  const setSpecialBadge = (id, granted) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.textContent = granted ? 'GRANTED' : 'ENABLE';
+    el.style.background = granted ? 'var(--paid-bg)' : 'var(--acc-bg)';
+    el.style.borderColor = granted ? 'var(--paid-bd)' : 'var(--acc-bd)';
+    el.style.color = granted ? 'var(--paid)' : 'var(--acc)';
+  };
+  setSpecialBadge('perm-badge-write', !!status.writeSettings);
+  setSpecialBadge('perm-badge-dnd', !!status.dndPolicy);
+  setSpecialBadge('perm-badge-acc', !!status.accessibility);
+  setSpecialBadge('perm-badge-notif', !!status.notificationListener);
+
+  const summaryEl = document.getElementById('ctrl-runtime-perms-list');
+  if (summaryEl) {
+    const checks = [
+      ['Mic', status.recordAudio],
+      ['Phone', status.callPhone],
+      ['Contacts', status.readContacts],
+      ['SMS', status.sendSms],
+      ['Calls/Log', status.readCallLog && status.answerPhoneCalls],
+      ['Bluetooth', status.bluetoothConnect],
+      ['Notify', status.postNotifications]
+    ];
+    summaryEl.innerHTML = checks.map(([name, ok]) => {
+      const col = ok ? 'var(--paid)' : '#F59E0B';
+      const bg = ok ? 'var(--paid-bg)' : 'rgba(245,158,11,0.12)';
+      return `<span style="font-size:10px;font-weight:700;padding:3px 7px;border-radius:6px;background:${bg};color:${col};">${ok ? '✓' : '!'} ${name}</span>`;
+    }).join('');
+  }
+}
+
+function onBrightnessSliderChange(val) {
+  const pct = parseInt(val, 10) || 0;
+  const label = document.getElementById('ctrl-brightness-val');
+  if (label) label.textContent = pct + '%';
+  clearTimeout(vanieBrightnessDebounce);
+  vanieBrightnessDebounce = setTimeout(() => {
+    if (window.AndroidApp && window.AndroidApp.setBrightness) {
+      window.AndroidApp.setBrightness(pct);
+    }
+  }, 150);
+}
+
+function onVolumeSliderChange(val) {
+  const pct = parseInt(val, 10) || 0;
+  const label = document.getElementById('ctrl-volume-val');
+  if (label) label.textContent = pct + '%';
+  clearTimeout(vanieVolumeDebounce);
+  vanieVolumeDebounce = setTimeout(() => {
+    if (window.AndroidApp && window.AndroidApp.setVolume) {
+      window.AndroidApp.setVolume(pct);
+    }
+  }, 120);
+}
+
+function androidCtrlCall(methodName, arg) {
+  if (!window.AndroidApp || typeof window.AndroidApp[methodName] !== 'function') {
+    showToast('Android device bridge unavailable');
+    return;
+  }
+  const res = arg !== undefined ? window.AndroidApp[methodName](arg) : window.AndroidApp[methodName]();
+  if (typeof res === 'string' && res.trim()) showToast(res);
+  setTimeout(refreshControlCenterState, 350);
+}
+
+function androidToggleBluetooth() {
+  if (!window.AndroidApp || !window.AndroidApp.toggleBluetooth) return;
+  const msg = window.AndroidApp.toggleBluetooth(vanieBtNextState);
+  showToast(msg || 'Bluetooth updated');
+  setTimeout(refreshControlCenterState, 400);
+}
+
+function launchQuickAppFromControl() {
+  const input = document.getElementById('ctrl-launch-app-input');
+  const q = input ? input.value.trim() : '';
+  if (!q) {
+    showToast('Enter app name (e.g. YouTube, Camera)');
+    return;
+  }
+  if (window.AndroidApp && window.AndroidApp.launchApp) {
+    const ok = window.AndroidApp.launchApp(q);
+    if (ok) closeVanieControlModal();
+  }
+}
+
+function openVanieApiModal() {
+  const modal = document.getElementById('vanie-api-modal');
+  if (modal) modal.style.display = 'flex';
+  loadApiConfigIntoForm();
+}
+
+function closeVanieApiModal() {
+  const modal = document.getElementById('vanie-api-modal');
+  if (modal) modal.style.display = 'none';
+}
+
+function loadApiConfigIntoForm() {
+  try {
+    if (!window.AndroidApp || !window.AndroidApp.getApiConfig) return;
+    const cfg = JSON.parse(window.AndroidApp.getApiConfig() || '{}');
+    if (Array.isArray(cfg.providers) && cfg.providers.length) {
+      vanieProvidersMeta = cfg.providers;
+    }
+    const onlineChk = document.getElementById('api-online-enabled');
+    const weatherChk = document.getElementById('api-weather-enabled');
+    const webChk = document.getElementById('api-web-enabled');
+    const provSel = document.getElementById('api-provider');
+    const keyInp = document.getElementById('api-key-input');
+    const modelInp = document.getElementById('api-model-input');
+    const urlInp = document.getElementById('api-base-url');
+    const extraInp = document.getElementById('api-system-extra');
+    const keyState = document.getElementById('api-key-saved-badge');
+
+    if (onlineChk) onlineChk.checked = cfg.onlineAiEnabled !== false;
+    if (weatherChk) weatherChk.checked = cfg.weatherApiEnabled !== false;
+    if (webChk) webChk.checked = cfg.webFallbackEnabled !== false;
+    if (provSel && cfg.provider) provSel.value = cfg.provider;
+    if (modelInp) modelInp.value = cfg.model || '';
+    if (urlInp) urlInp.value = cfg.customBaseUrl || '';
+    if (extraInp) extraInp.value = cfg.systemPromptExtra || '';
+    if (keyInp) {
+      keyInp.value = '';
+      keyInp.placeholder = cfg.hasApiKey ? ('Saved: ' + (cfg.maskedApiKey || '••••')) : 'Paste your API Key here...';
+    }
+    if (keyState) {
+      keyState.textContent = cfg.hasApiKey ? ('Key Saved (' + (cfg.maskedApiKey || '••••') + ')') : 'No Key Saved';
+      keyState.style.color = cfg.hasApiKey ? 'var(--paid)' : '#F59E0B';
+    }
+    onApiProviderChanged(false);
+  } catch (e) {}
+}
+
+function onApiProviderChanged(resetDefaults) {
+  const provSel = document.getElementById('api-provider');
+  const modelInp = document.getElementById('api-model-input');
+  const urlRow = document.getElementById('api-base-url-row');
+  if (!provSel) return;
+  const meta = vanieProvidersMeta.find(p => p.id === provSel.value) || vanieProvidersMeta[0];
+  if (resetDefaults && modelInp && meta) {
+    modelInp.value = meta.defaultModel || '';
+  } else if (modelInp && meta && !modelInp.value.trim()) {
+    modelInp.placeholder = meta.defaultModel || 'model name';
+  }
+  if (urlRow) {
+    urlRow.style.display = provSel.value === 'custom' ? 'block' : 'block';
+    const urlInp = document.getElementById('api-base-url');
+    if (urlInp && meta) {
+      urlInp.placeholder = meta.defaultBaseUrl ? ('Default: ' + meta.defaultBaseUrl) : 'https://your-endpoint/v1';
+    }
+  }
+}
+
+function collectApiFormPayload(clearKey) {
+  const provSel = document.getElementById('api-provider');
+  const keyInp = document.getElementById('api-key-input');
+  const modelInp = document.getElementById('api-model-input');
+  const urlInp = document.getElementById('api-base-url');
+  const extraInp = document.getElementById('api-system-extra');
+  const onlineChk = document.getElementById('api-online-enabled');
+  const weatherChk = document.getElementById('api-weather-enabled');
+  const webChk = document.getElementById('api-web-enabled');
+
+  return {
+    onlineAiEnabled: onlineChk ? onlineChk.checked : true,
+    weatherApiEnabled: weatherChk ? weatherChk.checked : true,
+    webFallbackEnabled: webChk ? webChk.checked : true,
+    provider: provSel ? provSel.value : 'gemini',
+    apiKey: clearKey ? '' : (keyInp ? keyInp.value.trim() : ''),
+    clearApiKey: !!clearKey,
+    model: modelInp ? modelInp.value.trim() : '',
+    customBaseUrl: urlInp ? urlInp.value.trim() : '',
+    systemPromptExtra: extraInp ? extraInp.value.trim() : ''
+  };
+}
+
+function saveVanieApiConfig(clearKey) {
+  const payload = collectApiFormPayload(clearKey);
+  if (!window.AndroidApp || !window.AndroidApp.saveApiConfig) {
+    showToast('Android bridge unavailable');
+    return;
+  }
+  window.AndroidApp.saveApiConfig(JSON.stringify(payload));
+  loadApiConfigIntoForm();
+  syncDeviceStatusChips();
+  showToast(clearKey ? 'Saved API key cleared' : 'API settings saved locally!');
+}
+
+function testVanieApiConnection() {
+  const statusEl = document.getElementById('api-test-status');
+  if (statusEl) {
+    statusEl.textContent = 'Testing live API connection...';
+    statusEl.style.color = 'var(--acc)';
+  }
+  if (!window.AndroidApp || !window.AndroidApp.testApiConnection) {
+    if (statusEl) {
+      statusEl.textContent = 'Android bridge unavailable.';
+      statusEl.style.color = '#F43F5E';
+    }
+    return;
+  }
+  const payload = collectApiFormPayload(false);
+  window.AndroidApp.testApiConnection(JSON.stringify(payload));
+}
+
+function toggleApiKeyVisibility() {
+  const keyInp = document.getElementById('api-key-input');
+  const btn = document.getElementById('api-key-eye-btn');
+  if (!keyInp) return;
+  const showing = keyInp.type === 'text';
+  keyInp.type = showing ? 'password' : 'text';
+  if (btn) btn.textContent = showing ? '👁️' : '🙈';
+}
+
+window.onVanieApiTestResult = function(resultJson) {
+  try {
+    const res = typeof resultJson === 'string' ? JSON.parse(resultJson) : resultJson;
+    const statusEl = document.getElementById('api-test-status');
+    if (statusEl) {
+      statusEl.textContent = (res.ok ? '✅ ' : '❌ ') + (res.message || 'Done');
+      statusEl.style.color = res.ok ? 'var(--paid)' : '#F43F5E';
+    }
+  } catch (e) {}
+};
 </script>
 
+<!-- VANIE Full Device Control & Permissions Modal -->
+<div id="vanie-control-modal" onclick="if(event.target===this) closeVanieControlModal()" style="display:none; position:fixed; inset:0; background:rgba(7,7,10,0.86); backdrop-filter:blur(22px); z-index:9998; align-items:center; justify-content:center; padding:14px;">
+  <div style="width:100%; max-width:440px; max-height:88vh; overflow-y:auto; background:rgba(18,18,28,0.96); border:1px solid rgba(124,111,237,0.35); border-radius:22px; padding:16px; color:var(--t1); box-shadow:0 20px 60px rgba(0,0,0,0.6);">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+      <div>
+        <div style="font-size:15px; font-weight:800; color:var(--t1);">🎛️ Device Control Center</div>
+        <div style="font-size:10px; color:var(--t2);">Offline Full Device Control &amp; Permissions</div>
+      </div>
+      <button class="ss-btn" onclick="closeVanieControlModal()" style="width:30px;height:30px;border-radius:8px;background:var(--s2);border:1px solid var(--b2);color:var(--t1);font-weight:800;cursor:pointer;">✕</button>
+    </div>
 
+    <!-- Brightness & Volume Sliders -->
+    <div style="background:var(--s2); border:1px solid var(--b2); border-radius:14px; padding:10px 12px; margin-bottom:10px;">
+      <div style="display:flex; justify-content:space-between; font-size:11px; font-weight:700; margin-bottom:4px;">
+        <span>☀️ Brightness</span><span id="ctrl-brightness-val" style="color:var(--acc);">50%</span>
+      </div>
+      <input type="range" id="ctrl-brightness-slider" min="0" max="100" value="50" oninput="onBrightnessSliderChange(this.value)" style="width:100%; accent-color:var(--acc); margin-bottom:8px;">
+      <div style="display:flex; justify-content:space-between; font-size:11px; font-weight:700; margin-bottom:4px;">
+        <span>🔊 Media Volume</span><span id="ctrl-volume-val" style="color:var(--paid);">50%</span>
+      </div>
+      <input type="range" id="ctrl-volume-slider" min="0" max="100" value="50" oninput="onVolumeSliderChange(this.value)" style="width:100%; accent-color:var(--paid);">
+    </div>
+
+    <!-- Hardware & Control Panel Grid -->
+    <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:10px;">
+      <button class="ss-btn" onclick="toggleSystemTorch(); refreshControlCenterState();" style="padding:9px 6px; border-radius:12px; background:var(--s2); border:1px solid var(--b2); color:var(--t1); font-size:10px; font-weight:700; cursor:pointer;">🔦 Torch</button>
+      <button class="ss-btn" onclick="androidCtrlCall('openWifiPanel')" style="padding:9px 6px; border-radius:12px; background:var(--s2); border:1px solid var(--b2); color:var(--t1); font-size:10px; font-weight:700; cursor:pointer;">📶 Wi-Fi <span id="ctrl-wifi-badge" style="color:var(--t2);">Panel</span></button>
+      <button class="ss-btn" onclick="androidToggleBluetooth()" style="padding:9px 6px; border-radius:12px; background:var(--s2); border:1px solid var(--b2); color:var(--t1); font-size:10px; font-weight:700; cursor:pointer;">🔵 BT <span id="ctrl-bt-badge" style="color:var(--t2);">--</span></button>
+      <button class="ss-btn" onclick="androidCtrlCall('openInternetPanel')" style="padding:9px 6px; border-radius:12px; background:var(--s2); border:1px solid var(--b2); color:var(--t1); font-size:10px; font-weight:700; cursor:pointer;">🌐 Internet</button>
+      <button class="ss-btn" onclick="androidCtrlCall('openVolumePanel')" style="padding:9px 6px; border-radius:12px; background:var(--s2); border:1px solid var(--b2); color:var(--t1); font-size:10px; font-weight:700; cursor:pointer;">🎚️ Sound</button>
+      <button class="ss-btn" onclick="androidCtrlCall('openHotspotSettings')" style="padding:9px 6px; border-radius:12px; background:var(--s2); border:1px solid var(--b2); color:var(--t1); font-size:10px; font-weight:700; cursor:pointer;">📡 Hotspot</button>
+      <button class="ss-btn" onclick="androidCtrlCall('openAirplaneSettings')" style="padding:9px 6px; border-radius:12px; background:var(--s2); border:1px solid var(--b2); color:var(--t1); font-size:10px; font-weight:700; cursor:pointer;">✈️ Airplane</button>
+      <button class="ss-btn" onclick="androidCtrlCall('openLocationSettings')" style="padding:9px 6px; border-radius:12px; background:var(--s2); border:1px solid var(--b2); color:var(--t1); font-size:10px; font-weight:700; cursor:pointer;">📍 GPS</button>
+      <button class="ss-btn" onclick="androidCtrlCall('triggerAccessibilityAction','quick_settings')" style="padding:9px 6px; border-radius:12px; background:var(--s2); border:1px solid var(--b2); color:var(--t1); font-size:10px; font-weight:700; cursor:pointer;">⬇️ QuickBar</button>
+      <button class="ss-btn" onclick="androidCtrlCall('triggerAccessibilityAction','notifications')" style="padding:9px 6px; border-radius:12px; background:var(--s2); border:1px solid var(--b2); color:var(--t1); font-size:10px; font-weight:700; cursor:pointer;">🔔 Shade</button>
+      <button class="ss-btn" onclick="androidCtrlCall('triggerAccessibilityAction','screenshot')" style="padding:9px 6px; border-radius:12px; background:var(--s2); border:1px solid var(--b2); color:var(--t1); font-size:10px; font-weight:700; cursor:pointer;">📸 Shot</button>
+      <button class="ss-btn" onclick="androidCtrlCall('triggerAccessibilityAction','lock_screen')" style="padding:9px 6px; border-radius:12px; background:var(--s2); border:1px solid var(--b2); color:var(--t1); font-size:10px; font-weight:700; cursor:pointer;">🔒 Lock</button>
+    </div>
+
+    <!-- Quick App Launcher -->
+    <div style="display:flex; gap:6px; margin-bottom:10px;">
+      <input type="text" id="ctrl-launch-app-input" placeholder="App name (YouTube, Camera, Settings...)" onkeydown="if(event.key==='Enter') launchQuickAppFromControl()" style="flex:1; background:var(--s); border:1px solid var(--b2); border-radius:10px; padding:8px 10px; color:var(--t1); font-size:11px; outline:none;">
+      <button class="ss-btn" onclick="launchQuickAppFromControl()" style="padding:8px 14px; border-radius:10px; background:var(--acc-bg); border:1px solid var(--acc-bd); color:var(--acc); font-size:11px; font-weight:700; cursor:pointer;">Open</button>
+    </div>
+
+    <!-- Special Permissions & Device Access -->
+    <div style="background:var(--s2); border:1px solid var(--b2); border-radius:14px; padding:10px 12px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+        <span style="font-size:11px; font-weight:800; color:var(--t1);">🛡️ Full Device Access Permissions</span>
+        <button class="ss-btn" onclick="androidCtrlCall('requestAllRuntimePermissions')" style="padding:4px 8px; border-radius:7px; background:var(--paid-bg); border:1px solid var(--paid-bd); color:var(--paid); font-size:10px; font-weight:700; cursor:pointer;">Grant Runtime</button>
+      </div>
+      <div id="ctrl-runtime-perms-list" style="display:flex; flex-wrap:wrap; gap:5px; margin-bottom:8px;"></div>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px;">
+        <button class="ss-btn" onclick="androidCtrlCall('openSpecialPermission','write_settings')" style="display:flex; justify-content:space-between; align-items:center; padding:7px 9px; border-radius:9px; background:var(--s); border:1px solid var(--b2); color:var(--t1); font-size:10px; font-weight:700; cursor:pointer;"><span>Write Settings</span><span id="perm-badge-write" style="padding:1px 5px;border-radius:5px;font-size:9px;border:1px solid var(--b2);">CHECK</span></button>
+        <button class="ss-btn" onclick="androidCtrlCall('openSpecialPermission','dnd')" style="display:flex; justify-content:space-between; align-items:center; padding:7px 9px; border-radius:9px; background:var(--s); border:1px solid var(--b2); color:var(--t1); font-size:10px; font-weight:700; cursor:pointer;"><span>DND / Silent</span><span id="perm-badge-dnd" style="padding:1px 5px;border-radius:5px;font-size:9px;border:1px solid var(--b2);">CHECK</span></button>
+        <button class="ss-btn" onclick="androidCtrlCall('openSpecialPermission','accessibility')" style="display:flex; justify-content:space-between; align-items:center; padding:7px 9px; border-radius:9px; background:var(--s); border:1px solid var(--b2); color:var(--t1); font-size:10px; font-weight:700; cursor:pointer;"><span>Accessibility</span><span id="perm-badge-acc" style="padding:1px 5px;border-radius:5px;font-size:9px;border:1px solid var(--b2);">CHECK</span></button>
+        <button class="ss-btn" onclick="androidCtrlCall('openSpecialPermission','notification_listener')" style="display:flex; justify-content:space-between; align-items:center; padding:7px 9px; border-radius:9px; background:var(--s); border:1px solid var(--b2); color:var(--t1); font-size:10px; font-weight:700; cursor:pointer;"><span>Notifications</span><span id="perm-badge-notif" style="padding:1px 5px;border-radius:5px;font-size:9px;border:1px solid var(--b2);">CHECK</span></button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- VANIE Online AI & Live APIs Setup Modal -->
+<div id="vanie-api-modal" onclick="if(event.target===this) closeVanieApiModal()" style="display:none; position:fixed; inset:0; background:rgba(7,7,10,0.86); backdrop-filter:blur(22px); z-index:9998; align-items:center; justify-content:center; padding:14px;">
+  <div style="width:100%; max-width:440px; max-height:88vh; overflow-y:auto; background:rgba(18,18,28,0.96); border:1px solid rgba(45,212,168,0.35); border-radius:22px; padding:16px; color:var(--t1); box-shadow:0 20px 60px rgba(0,0,0,0.6);">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+      <div>
+        <div style="font-size:15px; font-weight:800; color:var(--t1);">🔑 Online AI &amp; Live APIs Setup</div>
+        <div style="font-size:10px; color:var(--t2);">Offline-first control + Cloud AI fallback when connected</div>
+      </div>
+      <button class="ss-btn" onclick="closeVanieApiModal()" style="width:30px;height:30px;border-radius:8px;background:var(--s2);border:1px solid var(--b2);color:var(--t1);font-weight:800;cursor:pointer;">✕</button>
+    </div>
+
+    <div style="background:var(--s2); border:1px solid var(--b2); border-radius:14px; padding:10px 12px; margin-bottom:10px; display:flex; flex-direction:column; gap:8px;">
+      <label style="display:flex; justify-content:space-between; align-items:center; font-size:11px; font-weight:700; cursor:pointer;">
+        <span>🌐 Enable Online AI Fallback</span>
+        <input type="checkbox" id="api-online-enabled" checked style="accent-color:var(--paid); width:16px; height:16px;">
+      </label>
+      <label style="display:flex; justify-content:space-between; align-items:center; font-size:11px; font-weight:700; cursor:pointer;">
+        <span>🌤️ Live Weather API (Open-Meteo, No Key)</span>
+        <input type="checkbox" id="api-weather-enabled" checked style="accent-color:var(--paid); width:16px; height:16px;">
+      </label>
+      <label style="display:flex; justify-content:space-between; align-items:center; font-size:11px; font-weight:700; cursor:pointer;">
+        <span>🔎 Free Web Knowledge Fallback (No Key)</span>
+        <input type="checkbox" id="api-web-enabled" checked style="accent-color:var(--paid); width:16px; height:16px;">
+      </label>
+    </div>
+
+    <div style="display:flex; flex-direction:column; gap:9px; margin-bottom:12px;">
+      <div>
+        <div style="font-size:10px; font-weight:700; color:var(--t2); margin-bottom:4px;">AI PROVIDER</div>
+        <select id="api-provider" onchange="onApiProviderChanged(true)" style="width:100%; background:var(--s); border:1px solid var(--b2); border-radius:10px; padding:9px 10px; color:var(--t1); font-size:12px; outline:none;">
+          <option value="gemini">Google Gemini (AI Studio)</option>
+          <option value="openai">OpenAI (ChatGPT API)</option>
+          <option value="groq">Groq (Ultra-Fast Llama)</option>
+          <option value="openrouter">OpenRouter</option>
+          <option value="custom">Custom OpenAI-Compatible URL</option>
+        </select>
+      </div>
+
+      <div>
+        <div style="display:flex; justify-content:space-between; font-size:10px; font-weight:700; color:var(--t2); margin-bottom:4px;">
+          <span>API KEY (STORED PRIVATELY ON DEVICE)</span>
+          <span id="api-key-saved-badge" style="color:#F59E0B;">No Key Saved</span>
+        </div>
+        <div style="display:flex; gap:6px;">
+          <input type="password" id="api-key-input" placeholder="Paste your API Key here..." style="flex:1; background:var(--s); border:1px solid var(--b2); border-radius:10px; padding:9px 10px; color:var(--t1); font-size:12px; outline:none;">
+          <button class="ss-btn" id="api-key-eye-btn" onclick="toggleApiKeyVisibility()" style="padding:0 10px; border-radius:10px; background:var(--s2); border:1px solid var(--b2); color:var(--t1); cursor:pointer;">👁️</button>
+        </div>
+      </div>
+
+      <div>
+        <div style="font-size:10px; font-weight:700; color:var(--t2); margin-bottom:4px;">MODEL ID</div>
+        <input type="text" id="api-model-input" placeholder="e.g. gemini-2.5-flash" style="width:100%; background:var(--s); border:1px solid var(--b2); border-radius:10px; padding:9px 10px; color:var(--t1); font-size:12px; outline:none;">
+      </div>
+
+      <div id="api-base-url-row">
+        <div style="font-size:10px; font-weight:700; color:var(--t2); margin-bottom:4px;">CUSTOM / OVERRIDE BASE URL (OPTIONAL)</div>
+        <input type="text" id="api-base-url" placeholder="https://generativelanguage.googleapis.com/v1beta" style="width:100%; background:var(--s); border:1px solid var(--b2); border-radius:10px; padding:9px 10px; color:var(--t1); font-size:11px; outline:none;">
+      </div>
+
+      <div>
+        <div style="font-size:10px; font-weight:700; color:var(--t2); margin-bottom:4px;">CUSTOM SYSTEM INSTRUCTION (OPTIONAL)</div>
+        <input type="text" id="api-system-extra" placeholder="e.g. Reply short in Hinglish" style="width:100%; background:var(--s); border:1px solid var(--b2); border-radius:10px; padding:9px 10px; color:var(--t1); font-size:11px; outline:none;">
+      </div>
+    </div>
+
+    <div id="api-test-status" style="font-size:11px; min-height:16px; margin-bottom:10px; line-height:1.35;"></div>
+
+    <div style="display:flex; gap:8px;">
+      <button class="ss-btn" onclick="saveVanieApiConfig(false)" style="flex:1; padding:10px; border-radius:11px; background:linear-gradient(135deg,#00F5A0,#00D9F5); border:none; color:#041410; font-size:12px; font-weight:800; cursor:pointer;">Save Setup</button>
+      <button class="ss-btn" onclick="testVanieApiConnection()" style="flex:1; padding:10px; border-radius:11px; background:var(--acc-bg); border:1px solid var(--acc-bd); color:var(--acc); font-size:12px; font-weight:800; cursor:pointer;">Test API</button>
+      <button class="ss-btn" onclick="saveVanieApiConfig(true)" style="padding:10px 12px; border-radius:11px; background:var(--s2); border:1px solid var(--b2); color:#F43F5E; font-size:11px; font-weight:700; cursor:pointer;" title="Clear Saved Key">Clear Key</button>
+    </div>
+  </div>
+</div>
 
 <!-- Voice Assistant Visualizer Modal -->
 <div id="voice-assistant-modal" class="moverlay" style="display:none; position:fixed; inset:0; background:rgba(7,7,10,0.85); backdrop-filter:blur(24px); z-index:9999; align-items:center; justify-content:center; flex-direction:column;">

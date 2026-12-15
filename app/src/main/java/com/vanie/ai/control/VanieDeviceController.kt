@@ -1,14 +1,19 @@
 package com.vanie.ai.control
 
+import android.Manifest
 import android.app.NotificationManager
 import android.bluetooth.BluetoothAdapter
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.SharedPreferences
+import android.content.pm.PackageManager
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.Uri
+import android.net.wifi.WifiManager
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
@@ -18,6 +23,11 @@ import android.provider.MediaStore
 import android.provider.Settings
 import android.telephony.TelephonyManager
 import android.widget.Toast
+import androidx.core.content.ContextCompat
+import com.google.gson.Gson
+import com.google.gson.reflect.TypeToken
+import com.vanie.ai.accessibility.VanieAccessibilityService
+import com.vanie.ai.notification.VanieNotificationService
 import kotlin.math.roundToInt
 
 class VanieDeviceController(private val context: Context) {
@@ -27,6 +37,25 @@ class VanieDeviceController(private val context: Context) {
     private val cameraManager = appContext.getSystemService(Context.CAMERA_SERVICE) as? CameraManager
     private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     private val notificationManager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+    @Volatile
+    private var torchEnabledState = false
+
+    init {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                cameraManager?.registerTorchCallback(object : CameraManager.TorchCallback() {
+                    override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
+                        torchEnabledState = enabled
+                    }
+                }, mainHandler)
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun hasPermission(permission: String): Boolean {
+        return ContextCompat.checkSelfPermission(appContext, permission) == PackageManager.PERMISSION_GRANTED
+    }
 
     private fun showToast(message: String, duration: Int = Toast.LENGTH_SHORT) {
         if (Looper.myLooper() == Looper.getMainLooper()) {
@@ -35,6 +64,8 @@ class VanieDeviceController(private val context: Context) {
             mainHandler.post { Toast.makeText(appContext, message, duration).show() }
         }
     }
+
+    fun isTorchEnabled(): Boolean = torchEnabledState
 
     fun setTorchMode(enabled: Boolean): Boolean {
         val cm = cameraManager ?: run {
@@ -48,6 +79,7 @@ class VanieDeviceController(private val context: Context) {
             }
             if (cameraId != null) {
                 cm.setTorchMode(cameraId, enabled)
+                torchEnabledState = enabled
                 showToast(if (enabled) "Torch Turned ON" else "Torch Turned OFF")
                 true
             } else {
@@ -61,25 +93,50 @@ class VanieDeviceController(private val context: Context) {
         }
     }
 
+    fun isBluetoothEnabled(): Boolean {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !hasPermission(Manifest.permission.BLUETOOTH_CONNECT)) {
+                return false
+            }
+            @Suppress("DEPRECATION")
+            BluetoothAdapter.getDefaultAdapter()?.isEnabled == true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     fun setBluetoothMode(enable: Boolean): String {
         return try {
-            val adapter = BluetoothAdapter.getDefaultAdapter()
-            if (adapter == null) {
-                return "Bluetooth is not supported on this device."
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !hasPermission(Manifest.permission.BLUETOOTH_CONNECT)) {
+                openBluetoothSettings()
+                return "Bluetooth permission (Nearby Devices) required. Opened Bluetooth settings."
             }
+            @Suppress("DEPRECATION")
+            val adapter = BluetoothAdapter.getDefaultAdapter()
+                ?: return "Bluetooth is not supported on this device."
             if (enable) {
                 if (!adapter.isEnabled) {
                     @Suppress("DEPRECATION")
-                    adapter.enable()
-                    "Bluetooth turned ON directly."
+                    val changed = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) adapter.enable() else false
+                    if (changed) {
+                        "Bluetooth turned ON directly."
+                    } else {
+                        openBluetoothSettings()
+                        "Opened Bluetooth settings to turn ON Bluetooth (Android security restriction)."
+                    }
                 } else {
                     "Bluetooth is already ON."
                 }
             } else {
                 if (adapter.isEnabled) {
                     @Suppress("DEPRECATION")
-                    adapter.disable()
-                    "Bluetooth turned OFF directly."
+                    val changed = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) adapter.disable() else false
+                    if (changed) {
+                        "Bluetooth turned OFF directly."
+                    } else {
+                        openBluetoothSettings()
+                        "Opened Bluetooth settings to turn OFF Bluetooth (Android security restriction)."
+                    }
                 } else {
                     "Bluetooth is already OFF."
                 }
@@ -90,12 +147,102 @@ class VanieDeviceController(private val context: Context) {
         }
     }
 
+    fun isWifiEnabled(): Boolean {
+        return try {
+            val wifiManager = appContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+            wifiManager?.isWifiEnabled == true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun openWifiPanel(): Boolean {
+        return try {
+            val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                Intent(Settings.Panel.ACTION_WIFI)
+            } else {
+                Intent(Settings.ACTION_WIFI_SETTINGS)
+            }.apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            }
+            appContext.startActivity(intent)
+            true
+        } catch (e: Exception) {
+            openWifiSettings()
+            false
+        }
+    }
+
+    fun openInternetPanel(): Boolean {
+        return try {
+            val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY)
+            } else {
+                Intent(Settings.ACTION_WIRELESS_SETTINGS)
+            }.apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            }
+            appContext.startActivity(intent)
+            true
+        } catch (e: Exception) {
+            openWifiSettings()
+            false
+        }
+    }
+
+    fun openVolumePanel(): Boolean {
+        return try {
+            val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                Intent(Settings.Panel.ACTION_VOLUME)
+            } else {
+                Intent(Settings.ACTION_SOUND_SETTINGS)
+            }.apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            }
+            appContext.startActivity(intent)
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    fun openHotspotSettings(): Boolean {
+        return try {
+            val tetherIntent = Intent().apply {
+                setClassName("com.android.settings", "com.android.settings.TetherSettings")
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            }
+            appContext.startActivity(tetherIntent)
+            true
+        } catch (e: Exception) {
+            try {
+                appContext.startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                })
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+    }
+
+    fun openAirplaneSettings(): Boolean {
+        return try {
+            appContext.startActivity(Intent(Settings.ACTION_AIRPLANE_MODE_SETTINGS).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            })
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     fun openWifiSettings() {
         try {
             val intent = Intent(Settings.ACTION_WIFI_SETTINGS).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK
             }
-            context.startActivity(intent)
+            appContext.startActivity(intent)
         } catch (e: Exception) {
             showToast("Could not open Wi-Fi settings")
         }
@@ -106,7 +253,7 @@ class VanieDeviceController(private val context: Context) {
             val intent = Intent(Settings.ACTION_BLUETOOTH_SETTINGS).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK
             }
-            context.startActivity(intent)
+            appContext.startActivity(intent)
         } catch (e: Exception) {
             showToast("Could not open Bluetooth settings")
         }
@@ -117,14 +264,29 @@ class VanieDeviceController(private val context: Context) {
             val intent = Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK
             }
-            context.startActivity(intent)
+            appContext.startActivity(intent)
         } catch (e: Exception) {
             showToast("Could not open Location settings")
         }
     }
 
+    fun getRingerModeName(): String {
+        return when (audioManager?.ringerMode) {
+            AudioManager.RINGER_MODE_SILENT -> "SILENT"
+            AudioManager.RINGER_MODE_VIBRATE -> "VIBRATE"
+            else -> "NORMAL"
+        }
+    }
+
     fun setRingerMode(mode: Int): Boolean {
         val am = audioManager ?: return false
+        if (mode == AudioManager.RINGER_MODE_SILENT && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            if (notificationManager?.isNotificationPolicyAccessGranted == false) {
+                openSpecialPermissionSetting("dnd")
+                showToast("Grant DND Policy access for Silent mode", Toast.LENGTH_LONG)
+                return false
+            }
+        }
         return try {
             am.ringerMode = mode
             val modeName = when (mode) {
@@ -134,6 +296,10 @@ class VanieDeviceController(private val context: Context) {
             }
             showToast("Audio set to $modeName")
             true
+        } catch (e: SecurityException) {
+            openSpecialPermissionSetting("dnd")
+            showToast("Grant DND Policy access for audio mode", Toast.LENGTH_LONG)
+            false
         } catch (e: Exception) {
             e.printStackTrace()
             showToast("Audio Permission required")
@@ -145,10 +311,7 @@ class VanieDeviceController(private val context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             val nm = notificationManager ?: return false
             if (!nm.isNotificationPolicyAccessGranted) {
-                val intent = Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).apply {
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                }
-                context.startActivity(intent)
+                openSpecialPermissionSetting("dnd")
                 showToast("Grant DND Policy access to VANIE", Toast.LENGTH_LONG)
                 return false
             }
@@ -170,22 +333,34 @@ class VanieDeviceController(private val context: Context) {
         return false
     }
 
+    fun getScreenBrightnessPercent(): Int {
+        return try {
+            val raw = Settings.System.getInt(appContext.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128)
+            ((raw * 100f) / 255f).roundToInt().coerceIn(0, 100)
+        } catch (_: Exception) {
+            50
+        }
+    }
+
     fun setScreenBrightness(percent: Int): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            if (!Settings.System.canWrite(context)) {
-                val intent = Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS).apply {
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                }
-                context.startActivity(intent)
+            if (!Settings.System.canWrite(appContext)) {
+                openSpecialPermissionSetting("write_settings")
                 showToast("Grant Write Settings permission to change brightness", Toast.LENGTH_LONG)
                 return false
             }
         }
 
         return try {
-            val brightnessVal = ((percent.coerceIn(0, 100) / 100f) * 255).roundToInt()
-            Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, brightnessVal)
-            showToast("Brightness set to $percent%")
+            val safePct = percent.coerceIn(0, 100)
+            Settings.System.putInt(
+                appContext.contentResolver,
+                Settings.System.SCREEN_BRIGHTNESS_MODE,
+                Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+            )
+            val brightnessVal = ((safePct / 100f) * 255f).roundToInt().coerceIn(0, 255)
+            Settings.System.putInt(appContext.contentResolver, Settings.System.SCREEN_BRIGHTNESS, brightnessVal)
+            showToast("Brightness set to $safePct%")
             true
         } catch (e: Exception) {
             e.printStackTrace()
@@ -194,12 +369,22 @@ class VanieDeviceController(private val context: Context) {
     }
 
     fun launchApp(appNameQuery: String): Boolean {
-        val pm = context.packageManager
-        val cleanQuery = appNameQuery.lowercase().trim()
+        val pm = appContext.packageManager
+        val rawQuery = appNameQuery.lowercase().trim()
+        val stripped = rawQuery
+            .replace(Regex("\\b(open|launch|start|kholo|khol|chalu|karo|app|application|ko|please)\\b"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        val cleanQuery = stripped.ifBlank { rawQuery }
+        if (cleanQuery.isBlank()) return false
 
         val directPackages = when {
             cleanQuery.contains("youtube") -> listOf("com.google.android.youtube")
             cleanQuery.contains("whatsapp") -> listOf("com.whatsapp", "com.whatsapp.w4b")
+            cleanQuery.contains("instagram") || cleanQuery == "insta" -> listOf("com.instagram.android")
+            cleanQuery.contains("facebook") || cleanQuery == "fb" -> listOf("com.facebook.katana", "com.facebook.lite")
+            cleanQuery.contains("telegram") -> listOf("org.telegram.messenger")
+            cleanQuery.contains("spotify") -> listOf("com.spotify.music")
             cleanQuery.contains("chrome") -> listOf("com.android.chrome")
             cleanQuery.contains("camera") -> listOf("com.google.android.GoogleCamera", "com.sec.android.app.camera", "com.android.camera2", "com.android.camera")
             cleanQuery.contains("photo") || cleanQuery.contains("gallery") -> listOf("com.google.android.apps.photos", "com.sec.android.gallery3d", "com.miui.gallery")
@@ -209,6 +394,17 @@ class VanieDeviceController(private val context: Context) {
             cleanQuery.contains("store") || cleanQuery.contains("play") -> listOf("com.android.vending")
             cleanQuery.contains("clock") -> listOf("com.google.android.deskclock", "com.sec.android.app.clockpackage", "com.android.deskclock")
             cleanQuery.contains("calc") -> listOf("com.google.android.calculator", "com.sec.android.app.popupcalculator", "com.miui.calculator", "com.android.calculator2")
+            cleanQuery.contains("calendar") -> listOf("com.google.android.calendar", "com.android.calendar")
+            cleanQuery.contains("contact") -> listOf("com.google.android.contacts", "com.android.contacts")
+            cleanQuery.contains("phone") || cleanQuery.contains("dialer") -> listOf("com.google.android.dialer", "com.android.dialer")
+            cleanQuery.contains("message") || cleanQuery == "sms" -> listOf("com.google.android.apps.messaging", "com.android.mms")
+            cleanQuery.contains("files") || cleanQuery.contains("file manager") -> listOf("com.google.android.apps.nbu.files", "com.google.android.documentsui")
+            cleanQuery.contains("paytm") -> listOf("net.one97.paytm")
+            cleanQuery.contains("phonepe") -> listOf("com.phonepe.app")
+            cleanQuery.contains("gpay") || cleanQuery.contains("google pay") -> listOf("com.google.android.apps.nbu.paisa.user")
+            cleanQuery.contains("netflix") -> listOf("com.netflix.mediaclient")
+            cleanQuery.contains("amazon") -> listOf("in.amazon.mShop.android.shopping", "com.amazon.mShop.android.shopping")
+            cleanQuery.contains("flipkart") -> listOf("com.flipkart.android")
             else -> emptyList()
         }
 
@@ -216,7 +412,7 @@ class VanieDeviceController(private val context: Context) {
             val launchIntent = pm.getLaunchIntentForPackage(pkg)
             if (launchIntent != null) {
                 launchIntent.flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                context.startActivity(launchIntent)
+                appContext.startActivity(launchIntent)
                 return true
             }
         }
@@ -226,9 +422,9 @@ class VanieDeviceController(private val context: Context) {
                 val camIntent = Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA).apply {
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK
                 }
-                context.startActivity(camIntent)
+                appContext.startActivity(camIntent)
                 return true
-            } catch (ignored: Exception) {}
+            } catch (_: Exception) {}
         }
 
         if (cleanQuery.contains("calc")) {
@@ -236,9 +432,35 @@ class VanieDeviceController(private val context: Context) {
                 val calcIntent = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CALCULATOR).apply {
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK
                 }
-                context.startActivity(calcIntent)
+                appContext.startActivity(calcIntent)
                 return true
-            } catch (ignored: Exception) {}
+            } catch (_: Exception) {}
+        }
+
+        // Fast launcher query across all launcher-enabled activities
+        try {
+            val launcherIntent = Intent(Intent.ACTION_MAIN).apply {
+                addCategory(Intent.CATEGORY_LAUNCHER)
+            }
+            val resolveInfos = pm.queryIntentActivities(launcherIntent, 0)
+            val exactMatch = resolveInfos.firstOrNull {
+                it.loadLabel(pm).toString().equals(cleanQuery, ignoreCase = true)
+            }
+            val partialMatch = exactMatch ?: resolveInfos.firstOrNull {
+                val label = it.loadLabel(pm).toString()
+                label.contains(cleanQuery, ignoreCase = true) ||
+                    it.activityInfo.packageName.contains(cleanQuery, ignoreCase = true)
+            }
+            val pkg = partialMatch?.activityInfo?.packageName
+            if (pkg != null) {
+                val launchIntent = pm.getLaunchIntentForPackage(pkg)
+                if (launchIntent != null) {
+                    launchIntent.flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                    appContext.startActivity(launchIntent)
+                    return true
+                }
+            }
+        } catch (_: Exception) {
         }
 
         val packages = pm.getInstalledPackages(0)
@@ -255,7 +477,7 @@ class VanieDeviceController(private val context: Context) {
             val launchIntent = pm.getLaunchIntentForPackage(matchedPkg)
             if (launchIntent != null) {
                 launchIntent.flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                context.startActivity(launchIntent)
+                appContext.startActivity(launchIntent)
                 return true
             }
         }
@@ -344,7 +566,40 @@ class VanieDeviceController(private val context: Context) {
         }
     }
 
+    fun getBatteryPercentage(): Int {
+        val iFilter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
+        val batteryStatus = appContext.registerReceiver(null, iFilter)
+        val level = batteryStatus?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val scale = batteryStatus?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+        return if (level != -1 && scale > 0) (level * 100 / scale.toFloat()).roundToInt() else 50
+    }
+
     fun getBatteryStatus(): String = getDetailedBatteryInfo()
+
+    fun getVolumePercent(): Int {
+        val am = audioManager ?: return 50
+        return try {
+            val currentVol = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+            val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+            ((currentVol * 100f) / maxVol).roundToInt().coerceIn(0, 100)
+        } catch (_: Exception) {
+            50
+        }
+    }
+
+    fun setVolumePercent(percent: Int): String {
+        val am = audioManager ?: return "Audio service not available"
+        return try {
+            val safePct = percent.coerceIn(0, 100)
+            val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+            val targetVol = ((safePct / 100f) * maxVol).roundToInt().coerceIn(0, maxVol)
+            am.setStreamVolume(AudioManager.STREAM_MUSIC, targetVol, AudioManager.FLAG_SHOW_UI)
+            val actualPct = ((targetVol * 100f) / maxVol).roundToInt()
+            "Media volume set to $actualPct%"
+        } catch (e: Exception) {
+            "Could not set volume: ${e.message}"
+        }
+    }
 
     fun adjustVolume(increase: Boolean): String {
         val am = audioManager ?: return "Audio service not available"
@@ -370,12 +625,122 @@ class VanieDeviceController(private val context: Context) {
         }
     }
 
+    fun isInternetAvailable(): Boolean {
+        return try {
+            val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+            val activeNetwork = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(activeNetwork) ?: return false
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun getPermissionStatusJson(): String {
+        val writeSettings = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            Settings.System.canWrite(appContext)
+        } else {
+            true
+        }
+        val dndAccess = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            notificationManager?.isNotificationPolicyAccessGranted == true
+        } else {
+            true
+        }
+        val bluetoothConnect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            hasPermission(Manifest.permission.BLUETOOTH_CONNECT)
+        } else {
+            true
+        }
+        val postNotifications = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            hasPermission(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            true
+        }
+        val answerCalls = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            hasPermission(Manifest.permission.ANSWER_PHONE_CALLS)
+        } else {
+            true
+        }
+
+        val payload = mapOf(
+            "recordAudio" to hasPermission(Manifest.permission.RECORD_AUDIO),
+            "callPhone" to hasPermission(Manifest.permission.CALL_PHONE),
+            "readContacts" to hasPermission(Manifest.permission.READ_CONTACTS),
+            "sendSms" to hasPermission(Manifest.permission.SEND_SMS),
+            "readPhoneState" to hasPermission(Manifest.permission.READ_PHONE_STATE),
+            "readCallLog" to hasPermission(Manifest.permission.READ_CALL_LOG),
+            "bluetoothConnect" to bluetoothConnect,
+            "postNotifications" to postNotifications,
+            "answerPhoneCalls" to answerCalls,
+            "writeSettings" to writeSettings,
+            "dndPolicy" to dndAccess,
+            "accessibility" to VanieAccessibilityService.isConnected(),
+            "notificationListener" to VanieNotificationService.isConnected(),
+            "torch" to isTorchEnabled(),
+            "wifi" to isWifiEnabled(),
+            "bluetooth" to isBluetoothEnabled(),
+            "ringerMode" to getRingerModeName(),
+            "brightnessPercent" to getScreenBrightnessPercent(),
+            "volumePercent" to getVolumePercent(),
+            "batteryPercent" to getBatteryPercentage(),
+            "internetConnected" to isInternetAvailable()
+        )
+        return Gson().toJson(payload)
+    }
+
+    fun openSpecialPermissionSetting(type: String): Boolean {
+        return try {
+            val intent = when (type.lowercase().trim()) {
+                "write_settings" -> Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS).apply {
+                    data = Uri.parse("package:${appContext.packageName}")
+                }
+                "dnd", "notification_policy" -> Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
+                "accessibility" -> Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                "notification_listener", "notifications" -> Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                else -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.parse("package:${appContext.packageName}")
+                }
+            }.apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            }
+            appContext.startActivity(intent)
+            true
+        } catch (e: Exception) {
+            openSettings()
+        }
+    }
+
+    fun triggerAccessibilityAction(action: String): Pair<Boolean, String> {
+        if (!VanieAccessibilityService.isConnected()) {
+            openSpecialPermissionSetting("accessibility")
+            return false to "VANIE Accessibility Service OFF hai. Settings khol diya hai — full screen/panel control ke liye enable karein."
+        }
+        return when (action.lowercase().trim()) {
+            "quick_settings" -> VanieAccessibilityService.openQuickSettings() to "Opened Quick Settings panel."
+            "notifications" -> VanieAccessibilityService.openNotifications() to "Opened Notification shade."
+            "screenshot" -> {
+                val ok = VanieAccessibilityService.takeScreenshotAction()
+                ok to if (ok) "Captured screenshot." else "Screenshot requires Android 9+."
+            }
+            "lock_screen" -> {
+                val ok = VanieAccessibilityService.lockScreenAction()
+                ok to if (ok) "Locking screen..." else "Screen lock requires Android 9+."
+            }
+            "home" -> VanieAccessibilityService.performHome() to "Navigated to Home screen."
+            "recents" -> VanieAccessibilityService.performRecents() to "Opened Recent apps."
+            "back" -> VanieAccessibilityService.performBack() to "Navigated Back."
+            else -> false to "Unknown accessibility action: $action"
+        }
+    }
+
     fun openCamera(): Boolean = launchApp("camera")
     fun openGallery(): Boolean = launchApp("photos")
     fun openSettings(): Boolean {
         return try {
             val intent = Intent(Settings.ACTION_SETTINGS).apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK }
-            context.startActivity(intent)
+            appContext.startActivity(intent)
             true
         } catch (e: Exception) {
             false
@@ -439,16 +804,48 @@ object VanieStopwatch {
 }
 
 object VanieTaskManager {
+    private const val PREFS_NAME = "vanie_tasks_prefs"
+    private const val KEY_TASKS = "tasks_json"
     private val taskList = mutableListOf<String>()
+    private val gson = Gson()
+    private var prefs: SharedPreferences? = null
+
+    fun init(context: Context) {
+        prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        loadFromPrefs()
+    }
+
+    private fun loadFromPrefs() {
+        val raw = prefs?.getString(KEY_TASKS, null) ?: return
+        try {
+            val type = object : TypeToken<List<String>>() {}.type
+            val saved: List<String>? = gson.fromJson(raw, type)
+            if (saved != null) {
+                taskList.clear()
+                taskList.addAll(saved)
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun saveToPrefs() {
+        try {
+            prefs?.edit()?.putString(KEY_TASKS, gson.toJson(taskList))?.apply()
+        } catch (_: Exception) {
+        }
+    }
 
     fun addTask(task: String): String {
         val cleanTask = task.trim()
         if (cleanTask.isNotEmpty()) {
             taskList.add(cleanTask)
+            saveToPrefs()
             return "✅ Task Added: '$cleanTask' (Total Tasks: ${taskList.size})"
         }
         return "⚠️ Kripya task ka details batayein!"
     }
+
+    fun getTaskListSnapshot(): List<String> = taskList.toList()
 
     fun getTasks(): String {
         if (taskList.isEmpty()) {
@@ -464,6 +861,7 @@ object VanieTaskManager {
     fun clearTasks(): String {
         val count = taskList.size
         taskList.clear()
+        saveToPrefs()
         return "🗑️ Sabhi $count tasks clear kar diye gaye hain!"
     }
 }
