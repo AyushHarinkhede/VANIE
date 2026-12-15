@@ -15,7 +15,7 @@
   ~ limitations under the License.
   -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background android:drawable="@color/ic_launcher_background"/>
-    <foreground android:drawable="@mipmap/ic_launcher_foreground"/>
-    <monochrome android:drawable="@mipmap/ic_launcher_monochrome"/>
+    <background android:drawable="@drawable/ic_vanie_launcher_bg"/>
+    <foreground android:drawable="@drawable/ic_vanie_launcher_fg"/>
+    <monochrome android:drawable="@drawable/ic_vanie_launcher_mono"/>
 </adaptive-icon>

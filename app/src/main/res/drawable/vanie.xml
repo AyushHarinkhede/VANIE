@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="96dp"
+    android:height="96dp"
+    android:viewportWidth="96"
+    android:viewportHeight="96">
+
+    <!-- Rounded App Badge Container -->
+    <path android:pathData="M22,6 H74 A16,16 0 0 1 90,22 V74 A16,16 0 0 1 74,90 H22 A16,16 0 0 1 6,74 V22 A16,16 0 0 1 22,6 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="6"
+                android:startY="6"
+                android:endX="90"
+                android:endY="90"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#0B102B" />
+                <item android:offset="1.0" android:color="#191042" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <path
+        android:pathData="M22,6 H74 A16,16 0 0 1 90,22 V74 A16,16 0 0 1 74,90 H22 A16,16 0 0 1 6,74 V22 A16,16 0 0 1 22,6 Z"
+        android:strokeWidth="2.0"
+        android:fillColor="#00000000">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:startX="6"
+                android:startY="6"
+                android:endX="90"
+                android:endY="90"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#7C6FED" />
+                <item android:offset="1.0" android:color="#00F5A0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- AI Crest -->
+    <path
+        android:pathData="M27,27 Q48,16 69,27"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:strokeColor="#00F5A0"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M48,22.5 m-2.4,0 a2.4,2.4 0,1 0,4.8 0 a2.4,2.4 0,1 0,-4.8 0"
+        android:fillColor="#00F5A0" />
+
+    <!-- Bold Geometric VANIE Wordmark (Centered at 48,48) -->
+    <path
+        android:pathData="M16.5,36 L20.2,36 L22.5,52.5 L24.8,36 L28.5,36 L24.3,59 L20.7,59 Z M35.5,36 L39.5,36 L43.5,59 L39.8,59 L38.8,53.3 L36.2,53.3 L35.2,59 L31.5,59 Z M37.5,41.2 L36.4,49.5 L38.6,49.5 Z M46.5,59 L46.5,36 L49.9,36 L55.1,51.6 L55.1,36 L58.5,36 L58.5,59 L55.1,59 L49.9,43.4 L49.9,59 Z M61.5,36 L65.5,36 L65.5,59 L61.5,59 Z M68.5,36 L79.5,36 L79.5,39.8 L72.2,39.8 L72.2,45.6 L78.2,45.6 L78.2,49.4 L72.2,49.4 L72.2,55.2 L79.5,55.2 L79.5,59 L68.5,59 Z"
+        android:fillType="evenOdd"
+        android:fillColor="#FFFFFF" />
+
+    <!-- Bottom Underline Bar -->
+    <path
+        android:pathData="M27,69 L69,69"
+        android:strokeWidth="3.0"
+        android:strokeLineCap="round"
+        android:strokeColor="#7C6FED"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M38,69 L58,69"
+        android:strokeWidth="3.0"
+        android:strokeLineCap="round"
+        android:strokeColor="#00F5A0"
+        android:fillColor="#00000000" />
+</vector>
