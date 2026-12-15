@@ -33,10 +33,12 @@ import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -46,18 +48,17 @@ import com.google.gson.Gson
 import com.google.gson.JsonObject
 import com.vanie.ai.control.VanieDeviceController
 import com.vanie.ai.nlp.ActionCommand
-import com.vanie.ai.nlp.VanieNlpEngine
+import com.vanie.ai.notification.VanieNotificationService
 import com.vanie.ai.python.VaniePythonBridge
 import com.vanie.ai.receiver.VanieCallReceiver
 import com.vanie.ai.service.VanieVoiceService
 import com.vanie.ai.telephony.VanieTelephonyController
+import com.vanie.ai.util.VanieTtsUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.FileInputStream
 import java.io.FileOutputStream
-import java.io.OutputStream
 import java.nio.charset.StandardCharsets
 import java.util.Locale
 
@@ -69,7 +70,6 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private val PERMISSION_REQUEST_CODE = 100
     private var isIncognitoActive = false
 
-    private lateinit var nlpEngine: VanieNlpEngine
     private lateinit var pythonBridge: VaniePythonBridge
     private lateinit var deviceController: VanieDeviceController
     private lateinit var telephonyController: VanieTelephonyController
@@ -122,16 +122,25 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
         enableHighRefreshRate()
 
-        nlpEngine = VanieNlpEngine(this)
         pythonBridge = VaniePythonBridge(this)
         deviceController = VanieDeviceController(this)
         telephonyController = VanieTelephonyController(this)
         textToSpeech = TextToSpeech(this, this)
 
         requestRequiredPermissions()
-        startVoiceService()
+        if (VanieVoiceService.isVoiceEnabled(this)) {
+            startVoiceService()
+        }
 
-        webView = findViewById(R.id.webView)
+        setupBackNavigation()
+
+        try {
+            webView = findViewById(R.id.webView)
+        } catch (e: Throwable) {
+            Toast.makeText(this, "WebView initialization failed on this device.", Toast.LENGTH_LONG).show()
+            finish()
+            return
+        }
         webView.isSoundEffectsEnabled = false
         webView.isHapticFeedbackEnabled = false
 
@@ -163,8 +172,18 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
         // Handle external URLs
         webView.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                val url = request?.url?.toString() ?: return false
+                return handleUrlNavigation(url)
+            }
+
+            @Suppress("DEPRECATION")
             override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
-                if (url != null && (url.startsWith("http://") || url.startsWith("https://") || url.startsWith("mailto:") || url.startsWith("tel:"))) {
+                return handleUrlNavigation(url ?: return false)
+            }
+
+            private fun handleUrlNavigation(url: String): Boolean {
+                if (url.startsWith("http://") || url.startsWith("https://") || url.startsWith("mailto:") || url.startsWith("tel:")) {
                     try {
                         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
                         startActivity(intent)
@@ -173,8 +192,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     }
                     return true
                 }
-                view?.loadUrl(url ?: "")
-                return true
+                return false
             }
         }
 
@@ -337,15 +355,32 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
     }
 
-    override fun onBackPressed() {
-        if (::webView.isInitialized) {
-            webView.evaluateJavascript("if(window.handleSystemBack) { window.handleSystemBack(); } else { history.back(); }", null)
-        } else {
-            super.onBackPressed()
-        }
+    private fun setupBackNavigation() {
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (::webView.isInitialized) {
+                    webView.evaluateJavascript(
+                        "(function(){ return typeof window.handleSystemBack === 'function' ? Boolean(window.handleSystemBack()) : false; })();"
+                    ) { result ->
+                        if (result != "true") {
+                            if (webView.canGoBack()) {
+                                webView.goBack()
+                            } else {
+                                isEnabled = false
+                                onBackPressedDispatcher.onBackPressed()
+                            }
+                        }
+                    }
+                } else {
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                }
+            }
+        })
     }
 
     override fun onDestroy() {
+        VanieVoiceService.isForegroundUiListening = false
         if (textToSpeech != null) {
             textToSpeech?.stop()
             textToSpeech?.shutdown()
@@ -359,7 +394,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     // Native Interface exposing operations to JavaScript
     inner class AndroidInterface {
 
-        // â”€â”€ Ultra-crisp Native Haptic Feedback â”€â”€
+        // ── Ultra-crisp Native Haptic Feedback ──
         @JavascriptInterface
         fun performHaptic(type: String?) {
             runOnUiThread {
@@ -418,20 +453,26 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             lifecycleScope.launch(Dispatchers.IO) {
                 try {
                     val pyResult = pythonBridge.processWithPython(query)
-                    val responseText = pyResult.responseText
+                    var responseText = pyResult.responseText
 
                     // Execute corresponding hardware or telephony actions
                     withContext(Dispatchers.Main) {
                         try {
-                            executeAction(pyResult.actionCommand, pyResult.targetName, pyResult.messageBody)
+                            val actionFeedback = executeAction(pyResult.actionCommand, pyResult.targetName, pyResult.messageBody)
+                            if (!actionFeedback.isNullOrBlank()) {
+                                responseText = actionFeedback
+                            }
                         } catch (e: Exception) {
                             e.printStackTrace()
                         }
-                        
-                        // Speak out loud via TTS
+
+                        // Speak out loud via TTS (strip emojis/markdown symbols first)
                         if (isTtsReady) {
                             try {
-                                textToSpeech?.speak(responseText, TextToSpeech.QUEUE_FLUSH, null, "VanieResponse")
+                                val cleanSpeech = VanieTtsUtils.cleanTextForTts(responseText)
+                                if (cleanSpeech.isNotBlank()) {
+                                    textToSpeech?.speak(cleanSpeech, TextToSpeech.QUEUE_FLUSH, null, "VanieResponse")
+                                }
                             } catch (e: Exception) {
                                 e.printStackTrace()
                             }
@@ -467,7 +508,10 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             if (!text.isNullOrBlank() && isTtsReady) {
                 runOnUiThread {
                     try {
-                        textToSpeech?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "VanieManualSpeak")
+                        val cleanSpeech = VanieTtsUtils.cleanTextForTts(text)
+                        if (cleanSpeech.isNotBlank()) {
+                            textToSpeech?.speak(cleanSpeech, TextToSpeech.QUEUE_FLUSH, null, "VanieManualSpeak")
+                        }
                     } catch (e: Exception) {
                         e.printStackTrace()
                     }
@@ -491,16 +535,19 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             runOnUiThread {
                 if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                     Toast.makeText(this@MainActivity, "Microphone permission required for voice input", Toast.LENGTH_SHORT).show()
+                    notifyVoiceErrorToWeb("Microphone permission required")
                     requestRequiredPermissions()
                     return@runOnUiThread
                 }
                 try {
                     if (SpeechRecognizer.isRecognitionAvailable(this@MainActivity)) {
+                        VanieVoiceService.isForegroundUiListening = true
                         speechRecognizer?.destroy()
                         speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this@MainActivity)
                         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                             putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
+                            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
                         }
                         speechRecognizer?.setRecognitionListener(object : RecognitionListener {
@@ -510,11 +557,20 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                             override fun onBufferReceived(buffer: ByteArray?) {}
                             override fun onEndOfSpeech() {}
                             override fun onError(error: Int) {
+                                VanieVoiceService.isForegroundUiListening = false
+                                val errMsg = when (error) {
+                                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Voice timeout, please try again"
+                                    SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Microphone busy, please retry"
+                                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission required"
+                                    else -> "Voice recognition unavailable ($error)"
+                                }
                                 runOnUiThread {
-                                    Toast.makeText(this@MainActivity, "Voice timeout, please try again", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(this@MainActivity, errMsg, Toast.LENGTH_SHORT).show()
+                                    notifyVoiceErrorToWeb(errMsg)
                                 }
                             }
                             override fun onResults(results: Bundle?) {
+                                VanieVoiceService.isForegroundUiListening = false
                                 val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                                 if (!matches.isNullOrEmpty()) {
                                     val recognized = matches[0]
@@ -522,23 +578,62 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                                         val jsonEscaped = Gson().toJson(recognized)
                                         webView.evaluateJavascript("window.handleVoiceResult($jsonEscaped);", null)
                                     }
+                                } else {
+                                    notifyVoiceErrorToWeb("No speech recognized")
                                 }
                             }
-                            override fun onPartialResults(partialResults: Bundle?) {}
+                            override fun onPartialResults(partialResults: Bundle?) {
+                                val matches = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                                if (!matches.isNullOrEmpty()) {
+                                    val partial = Gson().toJson(matches[0])
+                                    runOnUiThread {
+                                        webView.evaluateJavascript("if(window.onVoicePartialResult) window.onVoicePartialResult($partial);", null)
+                                    }
+                                }
+                            }
                             override fun onEvent(eventType: Int, params: Bundle?) {}
                         })
                         speechRecognizer?.startListening(intent)
                     } else {
-                        Toast.makeText(this@MainActivity, "Speech recognition not available on this device", Toast.LENGTH_SHORT).show()
+                        val msg = "Speech recognition not available on this device"
+                        Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
+                        notifyVoiceErrorToWeb(msg)
                     }
                 } catch (e: Exception) {
+                    VanieVoiceService.isForegroundUiListening = false
                     e.printStackTrace()
-                    Toast.makeText(this@MainActivity, "Speech recognition error: ${e.message}", Toast.LENGTH_SHORT).show()
+                    val msg = "Speech recognition error: ${e.message}"
+                    Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
+                    notifyVoiceErrorToWeb(msg)
                 }
             }
         }
 
-        // â”€â”€ Hardware Controls â”€â”€
+        @JavascriptInterface
+        fun stopVoiceListening() {
+            runOnUiThread {
+                VanieVoiceService.isForegroundUiListening = false
+                try {
+                    speechRecognizer?.stopListening()
+                    speechRecognizer?.cancel()
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun setVoiceWakeWordEnabled(enabled: Boolean): Boolean {
+            VanieVoiceService.setVoiceEnabled(this@MainActivity, enabled)
+            return VanieVoiceService.isVoiceEnabled(this@MainActivity)
+        }
+
+        @JavascriptInterface
+        fun isVoiceWakeWordEnabled(): Boolean {
+            return VanieVoiceService.isVoiceEnabled(this@MainActivity)
+        }
+
+        // ── Hardware Controls ──
         @JavascriptInterface
         fun toggleTorch(enable: Boolean): Boolean {
             return deviceController.setTorchMode(enable)
@@ -561,7 +656,10 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 "vibrate" -> deviceController.setRingerMode(AudioManager.RINGER_MODE_VIBRATE)
                 "dnd" -> deviceController.setDoNotDisturb(true)
                 else -> {
-                    deviceController.setDoNotDisturb(false)
+                    val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? android.app.NotificationManager
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && nm?.isNotificationPolicyAccessGranted == true) {
+                        deviceController.setDoNotDisturb(false)
+                    }
                     deviceController.setRingerMode(AudioManager.RINGER_MODE_NORMAL)
                 }
             }
@@ -608,7 +706,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             return telephonyController.prepareWhatsAppDraft(contact, message)
         }
 
-        // â”€â”€ Native Persistent Flash Disk Key-Value Storage â”€â”€
+        // ── Native Persistent Flash Disk Key-Value Storage ──
         @JavascriptInterface
         fun saveData(key: String?, value: String?): Boolean {
             if (key == null) return false
@@ -618,13 +716,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 try {
                     val storeDir = File(filesDir, "vanie_data")
                     if (!storeDir.exists()) storeDir.mkdirs()
-                    val file = File(storeDir, "store_" + Math.abs(key.hashCode()) + ".dat")
-                    FileOutputStream(file).use { fos ->
-                        if (value != null) {
-                            fos.write(value.toByteArray(StandardCharsets.UTF_8))
-                        } else {
-                            file.delete()
-                        }
+                    val file = File(storeDir, "store_" + kotlin.math.abs(key.hashCode().toLong()) + ".dat")
+                    if (value != null) {
+                        file.writeText(value, StandardCharsets.UTF_8)
+                    } else if (file.exists()) {
+                        file.delete()
                     }
                 } catch (ignored: Exception) {}
                 committed
@@ -642,13 +738,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 if (value != null) return value
 
                 val storeDir = File(filesDir, "vanie_data")
-                val file = File(storeDir, "store_" + Math.abs(key.hashCode()) + ".dat")
+                val file = File(storeDir, "store_" + kotlin.math.abs(key.hashCode().toLong()) + ".dat")
                 if (file.exists()) {
-                    FileInputStream(file).use { fis ->
-                        val bytes = ByteArray(file.length().toInt())
-                        fis.read(bytes)
-                        return String(bytes, StandardCharsets.UTF_8)
-                    }
+                    return file.readText(StandardCharsets.UTF_8)
                 }
                 null
             } catch (e: Exception) {
@@ -656,15 +748,31 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             }
         }
 
-        // â”€â”€ Direct File Exporter â”€â”€
+        @JavascriptInterface
+        fun getData(key: String?): String? {
+            return loadData(key)
+        }
+
+        @JavascriptInterface
+        fun saveAppDatabase(json: String?): Boolean {
+            return saveData("_mnm_master_db_snapshot", json)
+        }
+
+        @JavascriptInterface
+        fun loadAppDatabase(): String? {
+            return loadData("_mnm_master_db_snapshot")
+        }
+
+        // ── Direct File Exporter ──
         @JavascriptInterface
         fun exportFile(filename: String, base64Data: String, mimeType: String) {
-            runOnUiThread {
+            val safeName = File(filename).name.ifBlank { "vanie_export" }
+            lifecycleScope.launch(Dispatchers.IO) {
                 try {
                     val bytes = Base64.decode(base64Data, Base64.DEFAULT)
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                         val values = ContentValues().apply {
-                            put(MediaStore.MediaColumns.DISPLAY_NAME, filename)
+                            put(MediaStore.MediaColumns.DISPLAY_NAME, safeName)
                             put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
                             put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
                         }
@@ -673,18 +781,22 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                         if (uri != null) {
                             resolver.openOutputStream(uri)?.use { os ->
                                 os.write(bytes)
-                                Toast.makeText(this@MainActivity, "File saved to Downloads: $filename", Toast.LENGTH_LONG).show()
-                                return@runOnUiThread
+                                withContext(Dispatchers.Main) {
+                                    Toast.makeText(this@MainActivity, "File saved to Downloads: $safeName", Toast.LENGTH_LONG).show()
+                                }
+                                return@launch
                             }
                         }
                     } else {
                         val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
                         if (!dir.exists()) dir.mkdirs()
-                        val file = File(dir, filename)
+                        val file = File(dir, safeName)
                         FileOutputStream(file).use { fos ->
                             fos.write(bytes)
-                            Toast.makeText(this@MainActivity, "File saved to Downloads: $filename", Toast.LENGTH_LONG).show()
-                            return@runOnUiThread
+                            withContext(Dispatchers.Main) {
+                                Toast.makeText(this@MainActivity, "File saved to Downloads: $safeName", Toast.LENGTH_LONG).show()
+                            }
+                            return@launch
                         }
                     }
                 } catch (e: Exception) {
@@ -692,7 +804,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 }
 
                 // Fallback share intent
-                triggerShareIntent(filename, base64Data, mimeType)
+                withContext(Dispatchers.Main) {
+                    triggerShareIntent(safeName, base64Data, mimeType)
+                }
             }
         }
 
@@ -746,12 +860,19 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
     }
 
+    private fun notifyVoiceErrorToWeb(message: String) {
+        if (::webView.isInitialized) {
+            val escaped = Gson().toJson(message)
+            webView.evaluateJavascript("if(window.onVoiceError) window.onVoiceError($escaped);", null)
+        }
+    }
+
     private fun triggerShareIntent(filename: String, base64Data: String, mimeType: String) {
         try {
             val bytes = Base64.decode(base64Data, Base64.DEFAULT)
             val tempDir = File(cacheDir, "shared_exports")
             if (!tempDir.exists()) tempDir.mkdirs()
-            val tempFile = File(tempDir, filename)
+            val tempFile = File(tempDir, File(filename).name.ifBlank { "vanie_export" })
             FileOutputStream(tempFile).use { it.write(bytes) }
 
             val contentUri = FileProvider.getUriForFile(this, "$packageName.provider", tempFile)
@@ -771,39 +892,72 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         action: ActionCommand,
         targetName: String?,
         messageBody: String?
-    ) {
+    ): String? {
         try {
             when (action) {
                 ActionCommand.TORCH_ON -> deviceController.setTorchMode(true)
                 ActionCommand.TORCH_OFF -> deviceController.setTorchMode(false)
                 ActionCommand.WIFI_ON, ActionCommand.WIFI_OFF -> deviceController.openWifiSettings()
-                ActionCommand.BLUETOOTH_ON -> deviceController.setBluetoothMode(true)
-                ActionCommand.BLUETOOTH_OFF -> deviceController.setBluetoothMode(false)
+                ActionCommand.BLUETOOTH_ON -> return deviceController.setBluetoothMode(true)
+                ActionCommand.BLUETOOTH_OFF -> return deviceController.setBluetoothMode(false)
                 ActionCommand.DND_ON -> deviceController.setDoNotDisturb(true)
                 ActionCommand.DND_OFF -> deviceController.setDoNotDisturb(false)
                 ActionCommand.MODE_SILENT -> deviceController.setRingerMode(AudioManager.RINGER_MODE_SILENT)
                 ActionCommand.MODE_VIBRATE -> deviceController.setRingerMode(AudioManager.RINGER_MODE_VIBRATE)
                 ActionCommand.MODE_RING -> deviceController.setRingerMode(AudioManager.RINGER_MODE_NORMAL)
-                ActionCommand.LAUNCH_APP -> if (targetName != null) deviceController.launchApp(targetName)
-                ActionCommand.SET_ALARM -> deviceController.setAlarm(7, 0, "VANIE Alarm")
-                ActionCommand.SET_TIMER -> deviceController.setTimer(300, "VANIE Timer")
-                ActionCommand.GET_DETAILED_BATTERY -> {
-                    val info = deviceController.getDetailedBatteryInfo()
-                    Toast.makeText(this, info, Toast.LENGTH_LONG).show()
+                ActionCommand.BRIGHTNESS -> {
+                    val pct = targetName?.filter { it.isDigit() }?.toIntOrNull() ?: 75
+                    deviceController.setScreenBrightness(pct)
+                }
+                ActionCommand.LAUNCH_APP -> if (!targetName.isNullOrBlank()) deviceController.launchApp(targetName)
+                ActionCommand.ALARM, ActionCommand.SET_ALARM -> {
+                    val parts = targetName?.split(":")
+                    val hour = parts?.getOrNull(0)?.trim()?.toIntOrNull() ?: 7
+                    val minute = parts?.getOrNull(1)?.trim()?.toIntOrNull() ?: 0
+                    deviceController.setAlarm(hour, minute, "VANIE Alarm")
+                }
+                ActionCommand.CONFIRM_ALARM_AM -> {
+                    val pendingHour = com.vanie.ai.control.VanieAlarmState.pendingHour
+                    if (pendingHour >= 0) {
+                        val hour = if (pendingHour == 12) 0 else pendingHour % 12
+                        val minute = com.vanie.ai.control.VanieAlarmState.pendingMinute
+                        com.vanie.ai.control.VanieAlarmState.isWaitingForAmPm = false
+                        deviceController.setAlarm(hour, minute, com.vanie.ai.control.VanieAlarmState.pendingLabel)
+                    }
+                }
+                ActionCommand.CONFIRM_ALARM_PM -> {
+                    val pendingHour = com.vanie.ai.control.VanieAlarmState.pendingHour
+                    if (pendingHour >= 0) {
+                        val hour = if (pendingHour == 12) 12 else (pendingHour % 12) + 12
+                        val minute = com.vanie.ai.control.VanieAlarmState.pendingMinute
+                        com.vanie.ai.control.VanieAlarmState.isWaitingForAmPm = false
+                        deviceController.setAlarm(hour, minute, com.vanie.ai.control.VanieAlarmState.pendingLabel)
+                    }
+                }
+                ActionCommand.SET_TIMER -> {
+                    val seconds = targetName?.filter { it.isDigit() }?.toIntOrNull() ?: 300
+                    deviceController.setTimer(seconds, "VANIE Timer")
+                }
+                ActionCommand.BATTERY, ActionCommand.GET_DETAILED_BATTERY -> {
+                    return deviceController.getDetailedBatteryInfo()
                 }
                 ActionCommand.GET_NETWORK_INFO -> {
-                    val info = deviceController.getNetworkAndPhoneInfo()
-                    Toast.makeText(this, info, Toast.LENGTH_LONG).show()
+                    return deviceController.getNetworkAndPhoneInfo()
                 }
-                ActionCommand.MAKE_CALL -> if (targetName != null) telephonyController.makeCall(targetName)
-                ActionCommand.SEND_SMS -> if (targetName != null) telephonyController.sendSms(targetName, messageBody)
-                ActionCommand.SEND_WHATSAPP -> if (targetName != null) telephonyController.sendWhatsAppMessage(targetName, messageBody)
-                ActionCommand.SEND_WHATSAPP_CALL -> if (targetName != null) telephonyController.makeWhatsAppCall(targetName)
-                ActionCommand.CONFIRM_SEND_DRAFT -> telephonyController.confirmAndSendPendingDraft()
+                ActionCommand.NOTIFICATION_READ -> {
+                    return VanieNotificationService.getUnreadNotificationsSummary()
+                }
+                ActionCommand.MAKE_CALL -> return telephonyController.makeCall(targetName)
+                ActionCommand.SEND_SMS -> return telephonyController.sendSms(targetName, messageBody)
+                ActionCommand.SEND_WHATSAPP -> return telephonyController.prepareWhatsAppDraft(targetName, messageBody)
+                ActionCommand.SEND_WHATSAPP_CALL -> return telephonyController.makeWhatsAppCall(targetName)
+                ActionCommand.CONFIRM_SEND_DRAFT -> return telephonyController.confirmAndSendPendingDraft()
+                ActionCommand.ANSWER_CALL -> callReceiver.answerCall(this)
+                ActionCommand.REJECT_CALL -> callReceiver.cutCall(this)
                 ActionCommand.LOCATION_INFO -> deviceController.openLocationSettings()
-                ActionCommand.VOLUME_UP -> deviceController.adjustVolume(true)
-                ActionCommand.VOLUME_DOWN -> deviceController.adjustVolume(false)
-                ActionCommand.VOLUME_MUTE -> deviceController.muteVolume()
+                ActionCommand.VOLUME_UP -> return deviceController.adjustVolume(true)
+                ActionCommand.VOLUME_DOWN -> return deviceController.adjustVolume(false)
+                ActionCommand.VOLUME_MUTE -> return deviceController.muteVolume()
                 ActionCommand.OPEN_CAMERA -> deviceController.openCamera()
                 ActionCommand.OPEN_GALLERY -> deviceController.openGallery()
                 ActionCommand.OPEN_SETTINGS -> deviceController.openSettings()
@@ -815,5 +969,6 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         } catch (e: Exception) {
             e.printStackTrace()
         }
+        return null
     }
 }

@@ -14,19 +14,12 @@ object VanieTtsUtils {
     fun cleanTextForTts(text: String): String {
         if (text.isBlank()) return ""
         return text
-            // High and Low surrogate pairs (Emojis, pictographs)
+            // High and Low surrogate pairs (Emojis, pictographs, flags)
             .replace(Regex("[\\uD83C-\\uDBFF][\\uDC00-\\uDFFF]"), "")
-            // Miscellaneous Symbols and Arrows
-            .replace(Regex("[\\u2600-\\u27BF]"), "")
-            // Miscellaneous Technical / Supplemental Symbols
-            .replace(Regex("[\\u2300-\\u23FF]"), "")
-            .replace(Regex("[\\u2B00-\\u2BFF]"), "")
-            .replace(Regex("[\\u1F000-\\u1F9FF]"), "")
-            .replace(Regex("[\\u1F600-\\u1F64F]"), "") // Emoticons
-            .replace(Regex("[\\u1F300-\\u1F5FF]"), "") // Misc Symbols and Pictographs
-            .replace(Regex("[\\u1F680-\\u1F6FF]"), "") // Transport & Map
-            .replace(Regex("[\\u1F1E0-\\u1F1FF]"), "") // Flags
-            .replace(Regex("[\\p{So}\\p{Cn}\\p{Cs}\\p{Co}\\p{Cc}]"), "")
+            // Miscellaneous Symbols, Dingbats, Technical Symbols, Variation Selectors, ZWJ
+            .replace(Regex("[\\u2600-\\u27BF\\u2300-\\u23FF\\u2B00-\\u2BFF\\uFE00-\\uFE0F\\u200D]"), "")
+            // Remaining symbol/surrogate/control categories without touching letters, numbers, or Hindi matras
+            .replace(Regex("[\\p{So}\\p{Cs}\\p{Co}\\p{Cc}]"), "")
             // Markdown formatting symbols
             .replace(Regex("[*_#`~]"), "")
             .replace(Regex("\\s+"), " ")

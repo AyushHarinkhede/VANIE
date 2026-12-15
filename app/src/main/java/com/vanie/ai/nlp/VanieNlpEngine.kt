@@ -88,16 +88,18 @@ class VanieNlpEngine(private val context: Context) {
 
     private fun loadDataset() {
         try {
-            val inputStream = context.assets.open("vanie_dataset.json")
-            val reader = InputStreamReader(inputStream, "UTF-8")
-            val jsonObject = Gson().fromJson(reader, JsonObject::class.java)
+            val jsonObject = context.assets.open("vanie_dataset.json").use { inputStream ->
+                InputStreamReader(inputStream, "UTF-8").use { reader ->
+                    Gson().fromJson(reader, JsonObject::class.java)
+                }
+            } ?: return
 
             if (jsonObject.has("intents")) {
                 val intentsObj = jsonObject.getAsJsonObject("intents")
                 intentsObj.entrySet().forEach { (intentKey, patternElement) ->
                     intentPatterns[intentKey] = Pattern.compile(
                         patternElement.asString,
-                        Pattern.CASE_INSENSITIVE or Pattern.UNICODE_CASE
+                        Pattern.CASE_INSENSITIVE or Pattern.UNICODE_CASE or Pattern.UNICODE_CHARACTER_CLASS
                     )
                 }
             }
@@ -124,6 +126,20 @@ class VanieNlpEngine(private val context: Context) {
 
             if (jsonObject.has("facts")) {
                 jsonObject.getAsJsonArray("facts").forEach { facts.add(it.asString) }
+            }
+
+            if (jsonObject.has("sentiment")) {
+                val sentObj = jsonObject.getAsJsonObject("sentiment")
+                if (sentObj.has("positive")) {
+                    sentObj.getAsJsonObject("positive").entrySet().forEach { (word, weight) ->
+                        positiveWords[word.lowercase()] = weight.asInt
+                    }
+                }
+                if (sentObj.has("negative")) {
+                    sentObj.getAsJsonObject("negative").entrySet().forEach { (word, weight) ->
+                        negativeWords[word.lowercase()] = weight.asInt
+                    }
+                }
             }
         } catch (e: Exception) {
             e.printStackTrace()

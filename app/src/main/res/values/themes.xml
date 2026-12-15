@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.VANIE" parent="android:Theme.Material.Light.NoActionBar">
+    <style name="Theme.VANIE" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">#07070A</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="colorPrimary">#7C6FED</item>
+        <item name="colorPrimaryDark">#07070A</item>
+        <item name="colorAccent">#2DD4A8</item>
     </style>
 </resources>

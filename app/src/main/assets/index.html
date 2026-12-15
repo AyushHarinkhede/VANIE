@@ -3522,29 +3522,29 @@ button, .ss-btn, .nitem, .pill, .fchip, .more-row, .cfl-row, .entry-item, .clien
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
         <div style="display:flex; align-items:center; gap:8px;">
           <span class="sync-dot live" id="npu-status-dot"></span>
-          <span style="font-size:11px; font-weight:700; color:var(--paid); letter-spacing:.08em; text-transform:uppercase;">NPU BRAIN â€¢ OFFLINE ON-DEVICE</span>
+          <span style="font-size:11px; font-weight:700; color:var(--paid); letter-spacing:.08em; text-transform:uppercase;">NPU BRAIN • OFFLINE ON-DEVICE</span>
         </div>
         <div style="font-size:10px; font-weight:600; color:var(--acc); background:var(--acc-bg); border:1px solid var(--acc-bd); padding:2px 8px; border-radius:6px;" id="sys-refresh-rate">120Hz ULTRA-SMOOTH</div>
       </div>
       
       <div style="display:grid; grid-template-columns:repeat(4, 1fr); gap:8px;">
         <div class="sys-chip" onclick="toggleSystemTorch()" style="background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.08); border-radius:12px; padding:8px 6px; text-align:center; cursor:pointer;">
-          <div style="font-size:16px;" id="chip-torch-icon">ðŸ”¦</div>
+          <div style="font-size:16px;" id="chip-torch-icon">🔦</div>
           <div style="font-size:9px; font-weight:700; color:var(--t2); text-transform:uppercase; margin-top:2px;">Torch</div>
           <div style="font-size:10px; font-weight:700; color:var(--t1);" id="chip-torch-state">OFF</div>
         </div>
         <div class="sys-chip" onclick="triggerBatteryCheck()" style="background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.08); border-radius:12px; padding:8px 6px; text-align:center; cursor:pointer;">
-          <div style="font-size:16px;">ðŸ”‹</div>
+          <div style="font-size:16px;">🔋</div>
           <div style="font-size:9px; font-weight:700; color:var(--t2); text-transform:uppercase; margin-top:2px;">Battery</div>
-          <div style="font-size:10px; font-weight:700; color:var(--paid);" id="chip-battery-state">92% âš¡</div>
+          <div style="font-size:10px; font-weight:700; color:var(--paid);" id="chip-battery-state">--% ⚡</div>
         </div>
         <div class="sys-chip" onclick="cycleAudioMode()" style="background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.08); border-radius:12px; padding:8px 6px; text-align:center; cursor:pointer;">
-          <div style="font-size:16px;" id="chip-audio-icon">ðŸ””</div>
+          <div style="font-size:16px;" id="chip-audio-icon">🔔</div>
           <div style="font-size:9px; font-weight:700; color:var(--t2); text-transform:uppercase; margin-top:2px;">Audio</div>
           <div style="font-size:10px; font-weight:700; color:var(--acc);" id="chip-audio-state">Ring</div>
         </div>
         <div class="sys-chip" onclick="openSciCalcModal()" style="background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.08); border-radius:12px; padding:8px 6px; text-align:center; cursor:pointer;">
-          <div style="font-size:16px;">ðŸ§®</div>
+          <div style="font-size:16px;">🧮</div>
           <div style="font-size:9px; font-weight:700; color:var(--t2); text-transform:uppercase; margin-top:2px;">Sci-Calc</div>
           <div style="font-size:10px; font-weight:700; color:var(--pend);" id="chip-calc-state">Open</div>
         </div>
@@ -3555,7 +3555,7 @@ button, .ss-btn, .nitem, .pill, .fchip, .more-row, .cfl-row, .entry-item, .clien
     <div class="card anim" style="background: rgba(14, 14, 22, 0.65); border: 1px solid rgba(255, 255, 255, 0.10); border-radius: 22px; padding: 16px; margin-bottom: 14px;">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
         <div style="display:flex; align-items:center; gap:8px;">
-          <div style="width:28px; height:28px; border-radius:8px; background:linear-gradient(135deg, #7C6FED, #2DD4A8); display:flex; align-items:center; justify-content:center; font-size:14px; box-shadow:0 0 10px rgba(124,111,237,0.4);">ðŸ¤–</div>
+          <div style="width:28px; height:28px; border-radius:8px; background:linear-gradient(135deg, #7C6FED, #2DD4A8); display:flex; align-items:center; justify-content:center; font-size:14px; box-shadow:0 0 10px rgba(124,111,237,0.4);">🤖</div>
           <div>
             <div style="font-size:13px; font-weight:800; color:var(--t1); line-height:1.1;">VANIE Neural Assistant</div>
             <div style="font-size:9px; font-weight:600; color:var(--t2);">Voice &amp; NLP Engine 3.0</div>
@@ -3574,10 +3574,10 @@ button, .ss-btn, .nitem, .pill, .fchip, .more-row, .cfl-row, .entry-item, .clien
             Hello! I am <strong>VANIE</strong> (Virtual Agent of Neural Integrated Engine). Ready for your commands, notes, ledger entries, or hardware control!
           </div>
           <div style="display:flex; justify-content:space-between; align-items:center; margin-top:6px;">
-            <span style="font-size:9px; font-weight:600; color:var(--acc);">VANIE AI â€¢ Ready</span>
+            <span style="font-size:9px; font-weight:600; color:var(--acc);">VANIE AI • Ready</span>
             <div style="display:flex; gap:6px;">
-              <button class="ss-btn" onclick="copyMessageText(this)" style="background:transparent; border:none; color:var(--t2); font-size:11px; cursor:pointer;" title="Copy">ðŸ“‹</button>
-              <button class="ss-btn" onclick="speakMessageText(this)" style="background:transparent; border:none; color:var(--t2); font-size:11px; cursor:pointer;" title="Speak">ðŸ”Š</button>
+              <button class="ss-btn" onclick="copyMessageText(this)" style="background:transparent; border:none; color:var(--t2); font-size:11px; cursor:pointer;" title="Copy">📋</button>
+              <button class="ss-btn" onclick="speakMessageText(this)" style="background:transparent; border:none; color:var(--t2); font-size:11px; cursor:pointer;" title="Speak">🔊</button>
             </div>
           </div>
         </div>
@@ -3585,13 +3585,13 @@ button, .ss-btn, .nitem, .pill, .fchip, .more-row, .cfl-row, .entry-item, .clien
 
       <!-- Quick Command Chips Carousel -->
       <div style="display:flex; gap:6px; overflow-x:auto; padding:8px 0 10px; scrollbar-width:none; -webkit-overflow-scrolling:touch;">
-        <button class="ss-btn quick-chip" onclick="handleQuickPrompt('Turn on flashlight')" style="white-space:nowrap; padding:4px 10px; border-radius:99px; background:var(--s2); border:1px solid var(--b2); font-size:10px; font-weight:700; color:var(--t1);">âš¡ Torch</button>
-        <button class="ss-btn quick-chip" onclick="handleQuickPrompt('Check battery status')" style="white-space:nowrap; padding:4px 10px; border-radius:99px; background:var(--s2); border:1px solid var(--b2); font-size:10px; font-weight:700; color:var(--t1);">ðŸ”‹ Battery</button>
-        <button class="ss-btn quick-chip" onclick="handleQuickPrompt('Tell me a joke')" style="white-space:nowrap; padding:4px 10px; border-radius:99px; background:var(--s2); border:1px solid var(--b2); font-size:10px; font-weight:700; color:var(--t1);">ðŸ˜„ Joke</button>
-        <button class="ss-btn quick-chip" onclick="handleQuickPrompt('Open YouTube')" style="white-space:nowrap; padding:4px 10px; border-radius:99px; background:var(--s2); border:1px solid var(--b2); font-size:10px; font-weight:700; color:var(--t1);">ðŸ“º YouTube</button>
-        <button class="ss-btn quick-chip" onclick="handleQuickPrompt('Open WhatsApp')" style="white-space:nowrap; padding:4px 10px; border-radius:99px; background:var(--s2); border:1px solid var(--b2); font-size:10px; font-weight:700; color:var(--t1);">ðŸ’¬ WhatsApp</button>
-        <button class="ss-btn quick-chip" onclick="openSciCalcModal()" style="white-space:nowrap; padding:4px 10px; border-radius:99px; background:var(--s2); border:1px solid var(--b2); font-size:10px; font-weight:700; color:var(--t1);">ðŸ§® Calculator</button>
-        <button class="ss-btn quick-chip" onclick="openFullscreenHeatmap()" style="white-space:nowrap; padding:4px 10px; border-radius:99px; background:var(--s2); border:1px solid var(--b2); font-size:10px; font-weight:700; color:var(--t1);">ðŸ“… Heatmap</button>
+        <button class="ss-btn quick-chip" onclick="handleQuickPrompt('Turn on flashlight')" style="white-space:nowrap; padding:4px 10px; border-radius:99px; background:var(--s2); border:1px solid var(--b2); font-size:10px; font-weight:700; color:var(--t1);">⚡ Torch</button>
+        <button class="ss-btn quick-chip" onclick="handleQuickPrompt('Check battery status')" style="white-space:nowrap; padding:4px 10px; border-radius:99px; background:var(--s2); border:1px solid var(--b2); font-size:10px; font-weight:700; color:var(--t1);">🔋 Battery</button>
+        <button class="ss-btn quick-chip" onclick="handleQuickPrompt('Tell me a joke')" style="white-space:nowrap; padding:4px 10px; border-radius:99px; background:var(--s2); border:1px solid var(--b2); font-size:10px; font-weight:700; color:var(--t1);">😄 Joke</button>
+        <button class="ss-btn quick-chip" onclick="handleQuickPrompt('Open YouTube')" style="white-space:nowrap; padding:4px 10px; border-radius:99px; background:var(--s2); border:1px solid var(--b2); font-size:10px; font-weight:700; color:var(--t1);">📺 YouTube</button>
+        <button class="ss-btn quick-chip" onclick="handleQuickPrompt('Open WhatsApp')" style="white-space:nowrap; padding:4px 10px; border-radius:99px; background:var(--s2); border:1px solid var(--b2); font-size:10px; font-weight:700; color:var(--t1);">💬 WhatsApp</button>
+        <button class="ss-btn quick-chip" onclick="openSciCalcModal()" style="white-space:nowrap; padding:4px 10px; border-radius:99px; background:var(--s2); border:1px solid var(--b2); font-size:10px; font-weight:700; color:var(--t1);">🧮 Calculator</button>
+        <button class="ss-btn quick-chip" onclick="openFullscreenHeatmap()" style="white-space:nowrap; padding:4px 10px; border-radius:99px; background:var(--s2); border:1px solid var(--b2); font-size:10px; font-weight:700; color:var(--t1);">📅 Heatmap</button>
       </div>
 
       <!-- Chat Input Control Row -->
@@ -13316,6 +13316,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // Ensure UI renders cleanly on page load
   if (typeof applySavedTheme === 'function') applySavedTheme();
   if (typeof renderAll === 'function') renderAll();
+  if (typeof syncDeviceStatusChips === 'function') syncDeviceStatusChips();
 });
 
 /* ════════════════════════════════════════════
@@ -16339,10 +16340,30 @@ function logWorkerWageToLedger() {
 
 
 
-// â”€â”€ VANIE Neural AI Engine & Hardware Control Suite â”€â”€
+// ── VANIE Neural AI Engine & Hardware Control Suite ──
 let vanieTorchState = false;
 let vanieAudioModes = ['Ring', 'Vibrate', 'Silent', 'DND'];
 let vanieAudioIdx = 0;
+
+function openSciCalcModal(initialExpr) {
+  if (typeof openScientificCalculator === 'function') {
+    openScientificCalculator(initialExpr);
+  }
+}
+
+function syncDeviceStatusChips() {
+  try {
+    if (window.AndroidApp && typeof window.AndroidApp.getBatteryLevel === 'function') {
+      const info = window.AndroidApp.getBatteryLevel() || '';
+      const pctMatch = info.match(/(\d+%)/);
+      const chipEl = document.getElementById('chip-battery-state');
+      if (chipEl && pctMatch) {
+        const charging = /charging/i.test(info) && !/discharging/i.test(info);
+        chipEl.textContent = pctMatch[1] + (charging ? ' ⚡' : '');
+      }
+    }
+  } catch (e) {}
+}
 
 function sendVanieChatMessage() {
   const input = document.getElementById('vanie-chat-input');
@@ -16394,16 +16415,17 @@ function appendVanieChatBubble(sender, text) {
   } else {
     div.style.cssText = 'align-self:flex-start; max-width:90%; background:rgba(26, 24, 44, 0.7); border:1px solid rgba(124, 111, 237, 0.25); border-radius:16px 16px 16px 4px; padding:10px 12px; backdrop-filter:blur(12px); color:#EEEEF5; font-size:12px; line-height:1.45;';
     
-    div.innerHTML = 
-      <div>\</div>
+    const safeHtml = escapeHtml(text).replace(/\n/g, '<br>');
+    div.innerHTML = `
+      <div>${safeHtml}</div>
       <div style="display:flex; justify-content:space-between; align-items:center; margin-top:6px;">
         <span style="font-size:9px; font-weight:600; color:var(--acc);">VANIE AI</span>
         <div style="display:flex; gap:6px;">
-          <button class="ss-btn" onclick="copyMessageText(this)" style="background:transparent; border:none; color:var(--t2); font-size:11px; cursor:pointer;" title="Copy">ðŸ“‹</button>
-          <button class="ss-btn" onclick="speakMessageText(this)" style="background:transparent; border:none; color:var(--t2); font-size:11px; cursor:pointer;" title="Speak">ðŸ”Š</button>
+          <button class="ss-btn" onclick="copyMessageText(this)" style="background:transparent; border:none; color:var(--t2); font-size:11px; cursor:pointer;" title="Copy">📋</button>
+          <button class="ss-btn" onclick="speakMessageText(this)" style="background:transparent; border:none; color:var(--t2); font-size:11px; cursor:pointer;" title="Speak">🔊</button>
         </div>
       </div>
-    ;
+    `;
   }
   
   stream.appendChild(div);
@@ -16432,10 +16454,12 @@ function removeThinkingBubble(id) {
 window.onVanieAIResponse = function(jsonStr) {
   try {
     const data = typeof jsonStr === 'string' ? JSON.parse(jsonStr) : jsonStr;
-    const thinkingEl = document.querySelector('[id^="thinking-"]');
-    if (thinkingEl) thinkingEl.remove();
+    document.querySelectorAll('[id^="thinking-"]').forEach(el => el.remove());
     
     appendVanieChatBubble('vanie', data.responseText || 'Done.');
+    if (data.actionCommand === 'GET_DETAILED_BATTERY' || data.actionCommand === 'BATTERY') {
+      syncDeviceStatusChips();
+    }
     
     if (window.AndroidApp && window.AndroidApp.performHaptic) {
       window.AndroidApp.performHaptic('success');
@@ -16450,15 +16474,18 @@ function copyMessageText(btn) {
   if (!parent) return;
   const textDiv = parent.querySelector('div:first-child');
   if (textDiv) {
-    navigator.clipboard.writeText(textDiv.innerText);
+    const text = textDiv.innerText;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).catch(() => {});
+    }
     const oldText = btn.innerHTML;
-    btn.innerHTML = 'âœ“';
+    btn.innerHTML = '✓';
     btn.style.color = 'var(--paid)';
     setTimeout(() => {
       btn.innerHTML = oldText;
       btn.style.color = 'var(--t2)';
     }, 1500);
-    showToast('Copied to clipboard ðŸ“‹');
+    showToast('Copied to clipboard 📋');
     if (window.AndroidApp && window.AndroidApp.performHaptic) {
       window.AndroidApp.performHaptic('success');
     }
@@ -16471,20 +16498,20 @@ function speakMessageText(btn) {
   const textDiv = parent.querySelector('div:first-child');
   if (textDiv && window.AndroidApp && window.AndroidApp.speakText) {
     window.AndroidApp.speakText(textDiv.innerText);
-    showToast('Speaking ðŸ”Š');
+    showToast('Speaking 🔊');
   }
 }
 
 function clearVanieChat() {
   const stream = document.getElementById('vanie-chat-stream');
   if (stream) {
-    stream.innerHTML = 
+    stream.innerHTML = `
       <div class="vmsg vmsg-vanie" style="align-self: flex-start; max-width: 90%; background: rgba(26, 24, 44, 0.7); border: 1px solid rgba(124, 111, 237, 0.25); border-radius: 16px 16px 16px 4px; padding: 10px 12px; backdrop-filter: blur(12px);">
         <div style="font-size: 12px; line-height: 1.45; color: #EEEEF5;">
           Conversation cleared. Say <strong>'Hey VANIE'</strong> or type a message anytime!
         </div>
       </div>
-    ;
+    `;
     showToast('Conversation Cleared');
     if (window.AndroidApp && window.AndroidApp.performHaptic) {
       window.AndroidApp.performHaptic('medium');
@@ -16496,7 +16523,7 @@ function toggleSystemTorch() {
   vanieTorchState = !vanieTorchState;
   const stateEl = document.getElementById('chip-torch-state');
   if (stateEl) {
-    stateEl.textContent = vanieTorchState ? 'ON âš¡' : 'OFF';
+    stateEl.textContent = vanieTorchState ? 'ON ⚡' : 'OFF';
     stateEl.style.color = vanieTorchState ? 'var(--paid)' : 'var(--t1)';
   }
   if (window.AndroidApp && window.AndroidApp.toggleTorch) {
@@ -16512,10 +16539,11 @@ function toggleSystemTorch() {
 function triggerBatteryCheck() {
   if (window.AndroidApp && window.AndroidApp.getBatteryLevel) {
     const info = window.AndroidApp.getBatteryLevel();
-    appendVanieChatBubble('vanie', 'ðŸ”‹ Battery Information:\n' + info);
+    syncDeviceStatusChips();
+    appendVanieChatBubble('vanie', '🔋 Battery Information:\n' + info);
     showToast('Battery Status Checked');
   } else {
-    showToast('Battery: 92% âš¡ Healthy');
+    showToast('Battery: 92% ⚡ Healthy');
   }
 }
 
@@ -16553,13 +16581,32 @@ function startVoiceAssistant() {
 function closeVoiceModal() {
   const modal = document.getElementById('voice-assistant-modal');
   if (modal) modal.style.display = 'none';
+  if (window.AndroidApp && window.AndroidApp.stopVoiceListening) {
+    window.AndroidApp.stopVoiceListening();
+  }
   if (window.AndroidApp && window.AndroidApp.stopSpeaking) {
     window.AndroidApp.stopSpeaking();
   }
 }
 
+window.onVoicePartialResult = function(partialText) {
+  const el = document.getElementById('voice-modal-transcript');
+  if (el && partialText) {
+    el.textContent = partialText;
+  }
+};
+
+window.onVoiceError = function(errorMsg) {
+  const modal = document.getElementById('voice-assistant-modal');
+  if (modal) modal.style.display = 'none';
+  if (errorMsg && typeof showToast === 'function') {
+    showToast(errorMsg);
+  }
+};
+
 window.handleVoiceResult = function(voiceText) {
-  closeVoiceModal();
+  const modal = document.getElementById('voice-assistant-modal');
+  if (modal) modal.style.display = 'none';
   if (voiceText && voiceText.trim()) {
     appendVanieChatBubble('user', voiceText);
     const thinkingId = appendThinkingBubble();
@@ -16581,10 +16628,10 @@ function fallbackLocalAI(text) {
   if (lower.includes('torch') || lower.includes('flashlight')) {
     if (lower.includes('on')) {
       toggleSystemTorch();
-      resp = "Flashlight has been turned ON ðŸ”¦";
+      resp = "Flashlight has been turned ON 🔦";
     } else if (lower.includes('off')) {
       if (vanieTorchState) toggleSystemTorch();
-      resp = "Flashlight has been turned OFF ðŸ”¦";
+      resp = "Flashlight has been turned OFF 🔦";
     } else {
       toggleSystemTorch();
       resp = "Toggled flashlight!";
@@ -16594,9 +16641,9 @@ function fallbackLocalAI(text) {
     return;
   } else if (lower.includes('joke')) {
     const jokes = [
-      "Why don't programmers like nature? It has too many bugs! ðŸ›",
-      "Why did the database administrator leave his wife? She had one-to-many relationships! ðŸ’¾",
-      "There are 10 types of people: those who understand binary, and those who don't! ðŸ¤–"
+      "Why don't programmers like nature? It has too many bugs! 🐛",
+      "Why did the database administrator leave his wife? She had one-to-many relationships! 💾",
+      "There are 10 types of people: those who understand binary, and those who don't! 🤖"
     ];
     resp = jokes[Math.floor(Math.random() * jokes.length)];
   } else if (lower.includes('who are you') || lower.includes('name')) {
@@ -16620,7 +16667,7 @@ function fallbackLocalAI(text) {
     <div style="position:relative; width:130px; height:130px; margin:0 auto 24px; display:flex; align-items:center; justify-content:center;">
       <div id="voice-pulse-ring" style="position:absolute; inset:0; border-radius:50%; background:radial-gradient(circle, rgba(0,245,160,0.4) 0%, rgba(124,111,237,0.2) 60%, transparent 80%); animation:voicePulseAnim 1.6s infinite alternate;"></div>
       <div style="width:76px; height:76px; border-radius:50%; background:linear-gradient(135deg, #7C6FED, #2DD4A8); display:flex; align-items:center; justify-content:center; font-size:32px; box-shadow:0 0 30px rgba(45,212,168,0.6); position:relative; z-index:2;">
-        ðŸŽ™ï¸
+        🎙️
       </div>
     </div>
     

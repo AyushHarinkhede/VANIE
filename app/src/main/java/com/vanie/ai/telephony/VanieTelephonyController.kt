@@ -3,6 +3,9 @@ package com.vanie.ai.telephony
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.ContactsContract
 import android.telephony.SmsManager
 import android.widget.Toast
@@ -30,6 +33,16 @@ data class PendingMessageDraft(
 class VanieTelephonyController(private val context: Context) {
 
     var pendingDraft: PendingMessageDraft? = null
+    private val appContext = context.applicationContext
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private fun showToast(message: String, duration: Int = Toast.LENGTH_SHORT) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            Toast.makeText(appContext, message, duration).show()
+        } else {
+            mainHandler.post { Toast.makeText(appContext, message, duration).show() }
+        }
+    }
 
     /**
      * Precision Smart Contact Resolver Engine:
@@ -226,36 +239,56 @@ class VanieTelephonyController(private val context: Context) {
         }
     }
 
-    fun sendSms(contactNameOrNumber: String?, messageText: String?) {
+    fun sendSms(contactNameOrNumber: String?, messageText: String?): String {
         if (contactNameOrNumber.isNullOrBlank()) {
-            Toast.makeText(context, "Specify a recipient for SMS", Toast.LENGTH_SHORT).show()
-            return
+            showToast("Specify a recipient for SMS")
+            return "Please specify a recipient for SMS."
         }
 
-        val query = contactNameOrNumber!!.trim()
+        val query = contactNameOrNumber.trim()
         val textToSend = messageText ?: "Hello from VANIE AI Assistant!"
         val result = resolveContactPrecision(query)
         val phoneNumber = when (result) {
             is ContactResolutionResult.SingleMatch -> result.contact.number
+            is ContactResolutionResult.MultipleMatches -> {
+                val matchNames = result.matches.mapIndexed { i, c -> "${i + 1}. ${c.name}" }.joinToString(", ")
+                return "Multiple contacts found for '$query': $matchNames. Please specify full name."
+            }
             else -> query
         }
 
-        try {
-            val smsManager = context.getSystemService(SmsManager::class.java)
-            smsManager.sendTextMessage(phoneNumber, null, textToSend, null, null)
-            Toast.makeText(context, "SMS sent to $query", Toast.LENGTH_SHORT).show()
-        } catch (e: Exception) {
-            val intent = Intent(Intent.ACTION_SENDTO).apply {
-                data = Uri.parse("smsto:$phoneNumber")
-                putExtra("sms_body", textToSend)
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        return try {
+            val smsManager = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                context.getSystemService(SmsManager::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                SmsManager.getDefault()
             }
-            context.startActivity(intent)
+            if (smsManager != null) {
+                smsManager.sendTextMessage(phoneNumber, null, textToSend, null, null)
+                showToast("SMS sent to $query")
+                "SMS sent to $query."
+            } else {
+                throw IllegalStateException("SmsManager unavailable")
+            }
+        } catch (e: Exception) {
+            try {
+                val intent = Intent(Intent.ACTION_SENDTO).apply {
+                    data = Uri.parse("smsto:$phoneNumber")
+                    putExtra("sms_body", textToSend)
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                }
+                context.startActivity(intent)
+                "Opening SMS composer for $query..."
+            } catch (ex: Exception) {
+                showToast("Could not send SMS: ${ex.message}")
+                "Could not send SMS to $query."
+            }
         }
     }
 
-    fun sendWhatsAppMessage(contactNameOrNumber: String?, messageText: String?) {
-        prepareWhatsAppDraft(contactNameOrNumber, messageText)
+    fun sendWhatsAppMessage(contactNameOrNumber: String?, messageText: String?): String {
+        return prepareWhatsAppDraft(contactNameOrNumber, messageText)
     }
 
     fun resolvePhoneNumber(number: String): String? {

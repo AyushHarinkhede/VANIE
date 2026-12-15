@@ -11,7 +11,10 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.BatteryManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.AlarmClock
+import android.provider.MediaStore
 import android.provider.Settings
 import android.telephony.TelephonyManager
 import android.widget.Toast
@@ -19,13 +22,23 @@ import kotlin.math.roundToInt
 
 class VanieDeviceController(private val context: Context) {
 
-    private val cameraManager = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager
-    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-    private val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+    private val appContext = context.applicationContext
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val cameraManager = appContext.getSystemService(Context.CAMERA_SERVICE) as? CameraManager
+    private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    private val notificationManager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+
+    private fun showToast(message: String, duration: Int = Toast.LENGTH_SHORT) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            Toast.makeText(appContext, message, duration).show()
+        } else {
+            mainHandler.post { Toast.makeText(appContext, message, duration).show() }
+        }
+    }
 
     fun setTorchMode(enabled: Boolean): Boolean {
         val cm = cameraManager ?: run {
-            Toast.makeText(context, "Camera service not available", Toast.LENGTH_SHORT).show()
+            showToast("Camera service not available")
             return false
         }
         return try {
@@ -35,15 +48,15 @@ class VanieDeviceController(private val context: Context) {
             }
             if (cameraId != null) {
                 cm.setTorchMode(cameraId, enabled)
-                Toast.makeText(context, if (enabled) "Torch Turned ON" else "Torch Turned OFF", Toast.LENGTH_SHORT).show()
+                showToast(if (enabled) "Torch Turned ON" else "Torch Turned OFF")
                 true
             } else {
-                Toast.makeText(context, "No Camera Flash Available", Toast.LENGTH_SHORT).show()
+                showToast("No Camera Flash Available")
                 false
             }
         } catch (e: Exception) {
             e.printStackTrace()
-            Toast.makeText(context, "Torch Error: ${e.message}", Toast.LENGTH_SHORT).show()
+            showToast("Torch Error: ${e.message}")
             false
         }
     }
@@ -84,7 +97,7 @@ class VanieDeviceController(private val context: Context) {
             }
             context.startActivity(intent)
         } catch (e: Exception) {
-            Toast.makeText(context, "Could not open Wi-Fi settings", Toast.LENGTH_SHORT).show()
+            showToast("Could not open Wi-Fi settings")
         }
     }
 
@@ -95,7 +108,7 @@ class VanieDeviceController(private val context: Context) {
             }
             context.startActivity(intent)
         } catch (e: Exception) {
-            Toast.makeText(context, "Could not open Bluetooth settings", Toast.LENGTH_SHORT).show()
+            showToast("Could not open Bluetooth settings")
         }
     }
 
@@ -106,7 +119,7 @@ class VanieDeviceController(private val context: Context) {
             }
             context.startActivity(intent)
         } catch (e: Exception) {
-            Toast.makeText(context, "Could not open Location settings", Toast.LENGTH_SHORT).show()
+            showToast("Could not open Location settings")
         }
     }
 
@@ -119,11 +132,11 @@ class VanieDeviceController(private val context: Context) {
                 AudioManager.RINGER_MODE_VIBRATE -> "Vibrate Mode"
                 else -> "Normal Ringing Mode"
             }
-            Toast.makeText(context, "Audio set to $modeName", Toast.LENGTH_SHORT).show()
+            showToast("Audio set to $modeName")
             true
         } catch (e: Exception) {
             e.printStackTrace()
-            Toast.makeText(context, "Audio Permission required", Toast.LENGTH_SHORT).show()
+            showToast("Audio Permission required")
             false
         }
     }
@@ -136,7 +149,7 @@ class VanieDeviceController(private val context: Context) {
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK
                 }
                 context.startActivity(intent)
-                Toast.makeText(context, "Grant DND Policy access to VANIE", Toast.LENGTH_LONG).show()
+                showToast("Grant DND Policy access to VANIE", Toast.LENGTH_LONG)
                 return false
             }
 
@@ -147,7 +160,7 @@ class VanieDeviceController(private val context: Context) {
                     NotificationManager.INTERRUPTION_FILTER_ALL
                 }
                 nm.setInterruptionFilter(filter)
-                Toast.makeText(context, if (enable) "DND Activated" else "DND Disabled", Toast.LENGTH_SHORT).show()
+                showToast(if (enable) "DND Activated" else "DND Disabled")
                 true
             } catch (e: Exception) {
                 e.printStackTrace()
@@ -164,7 +177,7 @@ class VanieDeviceController(private val context: Context) {
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK
                 }
                 context.startActivity(intent)
-                Toast.makeText(context, "Grant Write Settings permission to change brightness", Toast.LENGTH_LONG).show()
+                showToast("Grant Write Settings permission to change brightness", Toast.LENGTH_LONG)
                 return false
             }
         }
@@ -172,7 +185,7 @@ class VanieDeviceController(private val context: Context) {
         return try {
             val brightnessVal = ((percent.coerceIn(0, 100) / 100f) * 255).roundToInt()
             Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, brightnessVal)
-            Toast.makeText(context, "Brightness set to $percent%", Toast.LENGTH_SHORT).show()
+            showToast("Brightness set to $percent%")
             true
         } catch (e: Exception) {
             e.printStackTrace()
@@ -184,22 +197,23 @@ class VanieDeviceController(private val context: Context) {
         val pm = context.packageManager
         val cleanQuery = appNameQuery.lowercase().trim()
 
-        val directPackage = when {
-            cleanQuery.contains("youtube") -> "com.google.android.youtube"
-            cleanQuery.contains("whatsapp") -> "com.whatsapp"
-            cleanQuery.contains("chrome") -> "com.android.chrome"
-            cleanQuery.contains("camera") -> "com.google.android.GoogleCamera"
-            cleanQuery.contains("photo") || cleanQuery.contains("gallery") -> "com.google.android.apps.photos"
-            cleanQuery.contains("map") -> "com.google.android.apps.maps"
-            cleanQuery.contains("gmail") || cleanQuery.contains("email") -> "com.google.android.gm"
-            cleanQuery.contains("setting") -> "com.android.settings"
-            cleanQuery.contains("store") || cleanQuery.contains("play") -> "com.android.vending"
-            cleanQuery.contains("clock") || cleanQuery.contains("timer") -> "com.google.android.deskclock"
-            else -> null
+        val directPackages = when {
+            cleanQuery.contains("youtube") -> listOf("com.google.android.youtube")
+            cleanQuery.contains("whatsapp") -> listOf("com.whatsapp", "com.whatsapp.w4b")
+            cleanQuery.contains("chrome") -> listOf("com.android.chrome")
+            cleanQuery.contains("camera") -> listOf("com.google.android.GoogleCamera", "com.sec.android.app.camera", "com.android.camera2", "com.android.camera")
+            cleanQuery.contains("photo") || cleanQuery.contains("gallery") -> listOf("com.google.android.apps.photos", "com.sec.android.gallery3d", "com.miui.gallery")
+            cleanQuery.contains("map") -> listOf("com.google.android.apps.maps")
+            cleanQuery.contains("gmail") || cleanQuery.contains("email") -> listOf("com.google.android.gm")
+            cleanQuery.contains("setting") -> listOf("com.android.settings")
+            cleanQuery.contains("store") || cleanQuery.contains("play") -> listOf("com.android.vending")
+            cleanQuery.contains("clock") -> listOf("com.google.android.deskclock", "com.sec.android.app.clockpackage", "com.android.deskclock")
+            cleanQuery.contains("calc") -> listOf("com.google.android.calculator", "com.sec.android.app.popupcalculator", "com.miui.calculator", "com.android.calculator2")
+            else -> emptyList()
         }
 
-        if (directPackage != null) {
-            val launchIntent = pm.getLaunchIntentForPackage(directPackage)
+        for (pkg in directPackages) {
+            val launchIntent = pm.getLaunchIntentForPackage(pkg)
             if (launchIntent != null) {
                 launchIntent.flags = Intent.FLAG_ACTIVITY_NEW_TASK
                 context.startActivity(launchIntent)
@@ -207,10 +221,34 @@ class VanieDeviceController(private val context: Context) {
             }
         }
 
+        if (cleanQuery.contains("camera")) {
+            try {
+                val camIntent = Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                }
+                context.startActivity(camIntent)
+                return true
+            } catch (ignored: Exception) {}
+        }
+
+        if (cleanQuery.contains("calc")) {
+            try {
+                val calcIntent = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CALCULATOR).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                }
+                context.startActivity(calcIntent)
+                return true
+            } catch (ignored: Exception) {}
+        }
+
         val packages = pm.getInstalledPackages(0)
-        val matchedPkg = packages.firstOrNull {
-            it.packageName.contains(cleanQuery, ignoreCase = true) ||
-            pm.getApplicationLabel(it.applicationInfo).toString().contains(cleanQuery, ignoreCase = true)
+        val matchedPkg = packages.firstOrNull { pkgInfo ->
+            val appInfo = pkgInfo.applicationInfo ?: return@firstOrNull false
+            val hasLaunch = pm.getLaunchIntentForPackage(pkgInfo.packageName) != null
+            hasLaunch && (
+                pkgInfo.packageName.contains(cleanQuery, ignoreCase = true) ||
+                pm.getApplicationLabel(appInfo).toString().contains(cleanQuery, ignoreCase = true)
+            )
         }?.packageName
 
         if (matchedPkg != null) {
@@ -221,21 +259,21 @@ class VanieDeviceController(private val context: Context) {
                 return true
             }
         }
-        Toast.makeText(context, "Could not find app '$appNameQuery'", Toast.LENGTH_SHORT).show()
+        showToast("Could not find app '$appNameQuery'")
         return false
     }
 
     fun setAlarm(hour: Int = 7, minute: Int = 0, message: String = "VANIE Alarm"): Boolean {
         return try {
             val intent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
-                putExtra(AlarmClock.EXTRA_HOUR, hour)
-                putExtra(AlarmClock.EXTRA_MINUTES, minute)
+                putExtra(AlarmClock.EXTRA_HOUR, hour.coerceIn(0, 23))
+                putExtra(AlarmClock.EXTRA_MINUTES, minute.coerceIn(0, 59))
                 putExtra(AlarmClock.EXTRA_MESSAGE, message)
-                putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+                putExtra(AlarmClock.EXTRA_SKIP_UI, false)
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK
             }
             context.startActivity(intent)
-            Toast.makeText(context, "⏰ Alarm set for ${String.format("%02d:%02d", hour, minute)}", Toast.LENGTH_SHORT).show()
+            showToast("Alarm set for ${String.format("%02d:%02d", hour.coerceIn(0, 23), minute.coerceIn(0, 59))}")
             true
         } catch (e: Exception) {
             e.printStackTrace()
@@ -245,14 +283,15 @@ class VanieDeviceController(private val context: Context) {
 
     fun setTimer(seconds: Int, message: String = "VANIE Timer"): Boolean {
         return try {
+            val safeSeconds = seconds.coerceAtLeast(1)
             val intent = Intent(AlarmClock.ACTION_SET_TIMER).apply {
-                putExtra(AlarmClock.EXTRA_LENGTH, seconds)
+                putExtra(AlarmClock.EXTRA_LENGTH, safeSeconds)
                 putExtra(AlarmClock.EXTRA_MESSAGE, message)
-                putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+                putExtra(AlarmClock.EXTRA_SKIP_UI, false)
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK
             }
             context.startActivity(intent)
-            Toast.makeText(context, "⏱️ Timer set for $seconds seconds", Toast.LENGTH_SHORT).show()
+            showToast("Timer set for $safeSeconds seconds")
             true
         } catch (e: Exception) {
             e.printStackTrace()

@@ -11,7 +11,9 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -36,6 +38,9 @@ class VanieVoiceService : Service(), RecognitionListener, TextToSpeech.OnInitLis
         private const val NOTIFICATION_ID = 1001
         private const val PREFS_NAME = "VANIE_SETTINGS"
         private const val KEY_VOICE_ENABLED = "voice_wake_word_enabled"
+
+        @Volatile
+        var isForegroundUiListening = false
 
         fun setVoiceEnabled(context: Context, enabled: Boolean) {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -69,7 +74,7 @@ class VanieVoiceService : Service(), RecognitionListener, TextToSpeech.OnInitLis
 
         fun isVoiceEnabled(context: Context): Boolean {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            return prefs.getBoolean(KEY_VOICE_ENABLED, true)
+            return prefs.getBoolean(KEY_VOICE_ENABLED, false)
         }
     }
 
@@ -79,6 +84,23 @@ class VanieVoiceService : Service(), RecognitionListener, TextToSpeech.OnInitLis
     private lateinit var deviceController: VanieDeviceController
     private lateinit var telephonyController: VanieTelephonyController
     private val callReceiver = VanieCallReceiver()
+    private val mainHandler = Handler(Looper.getMainLooper())
+    @Volatile
+    private var isDestroyed = false
+    private var consecutiveHardErrors = 0
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val hasAudioPermission = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+
+        if (!hasAudioPermission || !isVoiceEnabled(this)) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        return START_NOT_STICKY
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -128,7 +150,11 @@ class VanieVoiceService : Service(), RecognitionListener, TextToSpeech.OnInitLis
     }
 
     private fun startListening() {
-        if (!isVoiceEnabled(this)) return
+        if (isDestroyed || !isVoiceEnabled(this)) return
+        if (isForegroundUiListening) {
+            scheduleRetryListening(2000L)
+            return
+        }
 
         val hasAudioPermission = ContextCompat.checkSelfPermission(
             this,
@@ -157,10 +183,22 @@ class VanieVoiceService : Service(), RecognitionListener, TextToSpeech.OnInitLis
             }
         } catch (e: Exception) {
             Log.e(TAG, "SpeechRecognizer startListening failed: ${e.message}", e)
+            scheduleRetryListening(3000L)
         }
     }
 
+    private fun scheduleRetryListening(delayMs: Long) {
+        if (isDestroyed || !isVoiceEnabled(this)) return
+        mainHandler.removeCallbacksAndMessages(null)
+        mainHandler.postDelayed({
+            if (!isDestroyed && isVoiceEnabled(this)) {
+                startListening()
+            }
+        }, delayMs)
+    }
+
     override fun onResults(results: Bundle?) {
+        consecutiveHardErrors = 0
         val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
         if (!matches.isNullOrEmpty()) {
             val spokenText = matches[0]
@@ -168,7 +206,7 @@ class VanieVoiceService : Service(), RecognitionListener, TextToSpeech.OnInitLis
             handleSpokenCommand(spokenText)
         }
         if (isVoiceEnabled(this)) {
-            startListening()
+            scheduleRetryListening(1500L)
         }
     }
 
@@ -249,8 +287,25 @@ class VanieVoiceService : Service(), RecognitionListener, TextToSpeech.OnInitLis
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onError(error: Int) {
-        if (isVoiceEnabled(this)) {
-            startListening()
+        if (isDestroyed || !isVoiceEnabled(this)) return
+
+        when (error) {
+            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
+                Log.w(TAG, "Stopping voice service due to missing audio permission")
+                stopSelf()
+            }
+            SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
+                consecutiveHardErrors = 0
+                scheduleRetryListening(1500L)
+            }
+            else -> {
+                consecutiveHardErrors++
+                if (consecutiveHardErrors >= 5) {
+                    Log.w(TAG, "Too many SpeechRecognizer errors ($error); pausing retries.")
+                    return
+                }
+                scheduleRetryListening(3000L * consecutiveHardErrors)
+            }
         }
     }
 
@@ -263,6 +318,8 @@ class VanieVoiceService : Service(), RecognitionListener, TextToSpeech.OnInitLis
     override fun onEvent(eventType: Int, params: Bundle?) {}
 
     override fun onDestroy() {
+        isDestroyed = true
+        mainHandler.removeCallbacksAndMessages(null)
         try {
             speechRecognizer?.destroy()
         } catch (e: Exception) {

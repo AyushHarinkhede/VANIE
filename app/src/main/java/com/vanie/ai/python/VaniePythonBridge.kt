@@ -14,20 +14,30 @@ import kotlinx.coroutines.withContext
 class VaniePythonBridge(private val context: Context) {
 
     private var vanieEnginePy: PyObject? = null
-    private val nlpFallbackEngine = VanieNlpEngine(context)
+    private val nlpFallbackEngine by lazy { VanieNlpEngine(context.applicationContext) }
     @Volatile
     private var isInitialized = false
+
+    companion object {
+        private val pythonInitLock = Any()
+
+        fun ensurePythonStarted(context: Context) {
+            synchronized(pythonInitLock) {
+                if (!Python.isStarted()) {
+                    Python.start(AndroidPlatform(context.applicationContext))
+                }
+            }
+        }
+    }
 
     private suspend fun initPython() = withContext(Dispatchers.IO) {
         if (!isInitialized) {
             try {
-                if (!Python.isStarted()) {
-                    Python.start(AndroidPlatform(context.applicationContext))
-                }
+                ensurePythonStarted(context)
                 val py = Python.getInstance()
                 val module = py.getModule("VANIE_ENHANCED")
                 vanieEnginePy = module.get("vanie_engine")
-                isInitialized = true
+                isInitialized = vanieEnginePy != null
                 Log.d("VaniePythonBridge", "Python engine and VANIE_ENHANCED module initialized successfully.")
             } catch (e: Throwable) {
                 Log.e("VaniePythonBridge", "Python Bridge init failed: ${e.message}", e)
@@ -49,16 +59,19 @@ class VaniePythonBridge(private val context: Context) {
                 val actionTag = pyResult.callAttr("get", "action")?.toString() ?: ""
                 val sentimentStr = pyResult.callAttr("get", "sentiment")?.toString() ?: "neutral"
                 val intentConf = pyResult.callAttr("get", "intent_confidence")?.toDegreeFloat() ?: 0.9f
+                val sentimentConf = pyResult.callAttr("get", "sentiment_confidence")?.toDegreeFloat() ?: 0.9f
+                val pyTarget = pyResult.callAttr("get", "target_name")?.toString()?.takeIf { it.isNotBlank() && it != "None" }
+                val pyMessage = pyResult.callAttr("get", "message_body")?.toString()?.takeIf { it.isNotBlank() && it != "None" }
 
                 val actionCmd = mapActionTagToEnum(actionTag, intentStr, input)
-                val targetName = extractTargetName(input)
-                val messageBody = extractMessageBody(input)
+                val targetName = pyTarget ?: extractTargetName(input)
+                val messageBody = pyMessage ?: extractMessageBody(input)
 
                 NlpResult(
                     intent = intentStr,
                     confidence = intentConf,
                     sentiment = sentimentStr,
-                    sentimentConfidence = 0.9f,
+                    sentimentConfidence = sentimentConf,
                     responseText = responseText,
                     actionCommand = actionCmd,
                     targetName = targetName,
@@ -145,11 +158,14 @@ class VaniePythonBridge(private val context: Context) {
     }
 
     private fun extractTargetName(input: String): String? {
-        val lower = input.lowercase()
+        val lower = input.lowercase().trim()
         if (lower.startsWith("open ")) {
-            return lower.replace("open ", "").trim()
+            return lower.removePrefix("open ").trim().takeIf { it.isNotBlank() }
         }
-        val parts = input.split(Regex("(?i)\\b(to|for|call|dial|whatsapp call|whatsapp|text|send|open|on whatsapp|in whatsapp)\\b"), 2)
+        if (lower.startsWith("launch ")) {
+            return lower.removePrefix("launch ").trim().takeIf { it.isNotBlank() }
+        }
+        val parts = input.split(Regex("(?i)\\b(to|for|call|dial|whatsapp call|whatsapp|text|send|open|launch|on whatsapp|in whatsapp)\\b"), 2)
         if (parts.size > 1) {
             val candidate = parts[1].split(Regex("(?i)\\b(saying|message|that|text|ko)\\b"), 2)[0].trim()
             if (candidate.isNotBlank()) return candidate
