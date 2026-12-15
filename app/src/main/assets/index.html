@@ -5723,6 +5723,34 @@ button, .ss-btn, .nitem, .pill, .fchip, .more-row, .cfl-row, .entry-item, .clien
 
     <!-- TAB 1: APPEARANCE & THEMES -->
     <div class="settings-tab-content active" id="settings-tab-appearance">
+      <!-- App Update Card -->
+      <div class="settings-card-item" style="background:linear-gradient(135deg,rgba(45,212,168,0.08),rgba(124,111,237,0.08));border-color:rgba(45,212,168,0.28);">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+          <div>
+            <div class="settings-label" style="margin-bottom:2px;">App Update</div>
+            <div class="settings-desc" id="upd-version-label">Current Version: v3.1.0</div>
+          </div>
+          <span id="upd-state-badge" style="font-size:10px;font-weight:700;padding:3px 8px;border-radius:99px;background:var(--s2);border:1px solid var(--b2);color:var(--t2);">Ready</span>
+        </div>
+        <div id="upd-status-text" style="font-size:11px;color:var(--t2);margin-bottom:10px;line-height:1.4;">Tap Check for Update to check the latest version.</div>
+
+        <div id="upd-progress-wrap" style="display:none;margin-bottom:10px;">
+          <div style="display:flex;justify-content:space-between;font-size:10px;font-weight:700;color:var(--t1);margin-bottom:4px;">
+            <span id="upd-progress-size">Downloading...</span>
+            <span id="upd-progress-pct" style="color:var(--paid);">0%</span>
+          </div>
+          <div style="width:100%;height:7px;border-radius:99px;background:var(--s);overflow:hidden;border:1px solid var(--b2);">
+            <div id="upd-progress-bar" style="width:0%;height:100%;border-radius:99px;background:linear-gradient(90deg,#00F5A0,#00D9F5);transition:width 0.2s ease;"></div>
+          </div>
+        </div>
+
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" id="upd-primary-btn" class="ss-btn" onclick="handleVanieUpdatePrimaryClick()" style="flex:1;padding:10px 12px;border-radius:11px;background:var(--acc-bg);border:1px solid var(--acc-bd);color:var(--acc);font-size:12px;font-weight:800;cursor:pointer;">Check for Update</button>
+          <button type="button" id="upd-cancel-btn" class="ss-btn" onclick="cancelVanieAppUpdate()" style="display:none;padding:10px 12px;border-radius:11px;background:var(--s2);border:1px solid var(--b2);color:#F43F5E;font-size:11px;font-weight:700;cursor:pointer;">Cancel</button>
+          <button type="button" id="upd-install-btn" class="ss-btn" onclick="installVanieAppUpdate()" style="display:none;flex:1;padding:10px 12px;border-radius:11px;background:linear-gradient(135deg,#00F5A0,#00D9F5);border:none;color:#041410;font-size:12px;font-weight:800;cursor:pointer;">Install Update</button>
+        </div>
+      </div>
+
       <!-- Accent Color Theme -->
       <div class="settings-card-item">
         <div class="settings-label">Accent Color Theme</div>
@@ -9677,6 +9705,7 @@ function openModal(id){
   }
   if (id === 'settings-modal') {
     populateSettingsModalData();
+    initAppUpdateCard();
   }
 }
 
@@ -17085,6 +17114,148 @@ window.onVanieApiTestResult = function(resultJson) {
       statusEl.textContent = (res.ok ? '✅ ' : '❌ ') + (res.message || 'Done');
       statusEl.style.color = res.ok ? 'var(--paid)' : '#F43F5E';
     }
+  } catch (e) {}
+};
+
+// ── VANIE Simple App Updater UI Controller ──
+let vanieLastUpdateState = { status: 'idle', progress: 0 };
+
+function initAppUpdateCard() {
+  try {
+    if (window.AndroidApp && window.AndroidApp.getAppUpdateStatus) {
+      const state = JSON.parse(window.AndroidApp.getAppUpdateStatus() || '{}');
+      renderVanieUpdateState(state);
+    }
+    if (window.AndroidApp && window.AndroidApp.checkAppUpdate) {
+      window.AndroidApp.checkAppUpdate();
+    }
+  } catch (e) {}
+}
+
+function formatMbSize(bytes) {
+  if (typeof bytes !== 'number' || bytes <= 0) return '';
+  return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+}
+
+function handleVanieUpdatePrimaryClick() {
+  const st = vanieLastUpdateState && vanieLastUpdateState.status;
+  if (!window.AndroidApp) {
+    showToast('Update requires Android app mode');
+    return;
+  }
+  if (st === 'available' || st === 'error' || st === 'up_to_date' || st === 'idle') {
+    if (st === 'up_to_date' || st === 'idle') {
+      if (window.AndroidApp.startAppUpdate) window.AndroidApp.startAppUpdate();
+    } else if (window.AndroidApp.startAppUpdate) {
+      window.AndroidApp.startAppUpdate();
+    }
+  } else if (window.AndroidApp.checkAppUpdate) {
+    window.AndroidApp.checkAppUpdate();
+  }
+}
+
+function cancelVanieAppUpdate() {
+  if (window.AndroidApp && window.AndroidApp.cancelAppUpdate) {
+    window.AndroidApp.cancelAppUpdate();
+  }
+}
+
+function installVanieAppUpdate() {
+  if (window.AndroidApp && window.AndroidApp.installDownloadedUpdate) {
+    window.AndroidApp.installDownloadedUpdate();
+  } else {
+    showToast('Installer unavailable');
+  }
+}
+
+function renderVanieUpdateState(state) {
+  if (!state || typeof state !== 'object') return;
+  vanieLastUpdateState = state;
+  const st = state.status || 'idle';
+  const pct = Math.max(0, Math.min(100, parseInt(state.progress || 0, 10) || 0));
+
+  const verEl = document.getElementById('upd-version-label');
+  const badgeEl = document.getElementById('upd-state-badge');
+  const msgEl = document.getElementById('upd-status-text');
+  const wrapEl = document.getElementById('upd-progress-wrap');
+  const sizeEl = document.getElementById('upd-progress-size');
+  const pctEl = document.getElementById('upd-progress-pct');
+  const barEl = document.getElementById('upd-progress-bar');
+  const primaryBtn = document.getElementById('upd-primary-btn');
+  const cancelBtn = document.getElementById('upd-cancel-btn');
+  const installBtn = document.getElementById('upd-install-btn');
+
+  if (verEl && state.currentVersionName) {
+    verEl.textContent = 'Current Version: v' + state.currentVersionName;
+  }
+  if (msgEl && state.message) {
+    msgEl.textContent = state.message;
+  }
+
+  const showProgress = st === 'downloading' || st === 'verifying' || st === 'ready' || st === 'installing' || st === 'needs_permission';
+  if (wrapEl) wrapEl.style.display = showProgress ? 'block' : 'none';
+  if (barEl) barEl.style.width = pct + '%';
+  if (pctEl) pctEl.textContent = pct + '%';
+  if (sizeEl) {
+    const dl = formatMbSize(state.downloadedBytes);
+    const tot = formatMbSize(state.totalBytes);
+    if (dl && tot) sizeEl.textContent = dl + ' / ' + tot;
+    else if (tot) sizeEl.textContent = 'Size: ' + tot;
+    else sizeEl.textContent = st === 'ready' ? 'Download complete' : 'Downloading...';
+  }
+
+  if (badgeEl) {
+    const labels = {
+      idle: 'Ready',
+      checking: 'Checking',
+      available: 'Update Ready',
+      up_to_date: 'Latest',
+      downloading: 'Downloading',
+      verifying: 'Verifying',
+      ready: 'Downloaded',
+      needs_permission: 'Permission',
+      installing: 'Installing',
+      error: 'Retry'
+    };
+    badgeEl.textContent = labels[st] || 'Ready';
+    badgeEl.style.color = (st === 'ready' || st === 'up_to_date' || st === 'available')
+      ? 'var(--paid)'
+      : (st === 'error' ? '#F43F5E' : 'var(--acc)');
+  }
+
+  if (primaryBtn) {
+    const busy = st === 'checking' || st === 'downloading' || st === 'verifying';
+    primaryBtn.disabled = busy;
+    primaryBtn.style.opacity = busy ? '0.6' : '1';
+    if (st === 'ready' || st === 'needs_permission') {
+      primaryBtn.style.display = 'none';
+    } else {
+      primaryBtn.style.display = 'block';
+      primaryBtn.textContent =
+        st === 'available' ? 'Update App'
+        : st === 'downloading' ? ('Updating ' + pct + '%')
+        : st === 'checking' ? 'Checking...'
+        : st === 'verifying' ? 'Verifying...'
+        : st === 'error' ? 'Retry Update'
+        : 'Check & Update';
+    }
+  }
+
+  if (cancelBtn) {
+    cancelBtn.style.display = (st === 'downloading') ? 'block' : 'none';
+  }
+
+  if (installBtn) {
+    const showInstall = !!state.readyToInstall && (st === 'ready' || st === 'needs_permission' || st === 'installing');
+    installBtn.style.display = showInstall ? 'block' : 'none';
+    installBtn.textContent = st === 'needs_permission' ? 'Allow & Install Update' : 'Install Update';
+  }
+}
+
+window.onVanieUpdateState = function(stateJson) {
+  try {
+    const state = typeof stateJson === 'string' ? JSON.parse(stateJson) : stateJson;
+    renderVanieUpdateState(state);
   } catch (e) {}
 };
 </script>

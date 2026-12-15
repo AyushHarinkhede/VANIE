@@ -21,6 +21,7 @@ import com.vanie.ai.control.VanieTaskManager
 import com.vanie.ai.nlp.ActionCommand
 import com.vanie.ai.nlp.NlpResult
 import com.vanie.ai.python.VaniePythonBridge
+import com.vanie.ai.update.VanieAppUpdater
 import com.vanie.ai.util.VanieTtsUtils
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -318,5 +319,33 @@ class VanieCoreUnitTest {
         assertEquals(ActionCommand.MAKE_CALL, VaniePythonBridge.resolveExactActionTag("CALL_CONTACT"))
         assertEquals(ActionCommand.BRIGHTNESS, VaniePythonBridge.resolveExactActionTag("SET_BRIGHTNESS"))
         assertEquals(ActionCommand.NONE, VaniePythonBridge.resolveExactActionTag("UNKNOWN_XYZ"))
+    }
+
+    @Test
+    fun appUpdaterParsesVersionsDetectsUpdatesAndSanitizesMessages() {
+        val gradleSample = """
+            defaultConfig {
+                applicationId = "com.vanie.ai"
+                versionCode = 5
+                versionName = "3.4.2"
+            }
+        """.trimIndent()
+        val parsed = VanieAppUpdater.parseGradleVersionMetadata(gradleSample)
+        assertEquals(5L, parsed.versionCode)
+        assertEquals("3.4.2", parsed.versionName)
+        assertEquals(30402L, VanieAppUpdater.parseReleaseTagVersionCode("v3.4.2"))
+
+        assertTrue(VanieAppUpdater.isNewerRemoteBuild(2L, "3.1.0", 50_000_000L, 3L, "3.2.0", 51_000_000L))
+        assertTrue(VanieAppUpdater.isNewerRemoteBuild(2L, "3.1.0", 50_000_000L, 2L, "3.1.0", 52_000_000L))
+        assertFalse(VanieAppUpdater.isNewerRemoteBuild(3L, "3.2.0", 51_000_000L, 2L, "3.1.0", 50_000_000L))
+        assertFalse(VanieAppUpdater.isNewerRemoteBuild(2L, "3.1.0", 50_000_000L, 2L, "3.1.0", 50_000_000L))
+
+        val leakedUrlErr = VanieAppUpdater.sanitizeUserMessage("HTTP 404 from https://github.com/AyushHarinkhede/VANIE/app/build/outputs/apk/debug/app-debug.apk")
+        assertFalse(leakedUrlErr.contains("github", ignoreCase = true))
+        assertFalse(leakedUrlErr.contains("app/build", ignoreCase = true))
+        assertFalse(leakedUrlErr.contains(".apk", ignoreCase = true))
+
+        val offlineErr = VanieAppUpdater.sanitizeUserMessage("java.net.UnknownHostException: Unable to resolve host")
+        assertTrue(offlineErr.contains("Internet connection unavailable"))
     }
 }

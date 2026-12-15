@@ -12,8 +12,8 @@ android {
         applicationId = "com.vanie.ai"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "3.0-ENHANCED"
+        versionCode = 2
+        versionName = "3.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -21,7 +21,11 @@ android {
         }
 
         ndk {
-            abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+            if (project.hasProperty("includeAllAbis")) {
+                abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+            } else {
+                abiFilters += listOf("armeabi-v7a", "arm64-v8a")
+            }
         }
     }
 

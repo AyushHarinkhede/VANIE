@@ -64,6 +64,7 @@ import com.vanie.ai.python.VaniePythonBridge
 import com.vanie.ai.receiver.VanieCallReceiver
 import com.vanie.ai.service.VanieVoiceService
 import com.vanie.ai.telephony.VanieTelephonyController
+import com.vanie.ai.update.VanieAppUpdater
 import com.vanie.ai.util.VanieTtsUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -89,6 +90,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private lateinit var toolerApiSuite: ToolerApiSuite
     private lateinit var selfLearningEngine: VanieSelfLearningEngine
     private lateinit var agentOrchestrator: VanieAgentOrchestrator
+    private lateinit var appUpdater: VanieAppUpdater
     private val aiChatHistory = mutableListOf<ChatHistoryTurn>()
     private val callReceiver = VanieCallReceiver()
 
@@ -152,6 +154,12 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         toolerApiSuite = ToolerApiSuite(this)
         selfLearningEngine = VanieSelfLearningEngine(this)
         agentOrchestrator = VanieAgentOrchestrator(onlineApiClient, toolerApiSuite, selfLearningEngine)
+        appUpdater = VanieAppUpdater(this, this)
+        appUpdater.onStateChanged = { stateJson ->
+            if (::webView.isInitialized) {
+                webView.evaluateJavascript("if(window.onVanieUpdateState) window.onVanieUpdateState($stateJson);", null)
+            }
+        }
         pythonBridge = VaniePythonBridge(this)
         deviceController = VanieDeviceController(this)
         telephonyController = VanieTelephonyController(this)
@@ -409,7 +417,17 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         })
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (::appUpdater.isInitialized) {
+            appUpdater.onHostResume()
+        }
+    }
+
     override fun onDestroy() {
+        if (::appUpdater.isInitialized) {
+            appUpdater.dispose()
+        }
         VanieVoiceService.isForegroundUiListening = false
         if (textToSpeech != null) {
             textToSpeech?.stop()
@@ -919,6 +937,32 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         @JavascriptInterface
         fun resetLearnedMemory(): String {
             return selfLearningEngine.resetMemory()
+        }
+
+        // ── In-App Self-Updater Bridge ──
+        @JavascriptInterface
+        fun getAppUpdateStatus(): String {
+            return appUpdater.getStatusJson()
+        }
+
+        @JavascriptInterface
+        fun checkAppUpdate() {
+            appUpdater.checkForUpdate(autoDownloadIfAvailable = false)
+        }
+
+        @JavascriptInterface
+        fun startAppUpdate() {
+            appUpdater.startUpdate()
+        }
+
+        @JavascriptInterface
+        fun installDownloadedUpdate(): Boolean {
+            return appUpdater.installDownloadedUpdate()
+        }
+
+        @JavascriptInterface
+        fun cancelAppUpdate(): Boolean {
+            return appUpdater.cancelUpdate()
         }
 
         // ── Native Persistent Flash Disk Key-Value Storage ──
