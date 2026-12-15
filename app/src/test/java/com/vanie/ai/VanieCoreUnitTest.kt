@@ -374,12 +374,13 @@ class VanieCoreUnitTest {
                 ChatMessage(id = "2", sender = "vanie", text = "Hi Ayush!", timestamp = "10:01")
             )
         )
-        assertTrue(transcript.contains("VANIE AI — Chat Transcript"))
+        assertTrue(transcript.contains("VANIE — Chat Transcript"))
         assertTrue(transcript.contains("User: Ayush"))
         assertTrue(transcript.contains("[Ayush • 10:00]"))
         assertTrue(transcript.contains("Hello VANIE"))
-        assertTrue(transcript.contains("[VANIE AI • 10:01]"))
+        assertTrue(transcript.contains("[VANIE • 10:01]"))
         assertTrue(transcript.contains("Hi Ayush!"))
+        assertFalse(transcript.contains("VANIE AI"))
 
         val store = InMemoryLearningStore()
         val learner = VanieSelfLearningEngine(store)
@@ -635,5 +636,21 @@ class VanieCoreUnitTest {
         assertEquals(QueryKind.DEVICE_OR_UTILITY, VanieQueryUnderstanding.analyze("system report").queryKind)
         assertEquals(QueryKind.DEVICE_OR_UTILITY, VanieQueryUnderstanding.analyze("what is battery percentage?").queryKind)
         assertEquals(QueryKind.FACTUAL_QUESTION, VanieQueryUnderstanding.analyze("what is auto reply?").queryKind)
+
+        val creatorEn = VanieQueryUnderstanding.analyze("who created you?")
+        assertEquals(QueryKind.ASSISTANT_IDENTITY, creatorEn.queryKind)
+        assertTrue(creatorEn.directSuggestedReply!!.contains("Aayush Harinkhede"))
+        assertFalse(creatorEn.directSuggestedReply!!.contains("VANIE AI"))
+
+        val extendedProfile = VanieUserProfile(
+            name = "Aayush",
+            avatarPath = "/data/user/0/com.vanie.ai/files/profile_avatars/test.jpg",
+            speechRate = 1.15f,
+            conciseMode = true,
+            autoListenAfterReply = true
+        )
+        assertEquals(1.15f, extendedProfile.speechRate, 0.01f)
+        assertTrue(extendedProfile.conciseMode)
+        assertTrue(extendedProfile.autoListenAfterReply)
     }
 }

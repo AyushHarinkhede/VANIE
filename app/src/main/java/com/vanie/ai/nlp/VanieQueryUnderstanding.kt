@@ -210,9 +210,9 @@ object VanieQueryUnderstanding {
         // 4. Assistant Identity Queries
         if (isAssistantIdentityQuery(lowerEff)) {
             val reply = if (language == DetectedLanguage.HINGLISH) {
-                "Main **VANIE** (Virtual Agent of Neural Integrated Engine) hoon, jise **Ayush Harinkhede** ne design aur develop kiya hai. Main device controls, calls/messages, live utilities aur aapke sawaalon me madad kar sakti hoon."
+                "Main **VANIE** (Virtual Agent of Neural Integrated Engine) hoon, jise **Aayush Harinkhede** ne design aur develop kiya hai. Main device controls, calls/messages, live utilities aur aapke sawaalon me madad kar sakti hoon."
             } else {
-                "I am **VANIE** (Virtual Agent of Neural Integrated Engine), designed and built by **Ayush Harinkhede**. I can assist with device controls, calls and messages, live utilities, and answering your questions."
+                "I am **VANIE** (Virtual Agent of Neural Integrated Engine), designed and built by **Aayush Harinkhede**. I can assist with device controls, calls and messages, live utilities, and answering your questions."
             }
             return QueryAnalysis(
                 rawQuery = rawQuery,
@@ -416,7 +416,7 @@ object VanieQueryUnderstanding {
             "\\b(who are you|what is your name|tell me about yourself|who made you|who created you|" +
                 "who built you|who is your creator|who is your developer|tum kaun ho|aap kaun ho|" +
                 "tumhara naam|apka naam|aapka naam|tumhe kisne banaya|what is vanie|full form of vanie|" +
-                "about vanie|who is ayush harinkhede|ayush harinkhede kaun)\\b"
+                "about vanie|who is (?:aayush|ayush) harinkhede|(?:aayush|ayush) harinkhede kaun)\\b"
         ).containsMatchIn(lowerEff)
     }
 

@@ -9,14 +9,7 @@
     <!-- Deep Obsidian Void Background -->
     <path android:pathData="M0,0h108v108h-108z" android:fillColor="#050508" />
 
-    <!-- Subtle Architectural Grid Lines -->
-    <path
-        android:pathData="M27,0 L27,108 M54,0 L54,108 M81,0 L81,108 M0,27 L108,27 M0,54 L108,54 M0,81 L108,81"
-        android:strokeWidth="0.7"
-        android:strokeColor="#228B5CF6"
-        android:fillColor="#00000000" />
-
-    <!-- Volumetric Violet Core Glow -->
+    <!-- Volumetric Violet Core Glow (no grid attached) -->
     <path android:pathData="M8,54a46,46 0,1 0,92 0a46,46 0,1 0,-92 0">
         <aapt:attr name="android:fillColor">
             <radialGradient
@@ -30,10 +23,4 @@
             </radialGradient>
         </aapt:attr>
     </path>
-
-    <!-- Glowing Grid Node Intersections -->
-    <path android:pathData="M27,27 m-1.4,0 a1.4,1.4 0,1 0,2.8 0 a1.4,1.4 0,1 0,-2.8 0" android:fillColor="#88A855F7" />
-    <path android:pathData="M81,27 m-1.4,0 a1.4,1.4 0,1 0,2.8 0 a1.4,1.4 0,1 0,-2.8 0" android:fillColor="#88A855F7" />
-    <path android:pathData="M27,81 m-1.4,0 a1.4,1.4 0,1 0,2.8 0 a1.4,1.4 0,1 0,-2.8 0" android:fillColor="#88A855F7" />
-    <path android:pathData="M81,81 m-1.4,0 a1.4,1.4 0,1 0,2.8 0 a1.4,1.4 0,1 0,-2.8 0" android:fillColor="#88A855F7" />
 </vector>

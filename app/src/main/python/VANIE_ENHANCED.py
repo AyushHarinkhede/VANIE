@@ -217,7 +217,7 @@ class VANIEEnhanced:
         """Initialize comprehensive bilingual intent patterns, dialogues, and facts"""
         return {
             'creator': {
-                'name': 'Ayush Harinkhede',
+                'name': 'Aayush Harinkhede',
                 'email': 'ayushharinkhere2005@gmail.com',
                 'github': 'https://github.com/AyushHarinkhede',
                 'role': 'Developer, System Architect & Creator of VANIE'
@@ -299,7 +299,7 @@ class VANIEEnhanced:
                 'system_specs': r'\b(system specs|your specs|vanie specs|device specs|phone specs|hardware info|computer info)\b',
 
                 # ── Identity & Creator ──
-                'vanie_identity': r'\b(who are you|tum kaun ho|aap kaun ho|your name|apka naam|aapka naam|tell me about yourself|about vanie|what is vanie|who made you|tumhe kisne banaya|ayush harinkhede)\b',
+                'vanie_identity': r'\b(who are you|tum kaun ho|aap kaun ho|your name|apka naam|aapka naam|tell me about yourself|about vanie|what is vanie|who made you|tumhe kisne banaya|aayush harinkhede|ayush harinkhede)\b',
                 'capabilities': r'\b(what can you do|tum kya kar sakti ho|your features|your capabilities|kya kya kar sakti ho)\b',
 
                 # ── Conversational Chit-Chat & Companionship ──
@@ -927,16 +927,16 @@ class VANIEEnhanced:
 
     def _handle_identity_query(self, text: str) -> str:
         creator = self.knowledge_base['creator']
-        if any(w in text.lower() for w in ['ayush', 'creator', 'banaya', 'kisne']):
+        if any(w in text.lower() for w in ['aayush', 'ayush', 'creator', 'banaya', 'kisne']):
             return (
                 f"**Creator & Developer:**\n"
                 f"- Name: **{creator['name']}**\n"
                 f"- Email: {creator['email']}\n"
                 f"- GitHub: {creator['github']}\n"
-                f"Ayush designed VANIE as a fast bilingual Android AI assistant and device controller."
+                f"Aayush Harinkhede designed VANIE as a fast bilingual Android assistant and device controller."
             )
         return (
-            "I am **VANIE** (Virtual Agent of Neural Integrated Engine), developed by **Ayush Harinkhede**. "
+            "I am **VANIE** (Virtual Agent of Neural Integrated Engine), developed by **Aayush Harinkhede**. "
             "I help with device controls, calls and messages, live utilities, and answering questions."
         )
 

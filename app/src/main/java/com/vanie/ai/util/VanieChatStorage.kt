@@ -3,6 +3,9 @@ package com.vanie.ai.util
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
@@ -11,17 +14,23 @@ import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import com.vanie.ai.ui.screens.ChatMessage
 import java.io.File
+import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlin.math.min
 
 data class VanieUserProfile(
     val name: String = "Friend",
     val city: String = "",
     val bio: String = "",
+    val avatarPath: String = "",
     val ttsEnabled: Boolean = false,
-    val typingAnimationEnabled: Boolean = true
+    val speechRate: Float = 1.0f,
+    val typingAnimationEnabled: Boolean = true,
+    val conciseMode: Boolean = false,
+    val autoListenAfterReply: Boolean = false
 )
 
 object VanieChatStorage {
@@ -44,6 +53,67 @@ object VanieChatStorage {
         try {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             prefs.edit().putString(KEY_PROFILE, gson.toJson(profile)).apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    /**
+     * Decodes a gallery image Uri, center-crops & scales it to at most 512x512,
+     * saves it into private app storage, and deletes older avatar files.
+     */
+    fun saveProfileAvatarFromUri(context: Context, sourceUri: Uri): String? {
+        return try {
+            val resolver = context.contentResolver
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            resolver.openInputStream(sourceUri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+            var sampleSize = 1
+            while (bounds.outWidth / sampleSize > 1024 || bounds.outHeight / sampleSize > 1024) {
+                sampleSize *= 2
+            }
+            val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            val decoded = resolver.openInputStream(sourceUri)?.use {
+                BitmapFactory.decodeStream(it, null, decodeOpts)
+            } ?: return null
+
+            val side = min(decoded.width, decoded.height)
+            val cropX = ((decoded.width - side) / 2).coerceAtLeast(0)
+            val cropY = ((decoded.height - side) / 2).coerceAtLeast(0)
+            val squared = Bitmap.createBitmap(decoded, cropX, cropY, side, side)
+            if (squared !== decoded) decoded.recycle()
+
+            val targetSize = min(512, side)
+            val finalBitmap = if (side != targetSize) {
+                Bitmap.createScaledBitmap(squared, targetSize, targetSize, true).also {
+                    squared.recycle()
+                }
+            } else {
+                squared
+            }
+
+            val profileDir = File(context.filesDir, "profile_avatars").apply { mkdirs() }
+            profileDir.listFiles()?.forEach { oldFile ->
+                if (oldFile.isFile) oldFile.delete()
+            }
+            val outFile = File(profileDir, "avatar_${System.currentTimeMillis()}.jpg")
+            FileOutputStream(outFile).use { fos ->
+                finalBitmap.compress(Bitmap.CompressFormat.JPEG, 90, fos)
+                fos.flush()
+            }
+            finalBitmap.recycle()
+            outFile.absolutePath
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun deleteProfileAvatar(context: Context, path: String) {
+        try {
+            if (path.isNotBlank()) {
+                File(path).takeIf { it.exists() }?.delete()
+            }
+            File(context.filesDir, "profile_avatars").listFiles()?.forEach { it.delete() }
         } catch (_: Exception) {
         }
     }
@@ -90,13 +160,13 @@ object VanieChatStorage {
         val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date())
         val userName = profile.name.trim().ifBlank { "User" }
         val sb = StringBuilder()
-        sb.appendLine("VANIE AI — Chat Transcript")
+        sb.appendLine("VANIE — Chat Transcript")
         sb.appendLine("Exported: $stamp")
         sb.appendLine("User: $userName")
         sb.appendLine("----------------------------------------")
         sb.appendLine()
         for (msg in messages) {
-            val speaker = if (msg.sender == "user") userName else "VANIE AI"
+            val speaker = if (msg.sender == "user") userName else "VANIE"
             sb.appendLine("[$speaker • ${msg.timestamp}]")
             sb.appendLine(msg.text)
             sb.appendLine()
@@ -147,7 +217,7 @@ object VanieChatStorage {
             )
             val shareIntent = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
-                putExtra(Intent.EXTRA_SUBJECT, "VANIE AI Chat Export")
+                putExtra(Intent.EXTRA_SUBJECT, "VANIE Chat Export")
                 putExtra(Intent.EXTRA_TEXT, transcript)
                 putExtra(Intent.EXTRA_STREAM, contentUri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)

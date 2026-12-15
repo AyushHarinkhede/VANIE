@@ -398,7 +398,7 @@ class VanieNlpEngine(private val context: Context) {
 
             // Conversational & Fun (strict word boundaries — NEVER substring match "hi" inside "which"/"history"!)
             Regex("^\\s*(?:h+i+|h+e+l+o+|h+e+y+|hlo|hlw|namaste|namaskar)(?:\\s+vanie)?[!.,?\\s]*$").matches(lower) -> bestIntent = "greeting"
-            Regex("\\b(who are you|tum kaun ho|aap kaun ho|what is vanie|who made you|tumhe kisne banaya|ayush harinkhede)\\b").containsMatchIn(lower) -> bestIntent = "vanie"
+            Regex("\\b(who are you|tum kaun ho|aap kaun ho|what is vanie|who made you|tumhe kisne banaya|aayush harinkhede|ayush harinkhede)\\b").containsMatchIn(lower) -> bestIntent = "vanie"
             !isQuestion && Regex("\\b(joke|chutkula|majak|hansaao)\\b").containsMatchIn(lower) -> bestIntent = "joke"
             !isQuestion && Regex("\\b(riddle|paheli)\\b").containsMatchIn(lower) -> bestIntent = "riddle"
             !isQuestion && Regex("\\b(quote|motivation)\\b").containsMatchIn(lower) -> bestIntent = "motivation"
@@ -829,7 +829,7 @@ class VanieNlpEngine(private val context: Context) {
                 responseText = "Hello! I am VANIE (Virtual Agent of Neural Integrated Engine). How can I assist you today?"
             }
             "vanie" -> {
-                responseText = "I am **VANIE** (Virtual Agent of Neural Integrated Engine), designed and built by **Ayush Harinkhede**. I help with device controls, calls, messages, utilities, and answering questions."
+                responseText = "I am **VANIE** (Virtual Agent of Neural Integrated Engine), designed and built by **Aayush Harinkhede**. I help with device controls, calls, messages, utilities, and answering questions."
             }
             "thanks" -> {
                 responseText = "You're welcome."

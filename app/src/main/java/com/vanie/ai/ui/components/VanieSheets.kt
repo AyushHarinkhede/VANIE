@@ -1,16 +1,41 @@
 package com.vanie.ai.ui.components
 
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,29 +50,35 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.SettingsSuggest
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -56,462 +87,271 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vanie.ai.api.ApiProvider
 import com.vanie.ai.api.ApiSettingsSnapshot
 import com.vanie.ai.control.AutomationSettingsSnapshot
-import com.vanie.ai.ui.theme.VanieAuroraRoyalBlue
 import com.vanie.ai.ui.theme.VanieGlassBorder
-import com.vanie.ai.ui.theme.VanieIndigoGlass
 import com.vanie.ai.ui.theme.VanieLavenderBeam
 import com.vanie.ai.ui.theme.VanieMicBlueEnd
 import com.vanie.ai.ui.theme.VanieMicBlueStart
 import com.vanie.ai.ui.theme.VanieNeonViolet
-import com.vanie.ai.ui.theme.VanieObsidian
 import com.vanie.ai.ui.theme.VaniePeriwinkleStart
+import com.vanie.ai.ui.theme.VanieSoftLavender
 import com.vanie.ai.ui.theme.VanieTextMuted
 import com.vanie.ai.ui.theme.VanieTextPrimary
 import com.vanie.ai.ui.theme.VanieTextSecondary
 import com.vanie.ai.ui.theme.VanieVioletCore
+import com.vanie.ai.update.VanieAppUpdater
+import com.vanie.ai.util.VanieChatStorage
+import com.vanie.ai.util.VanieHaptics
 import com.vanie.ai.util.VanieUserProfile
+import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class)
+private val quickChatPromptChips = listOf(
+    "Read notifications",
+    "System report",
+    "Today's weather",
+    "Set 5 min timer",
+    "Who created you?"
+)
+
+/**
+ * Animated bottom pop-up Liquid Glass hover card overlay with scrim blur/dim,
+ * bottom-up spring entrance & exit, drag-to-dismiss handle, and back-press support.
+ */
 @Composable
-fun VanieUserProfileSheet(
-    profile: VanieUserProfile,
+fun LiquidGlassHoverSheet(
+    visible: Boolean,
     onDismiss: () -> Unit,
-    onSaveProfile: (name: String, city: String, bio: String) -> Unit
+    content: @Composable ColumnScope.() -> Unit
 ) {
-    var nameInput by remember(profile.name) {
-        mutableStateOf(if (profile.name == "Friend") "" else profile.name)
+    BackHandler(enabled = visible) {
+        onDismiss()
     }
-    var cityInput by remember(profile.city) { mutableStateOf(profile.city) }
-    var bioInput by remember(profile.bio) { mutableStateOf(profile.bio) }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp),
-        containerColor = Color(0xFF060711),
-        scrimColor = Color.Black.copy(alpha = 0.72f)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+    var dragOffsetPx by remember(visible) { mutableFloatStateOf(0f) }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        AnimatedVisibility(
+            visible = visible,
+            enter = fadeIn(tween(220)),
+            exit = fadeOut(tween(190))
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(52.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.10f))
-                        .border(1.dp, VanieGlassBorder, CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    VanieEmblemLogo(
-                        modifier = Modifier.size(32.dp),
-                        strokeScale = 4.0f,
-                        showHalo = true
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xFF020309).copy(alpha = 0.66f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onDismiss
                     )
-                }
-                Spacer(modifier = Modifier.width(14.dp))
-                Column {
-                    Text(
-                        text = "User Profile",
-                        fontSize = 19.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
-                    Text(
-                        text = "Personalizes greeting & VANIE AI context",
-                        fontSize = 12.sp,
-                        color = VanieTextMuted
-                    )
-                }
-            }
-
-            GlassProfileField(
-                label = "Your Name",
-                value = nameInput,
-                placeholder = "e.g. Ayush",
-                onValueChange = { nameInput = it }
             )
+        }
 
-            GlassProfileField(
-                label = "City / Location",
-                value = cityInput,
-                placeholder = "e.g. Bhopal",
-                onValueChange = { cityInput = it }
+        AnimatedVisibility(
+            visible = visible,
+            modifier = Modifier.align(Alignment.BottomCenter),
+            enter = slideInVertically(
+                initialOffsetY = { (it * 0.72f).toInt().coerceAtLeast(220) },
+                animationSpec = spring(dampingRatio = 0.80f, stiffness = 360f)
+            ) + fadeIn(tween(220)) + scaleIn(
+                initialScale = 0.94f,
+                transformOrigin = TransformOrigin(0.5f, 1f),
+                animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f)
+            ),
+            exit = slideOutVertically(
+                targetOffsetY = { (it * 0.82f).toInt().coerceAtLeast(240) },
+                animationSpec = tween(200, easing = FastOutSlowInEasing)
+            ) + fadeOut(tween(180)) + scaleOut(
+                targetScale = 0.95f,
+                transformOrigin = TransformOrigin(0.5f, 1f),
+                animationSpec = tween(180)
             )
-
-            GlassProfileField(
-                label = "Bio / AI Preference",
-                value = bioInput,
-                placeholder = "e.g. Developer, keep replies short in Hinglish",
-                onValueChange = { bioInput = it },
-                singleLine = false
-            )
-
-            Button(
-                onClick = {
-                    val cleanName = nameInput.trim().ifBlank { "Friend" }
-                    onSaveProfile(cleanName, cityInput.trim(), bioInput.trim())
-                    onDismiss()
-                },
+        ) {
+            LiquidGlassContainer(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(50.dp),
-                shape = RoundedCornerShape(999.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Color.Transparent,
-                    contentColor = Color.White
-                )
+                    .padding(horizontal = 8.dp)
+                    .imePadding()
+                    .navigationBarsPadding()
+                    .padding(bottom = 8.dp)
+                    .offset { IntOffset(0, dragOffsetPx.roundToInt().coerceAtLeast(0)) }
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {}
+                    ),
+                shape = RoundedCornerShape(30.dp),
+                topTint = Color(0xFF192247).copy(alpha = 0.80f),
+                bottomTint = Color(0xFF070914).copy(alpha = 0.92f),
+                glowTint = VanieNeonViolet.copy(alpha = 0.24f),
+                borderStart = Color.White.copy(alpha = 0.44f),
+                borderEnd = Color.White.copy(alpha = 0.14f)
             ) {
-                Box(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(50.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(
-                            Brush.horizontalGradient(
-                                colors = listOf(VanieMicBlueStart, VanieVioletCore)
-                            )
-                        ),
-                    contentAlignment = Alignment.Center
+                        .heightIn(max = 640.dp)
+                        .padding(bottom = 14.dp)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Save Profile", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    // Liquid Glass Drag Handle
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .pointerInput(Unit) {
+                                detectVerticalDragGestures(
+                                    onDragEnd = {
+                                        if (dragOffsetPx > 140f) {
+                                            onDismiss()
+                                        }
+                                        dragOffsetPx = 0f
+                                    },
+                                    onDragCancel = { dragOffsetPx = 0f }
+                                ) { _, dragAmount ->
+                                    if (dragOffsetPx + dragAmount >= 0f) {
+                                        dragOffsetPx += dragAmount
+                                    }
+                                }
+                            }
+                            .padding(top = 10.dp, bottom = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(42.dp)
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(Color.White.copy(alpha = 0.34f))
+                        )
                     }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 18.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        content = content
+                    )
                 }
             }
-
-            Spacer(modifier = Modifier.height(8.dp))
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * Animated centered Liquid Glass confirmation modal for destructive or sensitive actions
+ * (Clear Chat History warning & Export Chat confirmation).
+ */
 @Composable
-fun VanieChatControlsSheet(
-    profile: VanieUserProfile,
-    apiSettings: ApiSettingsSnapshot,
-    automationSettings: AutomationSettingsSnapshot = AutomationSettingsSnapshot(),
-    apiTestStatus: String?,
-    hasMessages: Boolean,
-    onDismiss: () -> Unit,
-    onOpenProfile: () -> Unit,
-    onToggleTts: (Boolean) -> Unit,
-    onToggleTypingAnim: (Boolean) -> Unit,
-    onClearChat: () -> Unit,
-    onExportChat: () -> Unit,
-    onSaveApiConfig: (ApiSettingsSnapshot) -> Unit,
-    onTestApiConnection: (ApiSettingsSnapshot) -> Unit,
-    onUpdateAutomation: (AutomationSettingsSnapshot) -> Unit = {},
-    onOpenSpecialPermission: (String) -> Unit = {},
-    onRequestSystemReport: () -> Unit = {}
+fun LiquidGlassConfirmationDialog(
+    visible: Boolean,
+    icon: ImageVector,
+    accent: Color,
+    title: String,
+    message: String,
+    confirmLabel: String,
+    cancelLabel: String = "Cancel",
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
 ) {
-    var onlineAiEnabled by remember(apiSettings) { mutableStateOf(apiSettings.onlineAiEnabled) }
-    var selectedProvider by remember(apiSettings) { mutableStateOf(ApiProvider.fromId(apiSettings.provider)) }
-    var apiKeyInput by remember(apiSettings) { mutableStateOf("") }
-    var modelInput by remember(apiSettings) { mutableStateOf(apiSettings.effectiveModel()) }
-    var baseUrlInput by remember(apiSettings) { mutableStateOf(apiSettings.customBaseUrl) }
-    var showKey by remember { mutableStateOf(false) }
-    var showApiEditor by remember { mutableStateOf(false) }
-    var showAutomationPanel by remember { mutableStateOf(false) }
-
-    fun currentApiDraft(): ApiSettingsSnapshot {
-        val resolvedKey = if (apiKeyInput.isNotBlank()) apiKeyInput.trim() else apiSettings.apiKey
-        return apiSettings.copy(
-            onlineAiEnabled = onlineAiEnabled,
-            provider = selectedProvider.id,
-            apiKey = resolvedKey,
-            model = modelInput.trim().ifBlank { selectedProvider.defaultModel },
-            customBaseUrl = baseUrlInput.trim()
-        )
+    BackHandler(enabled = visible) {
+        onDismiss()
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp),
-        containerColor = Color(0xFF060711),
-        scrimColor = Color.Black.copy(alpha = 0.72f)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+    Box(modifier = Modifier.fillMaxSize()) {
+        AnimatedVisibility(
+            visible = visible,
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(160))
         ) {
-            Text(
-                text = "Chat & Profile Controls",
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color.White
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xFF020309).copy(alpha = 0.72f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onDismiss
+                    )
             )
+        }
 
-            // User Profile Quick Card
-            Row(
+        AnimatedVisibility(
+            visible = visible,
+            modifier = Modifier.align(Alignment.Center),
+            enter = fadeIn(tween(200)) + scaleIn(
+                initialScale = 0.86f,
+                animationSpec = spring(dampingRatio = 0.76f, stiffness = 400f)
+            ),
+            exit = fadeOut(tween(150)) + scaleOut(
+                targetScale = 0.88f,
+                animationSpec = tween(150)
+            )
+        ) {
+            LiquidGlassContainer(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(Color.White.copy(alpha = 0.06f))
-                    .border(1.dp, VanieGlassBorder, RoundedCornerShape(20.dp))
-                    .clickable {
-                        onDismiss()
-                        onOpenProfile()
-                    }
-                    .padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(horizontal = 24.dp)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {}
+                    ),
+                shape = RoundedCornerShape(28.dp),
+                topTint = Color(0xFF1A2246).copy(alpha = 0.86f),
+                bottomTint = Color(0xFF090A16).copy(alpha = 0.94f),
+                glowTint = accent.copy(alpha = 0.22f)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(42.dp)
-                        .clip(CircleShape)
-                        .background(VanieAuroraRoyalBlue.copy(alpha = 0.25f))
-                        .border(1.dp, VanieGlassBorder, CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    VanieEmblemLogo(modifier = Modifier.size(25.dp), strokeScale = 4.2f, showHalo = false)
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = profile.name.ifBlank { "Friend" },
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
-                    val sub = listOfNotNull(
-                        profile.city.takeIf { it.isNotBlank() },
-                        profile.bio.takeIf { it.isNotBlank() }
-                    ).joinToString(" • ").ifBlank { "Tap to add your info & preferences" }
-                    Text(
-                        text = sub,
-                        fontSize = 12.sp,
-                        color = VanieTextMuted,
-                        maxLines = 1
-                    )
-                }
-                Icon(
-                    imageVector = Icons.Rounded.Edit,
-                    contentDescription = "Edit Profile",
-                    tint = VanieTextSecondary,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-
-            // Voice & Chat Behavior Toggles
-            ControlSwitchRow(
-                icon = Icons.AutoMirrored.Rounded.VolumeUp,
-                title = "Voice Replies (Speak Out Loud)",
-                subtitle = "Automatically read VANIE replies using TTS",
-                checked = profile.ttsEnabled,
-                onCheckedChange = onToggleTts
-            )
-
-            ControlSwitchRow(
-                icon = Icons.Rounded.AutoAwesome,
-                title = "Smooth Typing Animation",
-                subtitle = "Reveal new VANIE responses smoothly",
-                checked = profile.typingAnimationEnabled,
-                onCheckedChange = onToggleTypingAnim
-            )
-
-            // Quick Chat Actions (Export & Clear)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                ControlActionPill(
-                    modifier = Modifier.weight(1f),
-                    icon = Icons.Rounded.Download,
-                    label = "Export Chat",
-                    enabled = hasMessages,
-                    accent = VaniePeriwinkleStart,
-                    onClick = {
-                        onExportChat()
-                        onDismiss()
-                    }
-                )
-                ControlActionPill(
-                    modifier = Modifier.weight(1f),
-                    icon = Icons.Rounded.DeleteSweep,
-                    label = "Clear History",
-                    enabled = hasMessages,
-                    accent = Color(0xFFF87171),
-                    onClick = {
-                        onClearChat()
-                        onDismiss()
-                    }
-                )
-            }
-
-            // AI Engine & API Settings Collapsible Glass Card
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(Color.White.copy(alpha = 0.05f))
-                    .border(1.dp, VanieGlassBorder, RoundedCornerShape(20.dp))
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { showApiEditor = !showApiEditor },
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                        .padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Rounded.Key,
-                            contentDescription = null,
-                            tint = VanieLavenderBeam,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column {
-                            Text(
-                                text = "AI Brain & API Setup",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color.White
-                            )
-                            Text(
-                                text = if (apiSettings.apiKey.isNotBlank()) {
-                                    "${selectedProvider.displayName} (${apiSettings.maskedKey()})"
-                                } else {
-                                    "Offline NPU + Free Web Search"
-                                },
-                                fontSize = 11.sp,
-                                color = VanieTextMuted
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(accent.copy(alpha = 0.20f))
+                                .border(1.dp, accent.copy(alpha = 0.50f), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = accent,
+                                modifier = Modifier.size(21.dp)
                             )
                         }
-                    }
-                    Text(
-                        text = if (showApiEditor) "Hide" else "Configure",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = VanieLavenderBeam
-                    )
-                }
-
-                if (showApiEditor) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text("Enable Online Cloud AI", fontSize = 13.sp, color = VanieTextPrimary)
-                        Switch(
-                            checked = onlineAiEnabled,
-                            onCheckedChange = { onlineAiEnabled = it },
-                            colors = SwitchDefaults.colors(checkedTrackColor = VanieVioletCore)
-                        )
-                    }
-
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(ApiProvider.entries) { provider ->
-                            val selected = provider == selectedProvider
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(
-                                        if (selected) VanieVioletCore.copy(alpha = 0.35f)
-                                        else Color.White.copy(alpha = 0.06f)
-                                    )
-                                    .border(
-                                        1.dp,
-                                        if (selected) VanieNeonViolet else VanieGlassBorder,
-                                        RoundedCornerShape(999.dp)
-                                    )
-                                    .clickable {
-                                        selectedProvider = provider
-                                        modelInput = provider.defaultModel
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 7.dp)
-                            ) {
-                                Text(
-                                    text = provider.displayName,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = if (selected) Color.White else VanieTextMuted
-                                )
-                            }
-                        }
-                    }
-
-                    OutlinedTextField(
-                        value = apiKeyInput,
-                        onValueChange = { apiKeyInput = it },
-                        label = { Text("API Key") },
-                        placeholder = {
-                            Text(
-                                if (apiSettings.apiKey.isNotBlank()) "Saved (${apiSettings.maskedKey()})"
-                                else "Paste API key..."
-                            )
-                        },
-                        singleLine = true,
-                        visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
-                        trailingIcon = {
-                            IconButton(onClick = { showKey = !showKey }) {
-                                Icon(
-                                    imageVector = if (showKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                    contentDescription = "Toggle key visibility",
-                                    tint = VanieTextMuted
-                                )
-                            }
-                        },
-                        colors = glassTextFieldColors(),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    OutlinedTextField(
-                        value = modelInput,
-                        onValueChange = { modelInput = it },
-                        label = { Text("Model") },
-                        singleLine = true,
-                        colors = glassTextFieldColors(),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    if (selectedProvider == ApiProvider.CUSTOM) {
-                        OutlinedTextField(
-                            value = baseUrlInput,
-                            onValueChange = { baseUrlInput = it },
-                            label = { Text("Base URL") },
-                            placeholder = { Text("https://your-endpoint/v1") },
-                            singleLine = true,
-                            colors = glassTextFieldColors(),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-
-                    if (!apiTestStatus.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.width(12.dp))
                         Text(
-                            text = apiTestStatus,
-                            fontSize = 12.sp,
-                            color = VanieTextSecondary
+                            text = title,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
                         )
                     }
+
+                    Text(
+                        text = message,
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp,
+                        color = Color.White.copy(alpha = 0.84f)
+                    )
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -519,171 +359,1125 @@ fun VanieChatControlsSheet(
                     ) {
                         ControlActionPill(
                             modifier = Modifier.weight(1f),
-                            icon = Icons.Rounded.Check,
-                            label = "Save API",
+                            icon = Icons.Rounded.Close,
+                            label = cancelLabel,
                             enabled = true,
-                            accent = VanieMicBlueStart,
-                            onClick = { onSaveApiConfig(currentApiDraft()) }
+                            accent = Color.White.copy(alpha = 0.78f),
+                            onClick = onDismiss
                         )
                         ControlActionPill(
                             modifier = Modifier.weight(1f),
-                            icon = Icons.Rounded.AutoAwesome,
-                            label = "Test API",
+                            icon = Icons.Rounded.Check,
+                            label = confirmLabel,
                             enabled = true,
-                            accent = VanieNeonViolet,
-                            onClick = { onTestApiConnection(currentApiDraft()) }
+                            accent = accent,
+                            onClick = {
+                                onConfirm()
+                                onDismiss()
+                            }
                         )
                     }
                 }
             }
+        }
+    }
+}
 
-            // Autonomous Device Integration & System Control API Card
-            Column(
+/**
+ * Animated Liquid Glass modal for checking & installing VANIE updates straight from GitHub main.
+ */
+@Composable
+fun LiquidGlassUpdateDialog(
+    visible: Boolean,
+    updateState: VanieAppUpdater.UpdateUiState,
+    onCheckUpdate: () -> Unit,
+    onDownloadAndInstall: (forceDownload: Boolean) -> Unit,
+    onInstallReadyApk: () -> Unit,
+    onCancelUpdate: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    BackHandler(enabled = visible) {
+        onDismiss()
+    }
+
+    val isBusy = updateState.status in setOf("checking", "downloading", "verifying")
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        AnimatedVisibility(
+            visible = visible,
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(160))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xFF020309).copy(alpha = 0.72f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { if (!isBusy) onDismiss() }
+                    )
+            )
+        }
+
+        AnimatedVisibility(
+            visible = visible,
+            modifier = Modifier.align(Alignment.Center),
+            enter = fadeIn(tween(200)) + scaleIn(
+                initialScale = 0.86f,
+                animationSpec = spring(dampingRatio = 0.76f, stiffness = 400f)
+            ),
+            exit = fadeOut(tween(150)) + scaleOut(
+                targetScale = 0.88f,
+                animationSpec = tween(150)
+            )
+        ) {
+            LiquidGlassContainer(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(Color.White.copy(alpha = 0.05f))
-                    .border(1.dp, VanieGlassBorder, RoundedCornerShape(20.dp))
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(horizontal = 20.dp)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {}
+                    ),
+                shape = RoundedCornerShape(28.dp),
+                topTint = Color(0xFF1A2348).copy(alpha = 0.88f),
+                bottomTint = Color(0xFF080A16).copy(alpha = 0.95f),
+                glowTint = VaniePeriwinkleStart.copy(alpha = 0.25f)
             ) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { showAutomationPanel = !showAutomationPanel },
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                        .padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Rounded.SettingsSuggest,
-                            contentDescription = null,
-                            tint = VaniePeriwinkleStart,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column {
-                            Text(
-                                text = "Device Automation & System API",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color.White
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            VanieEmblemLogo(
+                                modifier = Modifier.size(36.dp),
+                                strokeScale = 4.2f,
+                                showHalo = true,
+                                pulseGlow = isBusy
                             )
-                            val activeCount = listOf(
-                                automationSettings.autoAnswerCalls,
-                                automationSettings.autoReplyMissedCalls,
-                                automationSettings.autoReplyMessages,
-                                automationSettings.autoReadMessages,
-                                automationSettings.localControlApiEnabled
-                            ).count { it }
-                            Text(
-                                text = if (activeCount == 0) "Hands-free calls, auto-reply & local API"
-                                else "$activeCount automation module(s) active",
-                                fontSize = 11.sp,
-                                color = VanieTextMuted
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column {
+                                Text(
+                                    text = "VANIE Update",
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                                Text(
+                                    text = "Installed: v${updateState.currentVersionName.ifBlank { "3.2.0" }} (Build ${updateState.currentVersionCode.coerceAtLeast(1)})",
+                                    fontSize = 11.sp,
+                                    color = VanieTextMuted
+                                )
+                            }
+                        }
+
+                        IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Close",
+                                tint = VanieTextMuted,
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
-                    Text(
-                        text = if (showAutomationPanel) "Hide" else "Manage",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = VaniePeriwinkleStart
-                    )
-                }
 
-                if (showAutomationPanel) {
-                    ControlSwitchRow(
-                        icon = Icons.Rounded.Call,
-                        title = "Auto-Answer Calls",
-                        subtitle = "Pick up ringing calls after ${automationSettings.autoAnswerDelaySec}s on speakerphone",
-                        checked = automationSettings.autoAnswerCalls,
-                        onCheckedChange = {
-                            onUpdateAutomation(automationSettings.copy(autoAnswerCalls = it))
-                        }
-                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color.White.copy(alpha = 0.06f))
+                            .border(1.dp, VanieGlassBorder, RoundedCornerShape(16.dp))
+                            .padding(12.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = updateState.message.ifBlank { "Ready to check GitHub for latest VANIE build." },
+                                fontSize = 13.sp,
+                                lineHeight = 19.sp,
+                                color = Color.White.copy(alpha = 0.90f)
+                            )
 
-                    ControlSwitchRow(
-                        icon = Icons.Rounded.Call,
-                        title = "Auto-Reply Missed Calls (SMS)",
-                        subtitle = "Send busy message automatically if a call is missed",
-                        checked = automationSettings.autoReplyMissedCalls,
-                        onCheckedChange = {
-                            onUpdateAutomation(automationSettings.copy(autoReplyMissedCalls = it))
-                        }
-                    )
+                            if (updateState.remoteVersionName.isNotBlank()) {
+                                val sizeLabel = if (updateState.totalBytes > 0L) {
+                                    " • %.1f MB".format(updateState.totalBytes / (1024f * 1024f))
+                                } else ""
+                                Text(
+                                    text = "Latest Git Build: v${updateState.remoteVersionName}$sizeLabel",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = VaniePeriwinkleStart
+                                )
+                            }
 
-                    ControlSwitchRow(
-                        icon = Icons.Rounded.NotificationsActive,
-                        title = "Auto-Reply Incoming Messages",
-                        subtitle = "Reply via WhatsApp/Telegram/SMS notification RemoteInput",
-                        checked = automationSettings.autoReplyMessages,
-                        onCheckedChange = {
-                            onUpdateAutomation(automationSettings.copy(autoReplyMessages = it))
+                            if (updateState.status == "downloading" || updateState.status == "verifying") {
+                                LinearProgressIndicator(
+                                    progress = { updateState.progress.coerceIn(0, 100) / 100f },
+                                    color = VanieNeonViolet,
+                                    trackColor = Color.White.copy(alpha = 0.14f),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(6.dp)
+                                        .clip(RoundedCornerShape(999.dp))
+                                )
+                            }
                         }
-                    )
-
-                    ControlSwitchRow(
-                        icon = Icons.AutoMirrored.Rounded.VolumeUp,
-                        title = "Read Incoming Messages Aloud",
-                        subtitle = "Speak new message notifications automatically via TTS",
-                        checked = automationSettings.autoReadMessages,
-                        onCheckedChange = {
-                            onUpdateAutomation(automationSettings.copy(autoReadMessages = it))
-                        }
-                    )
-
-                    ControlSwitchRow(
-                        icon = Icons.Rounded.SettingsSuggest,
-                        title = "Local System Control HTTP API",
-                        subtitle = if (automationSettings.localControlApiEnabled) {
-                            "http://127.0.0.1:${automationSettings.localControlPort} (Token: ${automationSettings.localApiToken.take(6)}...)"
-                        } else {
-                            "Enable localhost JSON control API across any ABI"
-                        },
-                        checked = automationSettings.localControlApiEnabled,
-                        onCheckedChange = {
-                            onUpdateAutomation(automationSettings.copy(localControlApiEnabled = it))
-                        }
-                    )
+                    }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        ControlActionPill(
-                            modifier = Modifier.weight(1f),
-                            icon = Icons.Rounded.SettingsSuggest,
-                            label = "Accessibility",
-                            enabled = true,
-                            accent = VanieMicBlueStart,
-                            onClick = { onOpenSpecialPermission("accessibility") }
-                        )
-                        ControlActionPill(
-                            modifier = Modifier.weight(1f),
-                            icon = Icons.Rounded.NotificationsActive,
-                            label = "Notifications",
-                            enabled = true,
-                            accent = VanieNeonViolet,
-                            onClick = { onOpenSpecialPermission("notification_listener") }
-                        )
+                        when {
+                            isBusy -> {
+                                ControlActionPill(
+                                    modifier = Modifier.weight(1f),
+                                    icon = Icons.Rounded.Close,
+                                    label = "Cancel",
+                                    enabled = true,
+                                    accent = Color(0xFFF87171),
+                                    onClick = onCancelUpdate
+                                )
+                            }
+                            updateState.readyToInstall -> {
+                                ControlActionPill(
+                                    modifier = Modifier.weight(1f),
+                                    icon = Icons.Rounded.SystemUpdate,
+                                    label = "Install & Replace",
+                                    enabled = true,
+                                    accent = Color(0xFF34D399),
+                                    onClick = onInstallReadyApk
+                                )
+                                ControlActionPill(
+                                    modifier = Modifier.weight(1f),
+                                    icon = Icons.Rounded.Download,
+                                    label = "Re-fetch Git",
+                                    enabled = true,
+                                    accent = VaniePeriwinkleStart,
+                                    onClick = { onDownloadAndInstall(true) }
+                                )
+                            }
+                            updateState.status == "available" -> {
+                                ControlActionPill(
+                                    modifier = Modifier.weight(1f),
+                                    icon = Icons.Rounded.Download,
+                                    label = "Download & Update",
+                                    enabled = true,
+                                    accent = Color(0xFF34D399),
+                                    onClick = { onDownloadAndInstall(false) }
+                                )
+                            }
+                            else -> {
+                                ControlActionPill(
+                                    modifier = Modifier.weight(1f),
+                                    icon = Icons.Rounded.SystemUpdate,
+                                    label = "Check Git",
+                                    enabled = true,
+                                    accent = VaniePeriwinkleStart,
+                                    onClick = onCheckUpdate
+                                )
+                                ControlActionPill(
+                                    modifier = Modifier.weight(1f),
+                                    icon = Icons.Rounded.Download,
+                                    label = "Replace Latest",
+                                    enabled = true,
+                                    accent = VanieNeonViolet,
+                                    onClick = { onDownloadAndInstall(true) }
+                                )
+                            }
+                        }
                     }
+                }
+            }
+        }
+    }
+}
 
+/**
+ * Animated Liquid Glass User Profile Editor supporting uploading/changing/removing
+ * user profile photo + editing Name, City, and Bio.
+ */
+@Composable
+fun VanieUserProfileSheet(
+    visible: Boolean,
+    profile: VanieUserProfile,
+    onDismiss: () -> Unit,
+    onSaveProfile: (name: String, city: String, bio: String, avatarPath: String) -> Unit
+) {
+    val context = LocalContext.current
+    var nameInput by remember(profile.name, visible) {
+        mutableStateOf(if (profile.name == "Friend") "" else profile.name)
+    }
+    var cityInput by remember(profile.city, visible) { mutableStateOf(profile.city) }
+    var bioInput by remember(profile.bio, visible) { mutableStateOf(profile.bio) }
+    var avatarPathInput by remember(profile.avatarPath, visible) { mutableStateOf(profile.avatarPath) }
+
+    val imagePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { pickedUri: Uri? ->
+        if (pickedUri != null) {
+            val savedPath = VanieChatStorage.saveProfileAvatarFromUri(context, pickedUri)
+            if (savedPath != null) {
+                avatarPathInput = savedPath
+                VanieHaptics.performSuccess(context)
+                Toast.makeText(context, "Photo selected", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(context, "Could not load selected image", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    LiquidGlassHoverSheet(
+        visible = visible,
+        onDismiss = onDismiss
+    ) {
+        // Profile Header & Photo Selector (no circle border when using default VANIE logo!)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(22.dp))
+                .background(Color.White.copy(alpha = 0.06f))
+                .border(1.dp, VanieGlassBorder, RoundedCornerShape(22.dp))
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier.clickable { imagePickerLauncher.launch("image/*") },
+                contentAlignment = Alignment.Center
+            ) {
+                VanieAvatarGraphic(
+                    avatarPath = avatarPathInput,
+                    avatarSize = 62.dp,
+                    independentLogoSize = 62.dp,
+                    pulseGlow = true
+                )
+            }
+            Spacer(modifier = Modifier.width(14.dp))
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Column {
+                    Text(
+                        text = "Your Profile",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                    Text(
+                        text = "Upload your photo or keep the VANIE emblem",
+                        fontSize = 11.sp,
+                        color = VanieTextMuted
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ControlActionPill(
-                        modifier = Modifier.fillMaxWidth(),
-                        icon = Icons.Rounded.AutoAwesome,
-                        label = "Run Device & Architecture Report",
+                        modifier = Modifier.weight(1f),
+                        icon = Icons.Rounded.PhotoCamera,
+                        label = if (avatarPathInput.isBlank()) "Add Photo" else "Change",
                         enabled = true,
                         accent = VaniePeriwinkleStart,
                         onClick = {
-                            onDismiss()
-                            onRequestSystemReport()
+                            VanieHaptics.performClick(context)
+                            imagePickerLauncher.launch("image/*")
                         }
+                    )
+                    if (avatarPathInput.isNotBlank()) {
+                        ControlActionPill(
+                            modifier = Modifier.weight(0.85f),
+                            icon = Icons.Rounded.DeleteOutline,
+                            label = "Remove",
+                            enabled = true,
+                            accent = Color(0xFFF87171),
+                            onClick = {
+                                VanieHaptics.performClick(context)
+                                VanieChatStorage.deleteProfileAvatar(context, avatarPathInput)
+                                avatarPathInput = ""
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        GlassProfileField(
+            label = "Your Name",
+            value = nameInput,
+            placeholder = "e.g. Aayush",
+            onValueChange = { nameInput = it }
+        )
+
+        GlassProfileField(
+            label = "City / Location",
+            value = cityInput,
+            placeholder = "e.g. Bhopal",
+            onValueChange = { cityInput = it }
+        )
+
+        GlassProfileField(
+            label = "Preferences / Notes",
+            value = bioInput,
+            placeholder = "e.g. Reply in concise Hinglish",
+            onValueChange = { bioInput = it },
+            singleLine = false
+        )
+
+        Spacer(modifier = Modifier.height(2.dp))
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(50.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(
+                    Brush.horizontalGradient(
+                        colors = listOf(VanieMicBlueStart, VanieVioletCore)
+                    )
+                )
+                .border(1.dp, Color.White.copy(alpha = 0.36f), RoundedCornerShape(999.dp))
+                .clickable {
+                    val cleanName = nameInput.trim().ifBlank { "Friend" }
+                    VanieHaptics.performSuccess(context)
+                    onSaveProfile(cleanName, cityInput.trim(), bioInput.trim(), avatarPathInput)
+                    onDismiss()
+                },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Save Profile", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White)
+        }
+    }
+}
+
+/**
+ * Animated Liquid Glass Menu Hover Sheet:
+ * Top Update button -> Profile card -> Export/Clear (with Confirmation) ->
+ * Voice Replies -> Simple Choose AI Radio selector (on tap) -> Chat Add-ons -> Device Controls.
+ */
+@Composable
+fun VanieChatControlsSheet(
+    visible: Boolean,
+    profile: VanieUserProfile,
+    apiSettings: ApiSettingsSnapshot,
+    automationSettings: AutomationSettingsSnapshot = AutomationSettingsSnapshot(),
+    updateState: VanieAppUpdater.UpdateUiState = VanieAppUpdater.UpdateUiState(),
+    apiTestStatus: String?,
+    hasMessages: Boolean,
+    onDismiss: () -> Unit,
+    onOpenProfile: () -> Unit,
+    onOpenUpdateDialog: () -> Unit,
+    onToggleTts: (Boolean) -> Unit,
+    onChangeSpeechRate: (Float) -> Unit = {},
+    onToggleTypingAnim: (Boolean) -> Unit,
+    onToggleConciseMode: (Boolean) -> Unit = {},
+    onToggleAutoListen: (Boolean) -> Unit = {},
+    onRequestClearChat: () -> Unit,
+    onRequestExportChat: () -> Unit,
+    onQuickPromptClick: (String) -> Unit = {},
+    onSaveApiConfig: (ApiSettingsSnapshot) -> Unit,
+    onTestApiConnection: (ApiSettingsSnapshot) -> Unit,
+    onUpdateAutomation: (AutomationSettingsSnapshot) -> Unit = {},
+    onOpenSpecialPermission: (String) -> Unit = {},
+    onRequestSystemReport: () -> Unit = {}
+) {
+    val context = LocalContext.current
+    var onlineAiEnabled by remember(apiSettings, visible) { mutableStateOf(apiSettings.onlineAiEnabled) }
+    var selectedProvider by remember(apiSettings, visible) { mutableStateOf(ApiProvider.fromId(apiSettings.provider)) }
+    var keyInput by remember(apiSettings, visible) { mutableStateOf("") }
+    var modelInput by remember(apiSettings, visible) { mutableStateOf(apiSettings.effectiveModel()) }
+    var baseUrlInput by remember(apiSettings, visible) { mutableStateOf(apiSettings.customBaseUrl) }
+    var showKey by remember { mutableStateOf(false) }
+    var showAiChooser by remember(visible) { mutableStateOf(false) }
+    var showAutomationPanel by remember { mutableStateOf(false) }
+
+    fun currentAiDraft(
+        nextOnline: Boolean = onlineAiEnabled,
+        nextProvider: ApiProvider = selectedProvider,
+        nextModel: String = modelInput
+    ): ApiSettingsSnapshot {
+        val resolvedKey = if (keyInput.isNotBlank()) keyInput.trim() else apiSettings.apiKey
+        return apiSettings.copy(
+            onlineAiEnabled = nextOnline,
+            provider = nextProvider.id,
+            apiKey = resolvedKey,
+            model = nextModel.trim().ifBlank { nextProvider.defaultModel },
+            customBaseUrl = baseUrlInput.trim()
+        )
+    }
+
+    val activeAiLabel = if (!onlineAiEnabled) {
+        "VANIE Offline Brain"
+    } else {
+        selectedProvider.displayName
+    }
+
+    LiquidGlassHoverSheet(
+        visible = visible,
+        onDismiss = onDismiss
+    ) {
+        // Upper Menu Bar with direct GitHub Update button
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = "Menu",
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White
+            )
+
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                VaniePeriwinkleStart.copy(alpha = 0.28f),
+                                VanieVioletCore.copy(alpha = 0.34f)
+                            )
+                        )
+                    )
+                    .border(1.dp, VaniePeriwinkleStart.copy(alpha = 0.55f), RoundedCornerShape(999.dp))
+                    .clickable {
+                        VanieHaptics.performClick(context)
+                        onDismiss()
+                        onOpenUpdateDialog()
+                    }
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.SystemUpdate,
+                    contentDescription = "Update App",
+                    tint = Color.White,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = if (updateState.readyToInstall) "Install Update"
+                    else if (updateState.updateAvailable) "Update Ready"
+                    else "Update",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White
+                )
+                if (updateState.updateAvailable || updateState.readyToInstall) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF34D399))
                     )
                 }
             }
+        }
 
-            Spacer(modifier = Modifier.height(10.dp))
+        // 1. User Profile Info Card
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(22.dp))
+                .background(Color.White.copy(alpha = 0.07f))
+                .border(1.dp, VanieGlassBorder, RoundedCornerShape(22.dp))
+                .clickable {
+                    VanieHaptics.performClick(context)
+                    onDismiss()
+                    onOpenProfile()
+                }
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            VanieAvatarGraphic(
+                avatarPath = profile.avatarPath,
+                avatarSize = 46.dp,
+                independentLogoSize = 46.dp,
+                pulseGlow = false
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = profile.name.ifBlank { "Friend" },
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
+                val sub = listOfNotNull(
+                    profile.city.takeIf { it.isNotBlank() },
+                    profile.bio.takeIf { it.isNotBlank() }
+                ).joinToString(" • ").ifBlank { "Tap to edit profile & photo" }
+                Text(
+                    text = sub,
+                    fontSize = 12.sp,
+                    color = VanieTextMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Icon(
+                imageVector = Icons.Rounded.Edit,
+                contentDescription = "Edit Profile",
+                tint = VanieTextSecondary,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+
+        // 2. Export Chat & Clear Chat (both trigger confirmation warnings — never direct!)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            ControlActionPill(
+                modifier = Modifier.weight(1f),
+                icon = Icons.Rounded.Download,
+                label = "Export Chat",
+                enabled = hasMessages,
+                accent = VaniePeriwinkleStart,
+                onClick = {
+                    VanieHaptics.performClick(context)
+                    onDismiss()
+                    onRequestExportChat()
+                }
+            )
+            ControlActionPill(
+                modifier = Modifier.weight(1f),
+                icon = Icons.Rounded.DeleteSweep,
+                label = "Clear Chat",
+                enabled = hasMessages,
+                accent = Color(0xFFF87171),
+                onClick = {
+                    VanieHaptics.performClick(context)
+                    onDismiss()
+                    onRequestClearChat()
+                }
+            )
+        }
+
+        // 3. Voice Replies + Voice Speed + Auto-Listen
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(Color.White.copy(alpha = 0.05f))
+                .border(1.dp, VanieGlassBorder, RoundedCornerShape(20.dp))
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
+                    contentDescription = null,
+                    tint = VaniePeriwinkleStart,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Voice Replies", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color.White)
+                    Text("Speak VANIE answers out loud", fontSize = 11.sp, color = VanieTextMuted)
+                }
+                Switch(
+                    checked = profile.ttsEnabled,
+                    onCheckedChange = onToggleTts,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = VanieMicBlueEnd
+                    )
+                )
+            }
+
+            if (profile.ttsEnabled) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Speed,
+                        contentDescription = null,
+                        tint = VanieLavenderBeam,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text("Speed", fontSize = 12.sp, color = VanieTextSecondary)
+                    listOf(0.85f to "0.85x", 1.0f to "1.0x", 1.15f to "1.15x").forEach { (rate, label) ->
+                        val active = kotlin.math.abs(profile.speechRate - rate) < 0.05f
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(
+                                    if (active) VanieVioletCore.copy(alpha = 0.42f)
+                                    else Color.White.copy(alpha = 0.06f)
+                                )
+                                .border(
+                                    1.dp,
+                                    if (active) VanieNeonViolet else VanieGlassBorder,
+                                    RoundedCornerShape(999.dp)
+                                )
+                                .clickable { onChangeSpeechRate(rate) }
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text(label, fontSize = 11.sp, color = Color.White, fontWeight = FontWeight.Medium)
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. Simple Choose AI Button -> Tap opens Radio Select List (zero raw API jargon!)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(Color.White.copy(alpha = 0.06f))
+                .border(1.dp, VanieGlassBorder, RoundedCornerShape(20.dp))
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        VanieHaptics.performClick(context)
+                        showAiChooser = !showAiChooser
+                    },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Rounded.Psychology,
+                        contentDescription = null,
+                        tint = VanieLavenderBeam,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column {
+                        Text(
+                            text = "Choose AI",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White
+                        )
+                        Text(
+                            text = activeAiLabel,
+                            fontSize = 12.sp,
+                            color = VanieTextMuted
+                        )
+                    }
+                }
+                Icon(
+                    imageVector = if (showAiChooser) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = "Choose AI",
+                    tint = VanieLavenderBeam
+                )
+            }
+
+            AnimatedVisibility(
+                visible = showAiChooser,
+                enter = expandVertically(tween(220)) + fadeIn(tween(180)),
+                exit = shrinkVertically(tween(180)) + fadeOut(tween(140))
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    AiRadioOptionRow(
+                        title = "VANIE Offline Brain",
+                        subtitle = "Fast private on-device AI & device control",
+                        selected = !onlineAiEnabled,
+                        onSelect = {
+                            onlineAiEnabled = false
+                            onSaveApiConfig(currentAiDraft(nextOnline = false))
+                        }
+                    )
+
+                    ApiProvider.entries.forEach { provider ->
+                        val isChosen = onlineAiEnabled && selectedProvider == provider
+                        AiRadioOptionRow(
+                            title = provider.displayName,
+                            subtitle = provider.defaultModel,
+                            selected = isChosen,
+                            onSelect = {
+                                onlineAiEnabled = true
+                                selectedProvider = provider
+                                modelInput = provider.defaultModel
+                                onSaveApiConfig(
+                                    currentAiDraft(
+                                        nextOnline = true,
+                                        nextProvider = provider,
+                                        nextModel = provider.defaultModel
+                                    )
+                                )
+                            }
+                        )
+                    }
+
+                    if (onlineAiEnabled) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        OutlinedTextField(
+                            value = keyInput,
+                            onValueChange = { keyInput = it },
+                            label = { Text("Access Key") },
+                            placeholder = {
+                                Text(
+                                    if (apiSettings.apiKey.isNotBlank()) "Saved (${apiSettings.maskedKey()})"
+                                    else "Paste key for ${selectedProvider.displayName}"
+                                )
+                            },
+                            singleLine = true,
+                            visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
+                            trailingIcon = {
+                                IconButton(onClick = { showKey = !showKey }) {
+                                    Icon(
+                                        imageVector = if (showKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                        contentDescription = "Toggle key visibility",
+                                        tint = VanieTextMuted
+                                    )
+                                }
+                            },
+                            colors = glassTextFieldColors(),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        OutlinedTextField(
+                            value = modelInput,
+                            onValueChange = { modelInput = it },
+                            label = { Text("Model") },
+                            singleLine = true,
+                            colors = glassTextFieldColors(),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        if (selectedProvider == ApiProvider.CUSTOM) {
+                            OutlinedTextField(
+                                value = baseUrlInput,
+                                onValueChange = { baseUrlInput = it },
+                                label = { Text("Custom Endpoint URL") },
+                                placeholder = { Text("https://your-endpoint/v1") },
+                                singleLine = true,
+                                colors = glassTextFieldColors(),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+
+                        if (!apiTestStatus.isNullOrBlank()) {
+                            Text(text = apiTestStatus, fontSize = 12.sp, color = VanieTextSecondary)
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            ControlActionPill(
+                                modifier = Modifier.weight(1f),
+                                icon = Icons.Rounded.Check,
+                                label = "Apply",
+                                enabled = true,
+                                accent = VanieMicBlueStart,
+                                onClick = { onSaveApiConfig(currentAiDraft()) }
+                            )
+                            ControlActionPill(
+                                modifier = Modifier.weight(1f),
+                                icon = Icons.Rounded.AutoAwesome,
+                                label = "Verify",
+                                enabled = true,
+                                accent = VanieNeonViolet,
+                                onClick = { onTestApiConnection(currentAiDraft()) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 5. Useful Chat Add-ons
+        ControlSwitchRow(
+            icon = Icons.Rounded.AutoAwesome,
+            title = "Answer Reveal Animation",
+            subtitle = "Animate VANIE replies word-by-word",
+            checked = profile.typingAnimationEnabled,
+            onCheckedChange = onToggleTypingAnim
+        )
+
+        ControlSwitchRow(
+            icon = Icons.Rounded.GraphicEq,
+            title = "Hands-Free Auto Listen",
+            subtitle = "Automatically open mic after spoken reply",
+            checked = profile.autoListenAfterReply,
+            onCheckedChange = onToggleAutoListen
+        )
+
+        ControlSwitchRow(
+            icon = Icons.Rounded.Edit,
+            title = "Short & Crisp Answers",
+            subtitle = "Keep chat answers compact by default",
+            checked = profile.conciseMode,
+            onCheckedChange = onToggleConciseMode
+        )
+
+        // Quick Chat Starters inside Menu
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(Color.White.copy(alpha = 0.05f))
+                .border(1.dp, VanieGlassBorder, RoundedCornerShape(20.dp))
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "Quick Chat Actions",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White
+            )
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(quickChatPromptChips) { promptText ->
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color.White.copy(alpha = 0.08f))
+                            .border(1.dp, VanieGlassBorder, RoundedCornerShape(999.dp))
+                            .clickable {
+                                VanieHaptics.performClick(context)
+                                onDismiss()
+                                onQuickPromptClick(promptText)
+                            }
+                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                    ) {
+                        Text(
+                            text = promptText,
+                            fontSize = 12.sp,
+                            color = VanieSoftLavender
+                        )
+                    }
+                }
+            }
+        }
+
+        // 6. Smart Device Control & Automation
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(Color.White.copy(alpha = 0.05f))
+                .border(1.dp, VanieGlassBorder, RoundedCornerShape(20.dp))
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { showAutomationPanel = !showAutomationPanel },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Rounded.SettingsSuggest,
+                        contentDescription = null,
+                        tint = VaniePeriwinkleStart,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column {
+                        Text(
+                            text = "Device Automation",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White
+                        )
+                        val activeCount = listOf(
+                            automationSettings.autoAnswerCalls,
+                            automationSettings.autoReplyMissedCalls,
+                            automationSettings.autoReplyMessages,
+                            automationSettings.autoReadMessages,
+                            automationSettings.localControlApiEnabled
+                        ).count { it }
+                        Text(
+                            text = if (activeCount == 0) "Calls, message auto-reply & offline control"
+                            else "$activeCount automation module(s) active",
+                            fontSize = 11.sp,
+                            color = VanieTextMuted
+                        )
+                    }
+                }
+                Icon(
+                    imageVector = if (showAutomationPanel) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = "Manage",
+                    tint = VaniePeriwinkleStart
+                )
+            }
+
+            if (showAutomationPanel) {
+                ControlSwitchRow(
+                    icon = Icons.Rounded.Call,
+                    title = "Auto-Answer Calls",
+                    subtitle = "Pick up ringing calls after ${automationSettings.autoAnswerDelaySec}s on speakerphone",
+                    checked = automationSettings.autoAnswerCalls,
+                    onCheckedChange = {
+                        onUpdateAutomation(automationSettings.copy(autoAnswerCalls = it))
+                    }
+                )
+
+                ControlSwitchRow(
+                    icon = Icons.Rounded.Call,
+                    title = "Auto-Reply Missed Calls (SMS)",
+                    subtitle = "Send busy message automatically if a call is missed",
+                    checked = automationSettings.autoReplyMissedCalls,
+                    onCheckedChange = {
+                        onUpdateAutomation(automationSettings.copy(autoReplyMissedCalls = it))
+                    }
+                )
+
+                ControlSwitchRow(
+                    icon = Icons.Rounded.NotificationsActive,
+                    title = "Auto-Reply Incoming Messages",
+                    subtitle = "Reply via WhatsApp/Telegram/SMS notifications",
+                    checked = automationSettings.autoReplyMessages,
+                    onCheckedChange = {
+                        onUpdateAutomation(automationSettings.copy(autoReplyMessages = it))
+                    }
+                )
+
+                ControlSwitchRow(
+                    icon = Icons.AutoMirrored.Rounded.VolumeUp,
+                    title = "Read Incoming Messages Aloud",
+                    subtitle = "Speak new message notifications automatically",
+                    checked = automationSettings.autoReadMessages,
+                    onCheckedChange = {
+                        onUpdateAutomation(automationSettings.copy(autoReadMessages = it))
+                    }
+                )
+
+                ControlSwitchRow(
+                    icon = Icons.Rounded.SettingsSuggest,
+                    title = "Local Control Bridge",
+                    subtitle = if (automationSettings.localControlApiEnabled) {
+                        "Active on port ${automationSettings.localControlPort}"
+                    } else {
+                        "Enable local background control bridge"
+                    },
+                    checked = automationSettings.localControlApiEnabled,
+                    onCheckedChange = {
+                        onUpdateAutomation(automationSettings.copy(localControlApiEnabled = it))
+                    }
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ControlActionPill(
+                        modifier = Modifier.weight(1f),
+                        icon = Icons.Rounded.SettingsSuggest,
+                        label = "Accessibility",
+                        enabled = true,
+                        accent = VanieMicBlueStart,
+                        onClick = { onOpenSpecialPermission("accessibility") }
+                    )
+                    ControlActionPill(
+                        modifier = Modifier.weight(1f),
+                        icon = Icons.Rounded.NotificationsActive,
+                        label = "Notifications",
+                        enabled = true,
+                        accent = VanieNeonViolet,
+                        onClick = { onOpenSpecialPermission("notification_listener") }
+                    )
+                }
+
+                ControlActionPill(
+                    modifier = Modifier.fillMaxWidth(),
+                    icon = Icons.Rounded.AutoAwesome,
+                    label = "Run Device & Architecture Report",
+                    enabled = true,
+                    accent = VaniePeriwinkleStart,
+                    onClick = {
+                        onDismiss()
+                        onRequestSystemReport()
+                    }
+                )
+            }
+        }
+
+        // Subtle Creator Footer
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 2.dp, bottom = 4.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "VANIE • Created by Aayush Harinkhede • v${updateState.currentVersionName.ifBlank { "3.2.0" }}",
+                fontSize = 11.sp,
+                color = VanieTextMuted
+            )
+        }
+    }
+}
+
+@Composable
+private fun AiRadioOptionRow(
+    title: String,
+    subtitle: String,
+    selected: Boolean,
+    onSelect: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(
+                if (selected) VanieVioletCore.copy(alpha = 0.24f)
+                else Color.White.copy(alpha = 0.04f)
+            )
+            .border(
+                1.dp,
+                if (selected) VanieNeonViolet.copy(alpha = 0.72f) else VanieGlassBorder,
+                RoundedCornerShape(14.dp)
+            )
+            .clickable(onClick = onSelect)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        RadioButton(
+            selected = selected,
+            onClick = onSelect,
+            colors = RadioButtonDefaults.colors(
+                selectedColor = VanieNeonViolet,
+                unselectedColor = VanieTextMuted
+            )
+        )
+        Spacer(modifier = Modifier.width(4.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                fontSize = 13.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = Color.White
+            )
+            Text(
+                text = subtitle,
+                fontSize = 11.sp,
+                color = VanieTextMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -763,7 +1557,7 @@ private fun ControlSwitchRow(
 }
 
 @Composable
-private fun ControlActionPill(
+fun ControlActionPill(
     modifier: Modifier = Modifier,
     icon: ImageVector,
     label: String,
@@ -775,8 +1569,24 @@ private fun ControlActionPill(
         modifier = modifier
             .height(44.dp)
             .clip(RoundedCornerShape(16.dp))
-            .background(accent.copy(alpha = if (enabled) 0.16f else 0.06f))
-            .border(1.dp, accent.copy(alpha = if (enabled) 0.45f else 0.15f), RoundedCornerShape(16.dp))
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        accent.copy(alpha = if (enabled) 0.24f else 0.07f),
+                        accent.copy(alpha = if (enabled) 0.12f else 0.04f)
+                    )
+                )
+            )
+            .border(
+                width = 1.dp,
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = if (enabled) 0.34f else 0.10f),
+                        accent.copy(alpha = if (enabled) 0.50f else 0.15f)
+                    )
+                ),
+                shape = RoundedCornerShape(16.dp)
+            )
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -793,7 +1603,9 @@ private fun ControlActionPill(
             text = label,
             fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
-            color = if (enabled) Color.White else VanieTextMuted.copy(alpha = 0.4f)
+            color = if (enabled) Color.White else VanieTextMuted.copy(alpha = 0.4f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

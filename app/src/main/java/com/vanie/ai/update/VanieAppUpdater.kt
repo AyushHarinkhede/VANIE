@@ -49,6 +49,20 @@ class VanieAppUpdater(
         val versionCode: Long = 0L
     )
 
+    data class UpdateUiState(
+        val status: String = "idle",
+        val progress: Int = 0,
+        val message: String = "Tap Check for Update to fetch the latest VANIE APK.",
+        val currentVersionName: String = "",
+        val currentVersionCode: Long = 0L,
+        val remoteVersionName: String = "",
+        val remoteVersionCode: Long = 0L,
+        val downloadedBytes: Long = 0L,
+        val totalBytes: Long = -1L,
+        val updateAvailable: Boolean = false,
+        val readyToInstall: Boolean = false
+    )
+
     private data class ResolvedPackageSource(
         val primaryUrl: String,
         val candidateUrls: List<String>,
@@ -79,6 +93,12 @@ class VanieAppUpdater(
 
     @Volatile
     var onStateChanged: ((String) -> Unit)? = null
+
+    @Volatile
+    var onUiStateChanged: ((UpdateUiState) -> Unit)? = null
+
+    @Volatile
+    private var lastUiState: UpdateUiState? = null
 
     private val installReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context?, intent: Intent?) {
@@ -190,12 +210,39 @@ class VanieAppUpdater(
                 updateAvailable = stagedMeta != null,
                 readyToInstall = stagedMeta != null
             )
+            lastUiState = UpdateUiState(
+                status = map["status"] as String,
+                progress = map["progress"] as Int,
+                message = map["message"] as String,
+                currentVersionName = curName,
+                currentVersionCode = curCode,
+                remoteVersionName = map["remoteVersionName"] as String,
+                remoteVersionCode = map["remoteVersionCode"] as Long,
+                downloadedBytes = map["downloadedBytes"] as Long,
+                totalBytes = map["totalBytes"] as Long,
+                updateAvailable = map["updateAvailable"] as Boolean,
+                readyToInstall = map["readyToInstall"] as Boolean
+            )
             lastSnapshotJson = gson.toJson(map)
         }
         return lastSnapshotJson
     }
 
-    fun checkForUpdate(autoDownloadIfAvailable: Boolean = false) {
+    fun getCurrentUiState(): UpdateUiState {
+        if (lastSnapshotJson == "{}") {
+            getStatusJson()
+        }
+        return lastUiState ?: UpdateUiState(
+            currentVersionName = readCurrentPackageVersion().first,
+            currentVersionCode = readCurrentPackageVersion().second
+        )
+    }
+
+    fun checkForUpdate(
+        autoDownloadIfAvailable: Boolean = false,
+        forceDownload: Boolean = false,
+        autoInstallAfterDownload: Boolean = false
+    ) {
         if (!isBusy.compareAndSet(false, true)) return
         cancelRequested.set(false)
 
@@ -206,7 +253,7 @@ class VanieAppUpdater(
                 emitState(
                     status = "checking",
                     progress = 0,
-                    message = "Checking for updates...",
+                    message = "Checking GitHub for updates...",
                     currentVersionName = curName,
                     currentVersionCode = curCode
                 )
@@ -254,7 +301,8 @@ class VanieAppUpdater(
                 )
 
                 if (stagedMeta != null && stagedMeta.second >= remote.versionCode &&
-                    (remote.totalBytes <= 0L || staged.length() == remote.totalBytes)
+                    (remote.totalBytes <= 0L || staged.length() == remote.totalBytes) &&
+                    !forceDownload
                 ) {
                     pendingApkPath = staged.absolutePath
                     emitState(
@@ -270,10 +318,13 @@ class VanieAppUpdater(
                         updateAvailable = true,
                         readyToInstall = true
                     )
+                    if (autoDownloadIfAvailable && autoInstallAfterDownload) {
+                        mainHandler.post { installDownloadedUpdate() }
+                    }
                     return@thread
                 }
 
-                if (!hasNewerVersion) {
+                if (!hasNewerVersion && !forceDownload) {
                     emitState(
                         status = "up_to_date",
                         progress = 0,
@@ -289,8 +340,11 @@ class VanieAppUpdater(
                     return@thread
                 }
 
-                if (autoDownloadIfAvailable) {
+                if (autoDownloadIfAvailable || forceDownload) {
                     performDownload(remote, curName, curCode)
+                    if (autoInstallAfterDownload && pendingApkPath != null) {
+                        mainHandler.post { installDownloadedUpdate() }
+                    }
                 } else {
                     val verLabel = remote.versionName.ifBlank { "New build" }
                     emitState(
@@ -321,8 +375,12 @@ class VanieAppUpdater(
         }
     }
 
-    fun startUpdate() {
-        checkForUpdate(autoDownloadIfAvailable = true)
+    fun startUpdate(forceDownload: Boolean = false, autoInstallAfterDownload: Boolean = true) {
+        checkForUpdate(
+            autoDownloadIfAvailable = true,
+            forceDownload = forceDownload,
+            autoInstallAfterDownload = autoInstallAfterDownload
+        )
     }
 
     fun cancelUpdate(): Boolean {
@@ -1090,10 +1148,25 @@ class VanieAppUpdater(
         updateAvailable: Boolean = false,
         readyToInstall: Boolean = pendingApkPath?.let { File(it).exists() } ?: false
     ) {
+        val cleanMsg = sanitizeUserMessage(message)
+        val clampedProgress = progress.coerceIn(0, 100)
         val payload = buildStateMap(
             status = status,
-            progress = progress.coerceIn(0, 100),
-            message = sanitizeUserMessage(message),
+            progress = clampedProgress,
+            message = cleanMsg,
+            currentVersionName = currentVersionName,
+            currentVersionCode = currentVersionCode,
+            remoteVersionName = remoteVersionName,
+            remoteVersionCode = remoteVersionCode,
+            downloadedBytes = downloadedBytes,
+            totalBytes = totalBytes,
+            updateAvailable = updateAvailable,
+            readyToInstall = readyToInstall
+        )
+        val uiState = UpdateUiState(
+            status = status,
+            progress = clampedProgress,
+            message = cleanMsg,
             currentVersionName = currentVersionName,
             currentVersionCode = currentVersionCode,
             remoteVersionName = remoteVersionName,
@@ -1104,9 +1177,11 @@ class VanieAppUpdater(
             readyToInstall = readyToInstall
         )
         val json = gson.toJson(payload)
+        lastUiState = uiState
         lastSnapshotJson = json
         mainHandler.post {
             onStateChanged?.invoke(json)
+            onUiStateChanged?.invoke(uiState)
         }
     }
 

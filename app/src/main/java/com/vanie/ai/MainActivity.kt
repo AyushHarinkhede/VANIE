@@ -7,10 +7,13 @@ import android.graphics.Color
 import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.compose.setContent
@@ -43,6 +46,7 @@ import com.vanie.ai.telephony.VanieTelephonyController
 import com.vanie.ai.ui.screens.ChatMessage
 import com.vanie.ai.ui.screens.ChatScreen
 import com.vanie.ai.ui.theme.VANIETheme
+import com.vanie.ai.update.VanieAppUpdater
 import com.vanie.ai.util.VanieChatStorage
 import com.vanie.ai.util.VanieHaptics
 import com.vanie.ai.util.VanieResponseFormatter
@@ -63,12 +67,14 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private lateinit var automationConfig: VanieAutomationConfig
     private lateinit var systemControlApi: VanieSystemControlApi
     private lateinit var localControlServer: VanieLocalControlServer
+    private lateinit var appUpdater: VanieAppUpdater
     private lateinit var apiConfig: VanieApiConfig
     private lateinit var onlineApiClient: VanieOnlineApiClient
     private lateinit var toolerApiSuite: ToolerApiSuite
     private lateinit var selfLearningEngine: VanieSelfLearningEngine
     private lateinit var agentOrchestrator: VanieAgentOrchestrator
 
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var textToSpeech: TextToSpeech? = null
     private var isTtsReady = false
     private var speechRecognizer: SpeechRecognizer? = null
@@ -81,6 +87,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private val userProfileState = mutableStateOf(VanieUserProfile())
     private val apiSettingsState = mutableStateOf(ApiSettingsSnapshot())
     private val automationSettingsState = mutableStateOf(AutomationSettingsSnapshot())
+    private val updateUiState = mutableStateOf(VanieAppUpdater.UpdateUiState())
     private val apiTestStatusState = mutableStateOf<String?>(null)
 
     private val audioPermissionLauncher = registerForActivityResult(
@@ -117,9 +124,16 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         automationConfig = VanieAutomationConfig(this)
         systemControlApi = VanieSystemControlApi(this, deviceController, telephonyController, automationConfig)
         localControlServer = VanieLocalControlServer(this, systemControlApi, automationConfig)
+        appUpdater = VanieAppUpdater(this, this).apply {
+            onUiStateChanged = { state -> updateUiState.value = state }
+        }
+        updateUiState.value = appUpdater.getCurrentUiState()
         textToSpeech = TextToSpeech(this, this)
 
         loadInitialState()
+        if (onlineApiClient.isNetworkAvailable()) {
+            appUpdater.checkForUpdate(autoDownloadIfAvailable = false)
+        }
 
         setContent {
             VANIETheme {
@@ -131,19 +145,30 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     userProfile = userProfileState.value,
                     apiSettings = apiSettingsState.value,
                     automationSettings = automationSettingsState.value,
+                    updateState = updateUiState.value,
                     apiTestStatus = apiTestStatusState.value,
                     onSendMessage = { query -> handleUserMessage(query) },
                     onMicClick = { toggleVoiceInput() },
+                    onNewChat = { startNewChatSession() },
                     onClearChat = { clearChatHistory() },
                     onExportChat = { exportChatHistory() },
-                    onSaveProfile = { name, city, bio -> saveUserProfile(name, city, bio) },
+                    onSaveProfile = { name, city, bio, avatarPath -> saveUserProfile(name, city, bio, avatarPath) },
                     onToggleTts = { enabled -> updateTtsEnabled(enabled) },
+                    onChangeSpeechRate = { rate -> updateSpeechRate(rate) },
                     onToggleTypingAnim = { enabled -> updateTypingAnimEnabled(enabled) },
+                    onToggleConciseMode = { enabled -> updateConciseMode(enabled) },
+                    onToggleAutoListen = { enabled -> updateAutoListenAfterReply(enabled) },
                     onSaveApiConfig = { snapshot -> saveApiSettings(snapshot) },
                     onTestApiConnection = { snapshot -> testApiSettings(snapshot) },
                     onUpdateAutomation = { snapshot -> updateAutomationSettings(snapshot) },
                     onOpenSpecialPermission = { perm -> deviceController.openSpecialPermissionSetting(perm) },
-                    onRequestSystemReport = { handleUserMessage("system report") }
+                    onRequestSystemReport = { handleUserMessage("system report") },
+                    onCheckUpdate = { appUpdater.checkForUpdate(autoDownloadIfAvailable = false) },
+                    onDownloadAndInstallUpdate = { force ->
+                        appUpdater.startUpdate(forceDownload = force, autoInstallAfterDownload = true)
+                    },
+                    onInstallReadyUpdate = { appUpdater.installDownloadedUpdate() },
+                    onCancelUpdate = { appUpdater.cancelUpdate() }
                 )
             }
         }
@@ -208,7 +233,17 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         lifecycleScope.launch(Dispatchers.IO) {
             try {
                 val pyResult = pythonBridge.processWithPython(query)
-                val settings = apiConfig.load()
+                val baseSettings = apiConfig.load()
+                val settings = if (userProfileState.value.conciseMode) {
+                    val conciseInstruction = "Keep your response concise, direct, and under 3 crisp sentences unless details are explicitly requested."
+                    baseSettings.copy(
+                        systemPromptExtra = listOf(baseSettings.systemPromptExtra, conciseInstruction)
+                            .filter { it.isNotBlank() }
+                            .joinToString("\n")
+                    )
+                } else {
+                    baseSettings
+                }
                 val hasInternet = onlineApiClient.isNetworkAvailable()
                 val historyCopy = synchronized(aiChatHistory) { aiChatHistory.toList() }
                 val deviceCtx = "Battery ${deviceController.getBatteryPercentage()}%, " +
@@ -270,7 +305,12 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     VanieHaptics.performDoubleTick(this@MainActivity)
 
                     if (userProfileState.value.ttsEnabled && isTtsReady) {
-                        VanieTtsUtils.speakExpressive(textToSpeech, finalResponse, "VANIE_CHAT_REPLY")
+                        VanieTtsUtils.speakExpressive(
+                            tts = textToSpeech,
+                            text = finalResponse,
+                            utteranceId = "VANIE_CHAT_REPLY",
+                            speechSpeed = userProfileState.value.speechRate
+                        )
                     }
                 }
             } catch (e: Exception) {
@@ -291,6 +331,14 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
     }
 
+    private fun startNewChatSession() {
+        chatMessages.clear()
+        aiChatHistory.clear()
+        VanieChatStorage.clearMessages(this)
+        textToSpeech?.stop()
+        Toast.makeText(this, "Started a new chat", Toast.LENGTH_SHORT).show()
+    }
+
     private fun clearChatHistory() {
         chatMessages.clear()
         aiChatHistory.clear()
@@ -308,8 +356,13 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         Toast.makeText(this, status, Toast.LENGTH_SHORT).show()
     }
 
-    private fun saveUserProfile(name: String, city: String, bio: String) {
-        val updated = userProfileState.value.copy(name = name, city = city, bio = bio)
+    private fun saveUserProfile(name: String, city: String, bio: String, avatarPath: String) {
+        val updated = userProfileState.value.copy(
+            name = name,
+            city = city,
+            bio = bio,
+            avatarPath = avatarPath
+        )
         userProfileState.value = updated
         VanieChatStorage.saveProfile(this, updated)
         selfLearningEngine.updateUserProfile(name = if (name == "Friend") "" else name, city = city, bio = bio)
@@ -325,8 +378,26 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
     }
 
+    private fun updateSpeechRate(rate: Float) {
+        val updated = userProfileState.value.copy(speechRate = rate.coerceIn(0.75f, 1.35f))
+        userProfileState.value = updated
+        VanieChatStorage.saveProfile(this, updated)
+    }
+
     private fun updateTypingAnimEnabled(enabled: Boolean) {
         val updated = userProfileState.value.copy(typingAnimationEnabled = enabled)
+        userProfileState.value = updated
+        VanieChatStorage.saveProfile(this, updated)
+    }
+
+    private fun updateConciseMode(enabled: Boolean) {
+        val updated = userProfileState.value.copy(conciseMode = enabled)
+        userProfileState.value = updated
+        VanieChatStorage.saveProfile(this, updated)
+    }
+
+    private fun updateAutoListenAfterReply(enabled: Boolean) {
+        val updated = userProfileState.value.copy(autoListenAfterReply = enabled)
         userProfileState.value = updated
         VanieChatStorage.saveProfile(this, updated)
     }
@@ -460,18 +531,49 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        appUpdater.onHostResume()
+    }
+
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
             val res = textToSpeech?.setLanguage(Locale.US)
             if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
                 textToSpeech?.setLanguage(Locale.getDefault())
             }
+            textToSpeech?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) {}
+                @Deprecated("Deprecated in Java")
+                override fun onError(utteranceId: String?) {}
+                override fun onError(utteranceId: String?, errorCode: Int) {}
+                override fun onDone(utteranceId: String?) {
+                    if (utteranceId != null && utteranceId.startsWith("VANIE_CHAT_REPLY")) {
+                        mainHandler.postDelayed({
+                            val ttsBusy = textToSpeech?.isSpeaking == true
+                            if (!ttsBusy &&
+                                userProfileState.value.autoListenAfterReply &&
+                                !isVoiceListeningState.value &&
+                                !isDestroyed &&
+                                ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                            ) {
+                                startVoiceListening()
+                            }
+                        }, 360L)
+                    }
+                }
+            })
             isTtsReady = true
         }
     }
 
     override fun onDestroy() {
         VanieVoiceService.isForegroundUiListening = false
+        mainHandler.removeCallbacksAndMessages(null)
+        try {
+            appUpdater.dispose()
+        } catch (_: Exception) {
+        }
         try {
             localControlServer.stop()
         } catch (_: Exception) {

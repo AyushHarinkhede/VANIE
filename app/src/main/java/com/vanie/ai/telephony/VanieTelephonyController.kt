@@ -209,7 +209,7 @@ class VanieTelephonyController(private val context: Context) {
         }
 
         val query = contactNameOrNumber.trim()
-        val body = messageText?.takeIf { it.isNotBlank() } ?: "Hello from VANIE AI!"
+        val body = messageText?.takeIf { it.isNotBlank() } ?: "Hello from VANIE!"
         val isRawNumber = query.matches(Regex("^[+0-9\\s\\-()]{3,}$"))
         if (!isRawNumber && !hasPermission(Manifest.permission.READ_CONTACTS)) {
             return "Contacts permission missing! Kripya Contacts permission allow karein taaki '$query' ka number mil sake."
@@ -320,7 +320,7 @@ class VanieTelephonyController(private val context: Context) {
             return "Contacts permission missing! Kripya Contacts access allow karein."
         }
 
-        val textToSend = messageText?.takeIf { it.isNotBlank() } ?: "Hello from VANIE AI Assistant!"
+        val textToSend = messageText?.takeIf { it.isNotBlank() } ?: "Hello from VANIE!"
         val result = resolveContactPrecision(query)
         val phoneNumber = when (result) {
             is ContactResolutionResult.SingleMatch -> result.contact.number
