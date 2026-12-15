@@ -19,11 +19,16 @@ import com.vanie.ai.control.VanieAlarmState
 import com.vanie.ai.control.VanieStopwatch
 import com.vanie.ai.control.VanieTaskManager
 import com.vanie.ai.nlp.ActionCommand
+import com.vanie.ai.nlp.KnowledgeIntent
 import com.vanie.ai.nlp.NlpResult
+import com.vanie.ai.nlp.PersonalSlot
+import com.vanie.ai.nlp.QueryKind
+import com.vanie.ai.nlp.VanieQueryUnderstanding
 import com.vanie.ai.python.VaniePythonBridge
 import com.vanie.ai.ui.screens.ChatMessage
 import com.vanie.ai.update.VanieAppUpdater
 import com.vanie.ai.util.VanieChatStorage
+import com.vanie.ai.util.VanieResponseFormatter
 import com.vanie.ai.util.VanieTtsUtils
 import com.vanie.ai.util.VanieUserProfile
 import org.junit.Assert.assertEquals
@@ -382,5 +387,189 @@ class VanieCoreUnitTest {
         assertEquals("Bhopal", snap.homeCity)
         assertEquals("Kotlin builder", snap.personalFacts["bio"])
         assertTrue(learner.getPersonalContextPrompt().contains("Ayush"))
+    }
+
+    @Test
+    fun responseFormatterSanitizesNoiseAndParsesBoldItalicUnderline() {
+        val noisy = """
+            📚 **_____**
+            ----
+            **  Narendra Modi  ** is *current* __Prime Minister__ of India.
+            Temperature is 31°C 😊🚀 and **    ** empty bold is gone.
+            <u>Important Note</u>: use `snake_case_var` and 3 * 4 * 5 = 60.
+        """.trimIndent()
+
+        val sanitized = VanieResponseFormatter.sanitizeResponse(noisy)
+        assertFalse(sanitized.contains("📚"))
+        assertFalse(sanitized.contains("😊"))
+        assertFalse(sanitized.contains("🚀"))
+        assertFalse(sanitized.contains("_____"))
+        assertFalse(sanitized.contains("----"))
+        assertFalse(sanitized.contains("**    **"))
+        assertTrue(sanitized.contains("31°C"))
+        assertTrue(sanitized.contains("**Narendra Modi**"))
+        assertTrue(sanitized.contains("__Important Note__"))
+
+        val segments = VanieResponseFormatter.parseRichSegments(sanitized)
+        val plain = segments.joinToString("") { it.text }
+        assertFalse("No raw ** markers should appear", plain.contains("**"))
+        assertFalse("No raw __ markers should appear", plain.contains("__"))
+        assertTrue("snake_case_var must remain intact", plain.contains("snake_case_var"))
+        assertTrue("Math expression must remain intact", plain.contains("3 * 4 * 5 = 60"))
+
+        val modiSeg = segments.firstOrNull { it.text == "Narendra Modi" }
+        assertNotNull(modiSeg)
+        assertTrue(modiSeg!!.bold)
+
+        val currentSeg = segments.firstOrNull { it.text == "current" }
+        assertNotNull(currentSeg)
+        assertTrue(currentSeg!!.italic)
+
+        val pmSeg = segments.firstOrNull { it.text == "Prime Minister" }
+        assertNotNull(pmSeg)
+        assertTrue(pmSeg!!.underline)
+
+        val noteSeg = segments.firstOrNull { it.text == "Important Note" }
+        assertNotNull(noteSeg)
+        assertTrue(noteSeg!!.underline)
+    }
+
+    @Test
+    fun queryUnderstandingPreventsHijackingAndResolvesUserContext() {
+        val hiAnalysis = VanieQueryUnderstanding.analyze("Hii", userName = "Ayush")
+        assertEquals(QueryKind.GREETING, hiAnalysis.queryKind)
+        assertFalse(hiAnalysis.isSearchableKnowledgeQuery)
+        assertTrue(hiAnalysis.directSuggestedReply!!.contains("Ayush"))
+
+        val okAnalysis = VanieQueryUnderstanding.analyze("okkk")
+        assertEquals(QueryKind.ACKNOWLEDGEMENT, okAnalysis.queryKind)
+        assertFalse(okAnalysis.isSearchableKnowledgeQuery)
+
+        val nameAnalysis = VanieQueryUnderstanding.analyze("What's my name", userName = "Ayush")
+        assertEquals(QueryKind.PERSONAL_SELF, nameAnalysis.queryKind)
+        assertEquals(PersonalSlot.NAME, nameAnalysis.personalSlot)
+        assertTrue(nameAnalysis.directSuggestedReply!!.contains("**Ayush**"))
+
+        val pmEn = VanieQueryUnderstanding.analyze("Who's the prime minister of India")
+        assertEquals(QueryKind.FACTUAL_QUESTION, pmEn.queryKind)
+        assertEquals(KnowledgeIntent.WHO_OFFICEHOLDER, pmEn.knowledgeIntent)
+        assertEquals("Prime Minister of India", pmEn.searchTopic)
+
+        val pmHi = VanieQueryUnderstanding.analyze("India ka PM kaun hai")
+        assertEquals(QueryKind.FACTUAL_QUESTION, pmHi.queryKind)
+        assertEquals(KnowledgeIntent.WHO_OFFICEHOLDER, pmHi.knowledgeIntent)
+        assertEquals("Prime Minister of India", pmHi.searchTopic)
+
+        val followUp = VanieQueryUnderstanding.analyze(
+            "aur batao",
+            history = listOf(ChatHistoryTurn("user", "Who is Narendra Modi"))
+        )
+        assertEquals(QueryKind.FOLLOW_UP, followUp.queryKind)
+        assertEquals("Narendra Modi", followUp.followUpTopic)
+
+        // Ensure orchestrator never sends "Hii" or "What's my name" to Wikipedia and resolves PM via Wikidata
+        val store = InMemoryLearningStore()
+        val learner = VanieSelfLearningEngine(store)
+        learner.updateUserProfile("Ayush", "Bhopal", "")
+        learner.observeUserMessage("main theek hoon")
+        assertEquals("City should not be overwritten by 'main theek hoon'", "Bhopal", learner.getPreferredCity())
+
+        var wikiCallCount = 0
+        val mockTransport = HttpTransport { url, _, _, _ ->
+            if (url.contains("wikipedia.org")) wikiCallCount++
+            when {
+                url.contains("wbsearchentities") -> HttpResponseData(200, """{"search":[{"id":"Q192711"}]}""")
+                url.contains("wbgetentities") && url.contains("Q192711") -> HttpResponseData(
+                    200,
+                    """{"entities":{"Q192711":{"claims":{"P1308":[{"rank":"preferred","mainsnak":{"datavalue":{"value":{"id":"Q1058"}}}}]}}}}"""
+                )
+                url.contains("wbgetentities") && url.contains("Q1058") -> HttpResponseData(
+                    200,
+                    """{"entities":{"Q1058":{"labels":{"en":{"value":"Narendra Modi"}},"descriptions":{"en":{"value":"Prime Minister of India since 2014"}}}}}"""
+                )
+                url.contains("page/summary/Narendra_Modi") -> HttpResponseData(
+                    200,
+                    """{"type":"standard","extract":"Narendra Damodardas Modi is an Indian politician who has served as the Prime Minister of India since 2014."}"""
+                )
+                else -> HttpResponseData(404, "{}")
+            }
+        }
+        val onlineClient = VanieOnlineApiClient(null, mockTransport)
+        val suite = ToolerApiSuite(mockTransport, InMemoryFxCache())
+        val orchestrator = VanieAgentOrchestrator(onlineClient, suite, learner)
+
+        val hiRes = orchestrator.processQuery(
+            query = "Hii",
+            offlineNlp = NlpResult("general", 0.35f, "neutral", 0.5f, "fallback"),
+            settings = ApiSettingsSnapshot(onlineAiEnabled = false),
+            hasInternet = true,
+            history = emptyList(),
+            deviceContextSummary = "",
+            nluActionResolver = { ActionCommand.NONE }
+        )
+        assertEquals(0, wikiCallCount)
+        assertTrue(hiRes.responseText.contains("Ayush"))
+
+        val nameRes = orchestrator.processQuery(
+            query = "What's my name",
+            offlineNlp = NlpResult("general", 0.35f, "neutral", 0.5f, "fallback"),
+            settings = ApiSettingsSnapshot(onlineAiEnabled = false),
+            hasInternet = true,
+            history = emptyList(),
+            deviceContextSummary = "",
+            nluActionResolver = { ActionCommand.NONE }
+        )
+        assertEquals(0, wikiCallCount)
+        assertTrue(nameRes.responseText.contains("**Ayush**"))
+
+        // False-positive Python action ("what is this called?" -> MAKE_CALL) must be blocked by question guard
+        val falseCallRes = orchestrator.processQuery(
+            query = "What is this called?",
+            offlineNlp = NlpResult("make_call", 0.9f, "neutral", 0.5f, "Calling...", ActionCommand.MAKE_CALL, "this"),
+            settings = ApiSettingsSnapshot(onlineAiEnabled = false),
+            hasInternet = false,
+            history = emptyList(),
+            deviceContextSummary = "",
+            nluActionResolver = { ActionCommand.NONE }
+        )
+        assertEquals(ActionCommand.NONE, falseCallRes.actionCommand)
+
+        val pmRes = orchestrator.processQuery(
+            query = "Who's the prime minister of India",
+            offlineNlp = NlpResult("general", 0.35f, "neutral", 0.5f, "fallback"),
+            settings = ApiSettingsSnapshot(onlineAiEnabled = false),
+            hasInternet = true,
+            history = emptyList(),
+            deviceContextSummary = "",
+            nluActionResolver = { ActionCommand.NONE }
+        )
+        assertTrue(pmRes.responseText.contains("**Narendra Modi**"))
+        assertFalse(pmRes.responseText.contains("📚"))
+    }
+
+    @Test
+    fun geminiThoughtPartSkippingAndWikipediaSentenceBoundaryWork() {
+        val geminiWithThought = """
+            {"candidates":[{"content":{"parts":[
+              {"thought":true,"text":"Internal reasoning..."},
+              {"text":"{\"reply\":\"**Bold Answer**\",\"action\":\"NONE\"}"}
+            ]}}]}
+        """.trimIndent()
+        val extracted = VanieOnlineApiClient.extractModelText(ApiProvider.GEMINI, geminiWithThought)
+        val parsed = VanieOnlineApiClient.parseStructuredAiResponse(extracted)
+        assertTrue(parsed.success)
+        assertEquals("**Bold Answer**", parsed.reply)
+
+        val disambigJson = """{"type":"disambiguation","extract":"What's My Name? may refer to:"}"""
+        assertNull(VanieOnlineApiClient.parseWikipediaSummary(disambigJson))
+
+        val wikiSearchJson = """
+            {"query":{"search":[
+              {"title":"List of prime ministers of India","snippet":"List of PMs"},
+              {"title":"Prime Minister of India","snippet":"The Prime Minister of India is the head of government"}
+            ]}}
+        """.trimIndent()
+        val ranked = ToolerApiSuite.parseWikiSearchRankedTitles(wikiSearchJson, "Prime Minister of India")
+        assertEquals("Prime Minister of India", ranked.first())
     }
 }

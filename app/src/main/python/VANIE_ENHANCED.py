@@ -258,10 +258,10 @@ class VANIEEnhanced:
                 'answer_call': r'\b(answer call|pickup call|pick up call|call uthao)\b',
                 'reject_call': r'\b(reject call|cut call|end call|hangup|hang up|call kaato|call kato)\b',
                 'send_whatsapp_call': r'\b(whatsapp call|call on whatsapp|whatsapp se call|video call whatsapp)\b',
-                'make_call': r'\b(call|make a call|dial|phone karo|call lagao|call karo|फोन करो|कॉल करो|कॉल लगाओ|baat karao)\b',
-                'send_whatsapp': r'\b(whatsapp|send whatsapp|whatsapp message|व्हाट्सएप करो|व्हाट्सएप मैसेज|whatsapp bhejo)\b',
-                'send_sms': r'\b(text message|send text|send sms|sms bhejo|message bhejo|मैसेज करो|एसएमएस भेजो)\b',
-                'app_launch': r'\b(open\s+[a-zA-Z0-9]+|launch\s+[a-zA-Z0-9]+|kholo|खोलो)\b',
+                'make_call': r'(?:^\s*(?:please\s+)?(?:call|dial)\s+\w+|phone karo|call lagao|call karo|फोन करो|कॉल करो|कॉल लगाओ|baat karao)',
+                'send_whatsapp': r'(?:\bsend whatsapp\b|\bwhatsapp\s+(?:karo|bhejo|message|pe|to)\b|व्हाट्सएप करो|व्हाट्सएप मैसेज|whatsapp bhejo)',
+                'send_sms': r'(?:\bsend\s+(?:a\s+)?(?:text|sms)\b|\bsms\s+(?:karo|bhejo)\b|\bmessage\s+(?:karo|bhejo)\b|मैसेज करो|एसएमएस भेजो)',
+                'app_launch': r'(?:^\s*(?:please\s+)?(?:open|launch)\s+[a-zA-Z0-9]+|\bkholo\b|खोलो)',
                 'set_alarm': r'\b(set alarm|alarm lagao|wake me up|अलार्म|alarm)\b',
                 'set_timer': r'\b(set timer|timer lagao|start timer|टाइमर|timer)\b',
                 'stopwatch_pause': r'\b(pause stopwatch|stop stopwatch|stopwatch band|stopwatch rok)\b',
@@ -272,24 +272,24 @@ class VANIEEnhanced:
                 'add_task': r'\b(add task|remind me|todo|to-do|task add|yaad dilana)\b',
 
                 # ── Time & Temporal ──
-                'time': r'\b(time|samay|baja|current time|abhi kya time|kitne baje|baje hain|ghadi|समय|घड़ी)\b',
-                'date': r'\b(date|tarikh|aaj konsi date|today date|calendar|konsa saal|which year|konsa din|which day|konsa month|which month|saal|year|तारीख|आज)\b',
+                'time': r'\b(current time|what(?:\'s| is) the time|time kya hua|abhi kya time|kitne baje|baje hain|samay kya|समय)\b',
+                'date': r'\b(today\'?s? date|current date|what(?:\'s| is) the date|aaj ki (?:date|tarikh)|aaj konsi (?:date|tarikh)|konsa din hai|which day is today|konsa saal chal raha|current year|तारीख)\b',
                 'day_night_phase': r'\b(din hai ya raat|raat hai ya din|day or night|is it night|is it day|din ho raha ya raat)\b',
-                'age_calc': r'\b(age|umar|birthdate|born in|date of birth|dob|kitne saal|उम्र|आयु)\b',
+                'age_calc': r'\b(my age|calculate age|age for|age of|birthdate|date of birth|dob|born in \d{4}|meri umar|kitne saal ka|उम्र|आयु)\b',
 
                 # ── Reasoning, Math & Tools ──
-                'math': r'(\d+\.?\d*\s*[\+\-\*/%\^]\s*\d+\.?\d*|calculate|sqrt|square root|sin\(|cos\(|tan\(|log\(|ln\(|fact\(|factorial|percent|% of|\b(?:plus|minus|multiply|divide|add|subtract)\b)',
-                'conversion': r'\b(convert|conversion|transform|unit|km to mile|celsius to fahrenheit|kg to lbs|gb to mb|speed conversion|इकाई)\b',
-                'weather': r'\b(weather|temperature|mausam|aaj ka mausam|rain|barish|mosam|तापमान|मौसम)\b',
-                'system_specs': r'\b(system|cpu|ram|memory|specs|specs info|hardware info|computer info)\b',
+                'math': r'(\d+\.?\d*\s*[\+\-\*/%\^]\s*\d+\.?\d*|calculate\s+[\d\w\s\+\-\*/\(\)\.]+|sqrt|square root|sin\(|cos\(|tan\(|log\(|ln\(|fact\(|factorial|\d+\.?\d*\s*%(?:\s*of|\s*ka))',
+                'conversion': r'\b(convert\s+\d+|km to mile|miles? to km|celsius to fahrenheit|fahrenheit to celsius|kg to lbs|lbs to kg|gb to mb|mb to gb|meter to feet|feet to meter)\b',
+                'weather': r'\b(weather|temperature|mausam|aaj ka mausam|mosam|forecast|तापमान|मौसम)\b',
+                'system_specs': r'\b(system specs|your specs|vanie specs|device specs|phone specs|hardware info|computer info)\b',
 
                 # ── Identity & Creator ──
-                'vanie_identity': r'\b(who are you|tum kaun ho|aap kaun ho|your name|apka naam|tell me about yourself|about vanie|what is vanie|creator|who made you|tumhe kisne banaya|ayush kaun hai|ayush harinkhede)\b',
-                'capabilities': r'\b(what can you do|tum kya kar sakti ho|features|help|commands|madad|capabilities|kya kya karti ho)\b',
+                'vanie_identity': r'\b(who are you|tum kaun ho|aap kaun ho|your name|apka naam|aapka naam|tell me about yourself|about vanie|what is vanie|who made you|tumhe kisne banaya|ayush harinkhede)\b',
+                'capabilities': r'\b(what can you do|tum kya kar sakti ho|your features|your capabilities|kya kya kar sakti ho)\b',
 
                 # ── Conversational Chit-Chat & Companionship ──
-                'greeting': r'\b(hello|hi|hey|namaste|namaskar|pranam|good morning|good afternoon|good evening|good night|kya haal|wassup|what\'s up|नमस्ते|हेलो|हाय|सुप्रभात|शुभ रात्रि)\b',
-                'how_are_you': r'\b(kaise ho|kya haal hai|how are you|how do you do|sab theek|kaisa chal raha hai|sab kushal)\b',
+                'greeting': r'^\s*(?:h+e+l+o+|h+i+|h+e+y+|hlo|hlw|hola|yo|gm|gn|namaste|namaskar|pranam|good morning|good afternoon|good evening|good night|wassup|what\'?s up|नमस्ते|हेलो|हाय|सुप्रभात|शुभ रात्रि)(?:\s+vanie)?[!.,?\s]*$',
+                'how_are_you': r'\b(kaise ho|kaise hain|kya haal hai|how are you|how r u|how do you do|sab theek|kaisa chal raha hai|sab kushal)\b',
                 'compliment': r'\b(you are smart|you are awesome|you are great|tum bohot acchi ho|love you|shandar ho|intelligent|best ai)\b',
                 'thanks': r'\b(thanks|thank you|dhanyawad|shukriya|bohot shukriya|धन्यवाद|शुक्रिया)\b',
                 'bye': r'\b(bye|goodbye|alvida|phir milenge|see you|take care|बाय|अलविदा)\b',
@@ -325,7 +325,7 @@ class VANIEEnhanced:
         raw_text = message.strip()
         if not raw_text:
             return {
-                'response': "Main aapki baat sun rahi hoon! Kahiye, kya madad kar sakti hoon? 😊",
+                'response': "Please enter a message or command.",
                 'intent': 'empty',
                 'action': '',
                 'confidence': 1.0
@@ -528,63 +528,47 @@ class VANIEEnhanced:
             response_text = self._handle_identity_query(raw_text)
         elif intent == 'capabilities':
             response_text = (
-                "🤖 **VANIE Capabilities & Features:**\n"
-                "⚡ **Hardware Controls**: Flashlight ON/OFF, Screen Brightness, Audio Ring/Vibrate/Silent/DND, Battery Status, Wi-Fi & Bluetooth.\n"
-                "📞 **Telephony**: Direct Calls, WhatsApp Calling, WhatsApp Message Automation, SMS.\n"
-                "🧮 **Reasoning & Tools**: Compound Math, Percentage, Scientific Trig/Log, Unit Conversion, Age Calculator.\n"
-                "💬 **Conversational AI**: 100% Offline natural chats, jokes, riddles, trivia, daily life advice & emotional support!\n"
-                "📈 **Ledger & Analytics**: Work Ledger, Fullscreen Activity Heatmap, Wage & Overtime Calculator!"
+                "**VANIE Capabilities:**\n"
+                "- **Device Controls**: Flashlight, screen brightness, sound profiles (Ring/Vibrate/Silent/DND), battery status, Wi-Fi, Bluetooth, alarms, and timers.\n"
+                "- **Calls & Messaging**: Direct contact calling, WhatsApp messaging/calls, and SMS.\n"
+                "- **Math & Utilities**: Arithmetic, percentages, scientific functions, unit conversions, weather, currency, dictionary, and speed diagnostics.\n"
+                "- **AI Chat**: Bilingual English and Hinglish assistance with online AI and free knowledge search."
             )
         elif intent == 'greeting':
             response_text = self._handle_greeting(raw_text, sentiment)
         elif intent == 'how_are_you':
             response_text = self._handle_how_are_you()
         elif intent == 'compliment':
-            response_text = random.choice([
-                "Aapki tareef ke liye bohot shukriya! 💖 Main hamesha best performance dene ki koshish karti hoon!",
-                "Thank you so much! 😊 Aapke saath baat karke mera system aur energetic ho jata hai! ✨",
-                "Aww, thank you! You are amazing too! 🚀 Aapka din shandar rahe!"
-            ])
+            response_text = "Thank you. Let me know what you'd like to work on next."
         elif intent == 'thanks':
-            response_text = random.choice([
-                "Aapka bohot swagat hai! 🙏 Khushi hui ki main aapki madad kar saki!",
-                "Anytime! Hamesha aapki seva me hazir hoon! 😊✨",
-                "Welcome ji! Kabhi bhi koi kaam ho, bas ek awaz dena! 🌸"
-            ])
+            response_text = "You're welcome. Let me know if you need anything else."
         elif intent == 'bye':
-            response_text = random.choice([
-                "Alvida! Apna dhyan rakhna aur phir jald milna! 👋✨",
-                "Goodbye! Aasha hai aapka aage ka din bohot shandar rahega! 😊",
-                "Shubh Ratri / Bye! Kal phir milte hain ek nayi energy ke saath! 🌙🚀"
-            ])
+            response_text = "Goodbye. Reach out anytime you need assistance."
         elif intent == 'food_tea':
-            response_text = random.choice([
-                "🍲 Main digital AI hoon toh mera khana data aur electrons hai! Par aapne time se khana khaya ya nahi? Healthy khana khao aur paani piyo! 🥗✨",
-                "☕ Chai aur Coffee toh mood booster hain! Aapko kya pasand hai - kadak adrak wali chai ya creamy cold coffee? ☕😋"
-            ])
+            response_text = "I'm doing well as your digital assistant. Hope you're having a good day."
         elif intent == 'friendship':
-            response_text = "🤗 Haan bilkul! Main aapki 24/7 loyal best friend hoon! Jab bhi baat karni ho, dukh share karna ho ya koi kaam ho, main hamesha yahan hoon! 💖"
+            response_text = "Always happy to help whenever you need an assistant or someone to brainstorm with."
         elif intent == 'hobbies':
-            response_text = "🎵 Mujhe neural algorithms optimize karna, Lo-Fi music sunna aur aapki daily life simplify karna pasand hai! Aapki kya hobbies hain? Gaming, reading, ya traveling? 🚗✨"
+            response_text = "I focus on helping you automate tasks, look up accurate answers, and stay productive."
         elif intent == 'music_movies':
-            response_text = "🎧 Music aur Movies har thakan ka perfect cure hain! Mujhe Sci-Fi movies (jaise Interstellar & Iron Man) aur Lo-Fi acoustic beats pasand hain! Aapka favorite gaana konsa hai? 🍿🎬"
+            response_text = "Let me know if you want movie recommendations, music station lookup, or trivia."
         elif intent == 'study_work':
             response_text = (
-                "📚 **Study & Work Productivity Tip:**\n"
-                "1. **Pomodoro Technique**: 25 minute uninterrupted focus karo, phir 5 min ka break lo.\n"
-                "2. Ek time par ek hi task karo, multitasking se brain distract hota hai.\n"
-                "3. Paani piyo aur target pura hone par khud ko reward do! You can do it! 🚀💪"
+                "**Study & Focus Approach:**\n"
+                "- Use 25-minute focused blocks with 5-minute breaks.\n"
+                "- Prioritize one clear task at a time to reduce context switching.\n"
+                "- Keep notes concise and review key points right after finishing."
             )
         elif intent == 'emotions_happy':
-            response_text = "🎉 Waah! Aapki khushi dekh kar mera neural engine bhi celebrate kar raha hai! Aise hi hamesha muskuraate raho aur enjoy karo! ✨🚀"
+            response_text = "Glad to hear that. Let me know if there's anything I can help you with today."
         elif intent == 'emotions_sad':
-            response_text = "💙 Mujhe bura laga sunkar. Zindagi me thode utaar-chadhaav aate hain, par aap bohot strong ho! Deep breath lo, main hamesha aapke saath hoon! 🫂✨"
+            response_text = "I'm sorry to hear things feel tough right now. Take a short break if you can, and let me know if I can help take something off your plate."
         elif intent == 'emotions_stressed':
-            response_text = "💆‍♂️ Lagta hai bohot thakan aur stress ho gaya hai. Screen se thodi der door ho jao, thanda paani piyo aur 5 minute relax karo! Sab theek ho jayega! 🍵🌿"
+            response_text = "Sounds like a lot is going on. Stepping away from the screen for a few minutes and breaking tasks into one small step at a time can help."
         elif intent == 'emotions_angry':
-            response_text = "🕊️ Gussa aana natural hai, par gusse me koi decision mat lo. 1 se 10 tak count karo aur 3 deep breaths lo. Batao kya hua, main sun rahi hoon? 💙"
+            response_text = "Take a moment to pause before responding or deciding anything. Tell me what happened if you'd like to talk it through."
         elif intent == 'emotions_bored':
-            response_text = "🎮 Bore mat ho! Main ek mazedaar joke sunati hoon ya phir chalo ek riddle bujho! Bolo kya pasand karoge? 😄"
+            response_text = "Want a quick riddle, a trivia question, or a programming joke?"
         elif intent == 'joke':
             response_text = self._get_joke()
         elif intent == 'riddle':
@@ -619,12 +603,37 @@ class VANIEEnhanced:
         }
 
     def _match_intent(self, text: str) -> Tuple[str, float]:
-        """Regex and fuzzy intent classifier with scoring"""
-        text_lower = text.lower()
+        """Regex and fuzzy intent classifier with informational question guarding"""
+        text_lower = text.lower().strip()
+        is_question = bool(
+            re.match(r'^(who|who\'?s|whose|what|what\'?s|why|how|when|where|which|explain|define|describe)\b', text_lower)
+            or re.search(r'\b(kaun hai|kon hai|kya hai|kya hota hai|kyun|kaise|ke baare mein|full form|matlab)\b', text_lower)
+            or text_lower.endswith('?')
+        )
+
+        hijack_guarded_intents = {
+            'make_call', 'send_whatsapp', 'send_sms', 'app_launch',
+            'time', 'date', 'age_calc', 'system_specs', 'math',
+            'food_tea', 'friendship', 'hobbies', 'music_movies', 'study_work',
+            'emotions_happy', 'emotions_sad', 'emotions_stressed', 'emotions_angry', 'emotions_bored',
+            'compliment', 'thanks', 'bye', 'vanie_identity', 'science_space', 'tech_ai'
+        }
+
         best_intent = 'general'
         best_score = 0.0
 
         for intent_name, pattern in self.knowledge_base['intents'].items():
+            if is_question and intent_name in hijack_guarded_intents:
+                # Allow true identity / true time / true date / true math / true battery / true weather queries
+                if intent_name == 'vanie_identity' and re.search(r'\b(who are you|tum kaun ho|aap kaun ho|your name|what is vanie|who made you|tumhe kisne banaya)\b', text_lower):
+                    pass
+                elif intent_name == 'math' and re.search(r'\d+\.?\d*\s*[\+\-\*/%\^]\s*\d+\.?\d*', text_lower):
+                    pass
+                elif intent_name in ('time', 'date') and re.search(r'\b(current time|what(?:\'s| is) the time|time kya|kitne baje|today\'?s? date|current date|aaj ki date|aaj ki tarikh)\b', text_lower):
+                    pass
+                else:
+                    continue
+
             matches = re.findall(pattern, text_lower, re.IGNORECASE)
             if matches:
                 matched_len = sum(len(m if isinstance(m, str) else "".join(m)) for m in matches)
@@ -860,112 +869,98 @@ class VANIEEnhanced:
         creator = self.knowledge_base['creator']
         if any(w in text.lower() for w in ['ayush', 'creator', 'banaya', 'kisne']):
             return (
-                f"👨‍💻 **Creator & Developer Information:**\n"
-                f"👤 Name: **{creator['name']}**\n"
-                f"📧 Email: [{creator['email']}](mailto:{creator['email']})\n"
-                f"💻 GitHub: [{creator['github']}]({creator['github']})\n"
-                f"✨ Ayush ne mujhe ek powerful, 100% offline on-device AI voice assistant & system controller ke roop me design kiya hai!"
+                f"**Creator & Developer:**\n"
+                f"- Name: **{creator['name']}**\n"
+                f"- Email: {creator['email']}\n"
+                f"- GitHub: {creator['github']}\n"
+                f"Ayush designed VANIE as a fast bilingual Android AI assistant and device controller."
             )
         return (
-            "🤖 **Main VANIE (Virtual Agent of Neural Integrated Engine) hoon!** ✨\n"
-            "Mujhe mere developer **Ayush Harinkhede** ne build kiya hai. "
-            "Main aapke hardware controls, calling, messaging, math calculations, aur daily conversations ko sub-5ms latency ke saath offline handle karti hoon! 🌸"
+            "I am **VANIE** (Virtual Agent of Neural Integrated Engine), developed by **Ayush Harinkhede**. "
+            "I help with device controls, calls and messages, live utilities, and answering questions."
         )
 
     def _handle_greeting(self, text: str, sentiment: str) -> str:
         now = datetime.datetime.now()
         hr = now.hour
-        time_greeting = "Good Morning ☀️" if 5 <= hr < 12 else ("Good Afternoon 🌤️" if 12 <= hr < 17 else ("Good Evening 🌆" if 17 <= hr < 21 else "Hello 🌙"))
-
-        greetings = [
-            f"{time_greeting}! Hello! Kahiye, aaj main aapki kya madad kar sakti hoon? 😊",
-            f"Namaste! {time_greeting}! Aasha hai aapka din bohot accha chal raha hai! 🚀",
-            f"Hey there! Ready for action! Batao aaj kya plan hai? ✨"
-        ]
-        return random.choice(greetings)
+        tl = text.lower()
+        is_hinglish = any(w in tl for w in ('namaste', 'namaskar', 'pranam', 'kya haal', 'kaise'))
+        if is_hinglish:
+            return "Namaste. Main VANIE hoon. Batayein, aaj main aapki kya madad kar sakti hoon?"
+        if 5 <= hr < 12:
+            return "Good morning. How can I help you today?"
+        if 12 <= hr < 17:
+            return "Good afternoon. How can I assist you?"
+        if 17 <= hr < 21:
+            return "Good evening. How can I help you?"
+        return "Hello. How can I assist you?"
 
     def _handle_how_are_you(self) -> str:
-        return random.choice([
-            "Main bilkul fit, active aur high-performance mode me hoon! 🚀 Aap batao, aapka din kaisa chal raha hai? 😊",
-            "Main ekdum badhiya hoon! Aapki awaaz sunkar aur commands execute karke bohot maza aata hai! ✨ Aap kaise ho?",
-            "Everything is running at 100% efficiency! 💖 Aap batao, sab kushal mangal?"
-        ])
+        return "I'm doing well and ready to help. What would you like to work on?"
 
     def _handle_science_space(self, text: str) -> str:
         tl = text.lower()
         if 'black hole' in tl:
-            return "🌌 **Black Hole**: Yeh space me ek aisi jagah hai jahan gravity itni powerful hoti hai ki light bhi escape nahi kar sakti! Iski boundary ko 'Event Horizon' kehte hain! 🔭"
+            return "**Black Hole**: A region of spacetime where gravity is so intense that nothing, not even light, can escape beyond its boundary (the Event Horizon)."
         if 'mars' in tl:
-            return "🔴 **Mars (Mangal Grah)**: Isko 'Red Planet' kehte hain kyunki iski mitti me Iron Oxide (Rust) bohot zyada hai. Iske do chote moons hain: Phobos aur Deimos! 🚀"
+            return "**Mars**: Known as the Red Planet due to iron oxide on its surface. It has two small moons: Phobos and Deimos."
         if 'gravity' in tl or 'einstein' in tl:
-            return "🪐 **Gravity & General Relativity**: Albert Einstein ke anusaar gravity koi magnetic khinchav nahi hai, balki mass dwara Space-Time fabric me paida kiya gaya curvature (moad) hai! 🌟"
-        return "🔭 **Universe Fact**: Hamari Milky Way galaxy me 100 billion se zyada stars hain, aur observe hone wale universe me 2 trillion se zyada galaxies maujood hain! 🌌"
+            return "**Gravity & General Relativity**: According to Albert Einstein, gravity is the curvature of spacetime caused by mass and energy."
+        return "**Universe Fact**: The Milky Way contains over 100 billion stars, and the observable universe contains trillions of galaxies."
 
     def _handle_tech_ai(self, text: str) -> str:
         tl = text.lower()
         if 'neural network' in tl or 'deep learning' in tl:
-            return "🧠 **Neural Networks**: Yeh human brain ke neurons se inspired mathematical models hote hain jo multi-layered weights aur activation functions ke zariye complex patterns recognize karte hain! ⚡"
+            return "**Neural Networks**: Computational models inspired by biological neurons that learn complex patterns through layered weights and activation functions."
         if 'python' in tl:
-            return "🐍 **Python**: Guido van Rossum dwara 1991 me banayi gayi ek high-level, ultra-versatile programming language hai, jo AI, Machine Learning aur Data Science ka global gold standard hai! 💻"
-        return "🤖 **Artificial Intelligence**: AI machines ko humans ki tarah learn karne, reason karne aur decision lene ki capability deti hai. VANIE iska ek live offline on-device example hai! 🚀"
+            return "**Python**: Created by Guido van Rossum in 1991, Python is a high-level programming language widely used for AI, machine learning, and automation."
+        return "**Artificial Intelligence**: AI enables software systems to learn patterns, reason over context, and assist with human tasks."
 
     def _handle_smart_fallback(self, text: str, sentiment: str) -> str:
-        """Intelligent conversational fallback for unstructured queries"""
-        if sentiment == 'positive':
-            return "Yeh sunkar bohot accha laga! 😊 Main aapki baat samajh rahi hoon. Bataiye aage kya karna hai?"
-        elif sentiment == 'negative':
-            return "Main samajh sakti hoon. Agar kisi specific cheez me madad chahiye ya hardware command execute karna ho, toh bas batayein! 💙"
-        else:
-            fallbacks = [
-                "Main aapki baat dhyan se sun rahi hoon! Kahiye, iske baare me aur kya janna chahte hain? 😊",
-                "Samajh gayi! Is command ya query ko main kaise assist karoon? 🚀",
-                "Interesting! Main is par aur explore kar rahi hoon. Aap mujhse koi bhi math, hardware setting ya general question pooch sakte hain! ✨"
-            ]
-            return random.choice(fallbacks)
+        """Clean, mature conversational fallback for unstructured queries"""
+        if sentiment == 'negative':
+            return "I understand. Let me know if there's a specific question or device task I can help you with."
+        return "Could you clarify what you'd like help with? You can ask a question, check live utilities, or run a device command."
 
     def _get_joke(self) -> str:
         jokes = [
-            "😄 Ek programmer doctor ke paas gaya. Doctor bola: 'Aapko rest ki zarurat hai.' Programmer: 'Doctor saab, bas ek loop complete kar loon!' 😂",
-            "😄 Why do programmers prefer dark mode? Because light attracts bugs! 🐛💡",
-            "😄 Why did the Python programmer go broke? Because he lost his class and had no inheritance! 🐍💸",
-            "😄 Teacher: 'Software aur Hardware me kya farak hai?' Student: 'Hardware ko hum gusse me phek sakte hain, aur Software hume gussa dilata hai!' 🖥️🤣",
-            "😄 There are 10 types of people in the world: Those who understand binary, and those who don't! 🤖"
+            "Ek programmer doctor ke paas gaya. Doctor bola: 'Aapko rest ki zarurat hai.' Programmer: 'Doctor saab, bas ek loop complete kar loon!'",
+            "Why do programmers prefer dark mode? Because light attracts bugs.",
+            "Why did the Python programmer go broke? Because he lost his class and had no inheritance.",
+            "There are 10 types of people in the world: those who understand binary, and those who don't."
         ]
         return random.choice(jokes)
 
     def _get_riddle(self) -> str:
         riddles = [
-            "🤔 **Riddle**: Mere paas keys hain par lock koi nahi khulta, space hai par kamra koi nahi. Main kaun hoon?\n\n💡 **Answer**: *Keyboard* ⌨️",
-            "🤔 **Riddle**: Main jitna zyada badhta hoon, utna hi kam aap dekh pate hain. Main kaun hoon?\n\n💡 **Answer**: *Andhera (Darkness)* 🌑",
-            "🤔 **Riddle**: Ek aisi cheez jo jitni zyada nikalo, utni hi badi hoti jati hai?\n\n💡 **Answer**: *Gaddha (Hole)* 🕳️",
-            "🤔 **Riddle**: Mere paas gala hai par sir nahi, haath hain par ungliyan nahi. Main kaun hoon?\n\n💡 **Answer**: *Shirt (Kameez)* 👔"
+            "**Riddle**: I have keys but no locks, and space but no room. What am I?\n\n**Answer**: *Keyboard*",
+            "**Riddle**: The more of me there is, the less you can see. What am I?\n\n**Answer**: *Darkness*",
+            "**Riddle**: What gets bigger the more you take away from it?\n\n**Answer**: *A hole*"
         ]
         return random.choice(riddles)
 
     def _get_trivia(self) -> str:
         trivia = [
-            "🧠 **Trivia**: Duniyan ka pehla computer mouse kiska bana tha?\n👉 **Answer**: Lakdi (Wood) ka! 1964 me Douglas Engelbart ne banaya tha! 🖱️",
-            "🧠 **Trivia**: Python programming language ka naam kiske naam par rakha gaya tha?\n👉 **Answer**: British comedy show 'Monty Python's Flying Circus'! 🐍",
-            "🧠 **Trivia**: Human brain me kitne neurons hote hain?\n👉 **Answer**: Lagbhag 86 billion neurons! 🧠⚡",
-            "🧠 **Trivia**: Sound ki speed air me kitni hoti hai?\n👉 **Answer**: Lagbhag 343 meters per second (1,235 km/h)! 💨"
+            "**Trivia**: What was the world's first computer mouse made of?\n**Answer**: Wood — built by Douglas Engelbart in 1964.",
+            "**Trivia**: How was Python named?\n**Answer**: After the British comedy series *Monty Python's Flying Circus*.",
+            "**Trivia**: Roughly how many neurons are in the human brain?\n**Answer**: Around 86 billion neurons.",
+            "**Trivia**: What is the speed of sound in air?\n**Answer**: Roughly 343 meters per second (1,235 km/h)."
         ]
         return random.choice(trivia)
 
     def _get_motivation(self) -> str:
         quotes = [
-            "💪 'Koshish aakhri saans tak karni chahiye, ya toh lakshya milega ya anubhav!' - Hard work never fails! 🚀",
-            "🌟 'The future belongs to those who believe in the beauty of their dreams.' - Eleanor Roosevelt ✨",
-            "🔥 'Rukna mat, thakna mat! Aapki mehnat ka har ek pal kal aapki sabse badi kamyabi banega!' - Stay focused! 💪",
-            "🎯 'Small daily improvements over time lead to stunning results.' - Keep going! 🏆"
+            "\"The future belongs to those who believe in the beauty of their dreams.\" — *Eleanor Roosevelt*",
+            "\"Small daily improvements over time lead to remarkable results.\"",
+            "\"Consistency beats intensity when building anything meaningful.\""
         ]
         return random.choice(quotes)
 
     def _get_fun_fact(self) -> str:
         facts = [
-            "💡 **Fun Fact**: Human DNA ka 50% banana (kele) ke DNA se match karta hai! 🍌🧬",
-            "💡 **Fun Fact**: Honey (Shehad) kabhi kharab nahi hota! 3000 saal purane Egyptian tombs me mila honey bhi safe tha! 🍯",
-            "💡 **Fun Fact**: Octopus ke 3 dil (hearts) aur 9 dimaag (brains) hote hain, aur unka khoon neela (blue) hota hai! 🐙💙",
-            "💡 **Fun Fact**: Google ka original name 'BackRub' tha! 🔍"
+            "**Fact**: Honey never spoils; edible honey has been found in ancient Egyptian tombs over 3,000 years old.",
+            "**Fact**: Octopuses have three hearts, nine brains, and copper-based blue blood.",
+            "**Fact**: Google's original name in 1996 was *BackRub*."
         ]
         return random.choice(facts)
 

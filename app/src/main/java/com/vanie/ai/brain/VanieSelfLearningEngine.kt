@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import com.google.gson.Gson
 import com.vanie.ai.nlp.ActionCommand
 import com.vanie.ai.python.VaniePythonBridge
+import com.vanie.ai.util.VanieResponseFormatter
 import java.util.Locale
 
 interface LearningStore {
@@ -172,19 +173,32 @@ class VanieSelfLearningEngine(private val store: LearningStore) {
             val sampleWeight = if (hits > 0) 0.85f else 0.25f
             state.profile.hinglishWeight = ((state.profile.hinglishWeight * 0.82f) + (sampleWeight * 0.18f)).coerceIn(0.1f, 0.95f)
 
-            // Passive name capture: "I am Ayush", "my name is Ayush", "mera naam Ayush hai"
-            Regex("(?i)(?:my name is|i am|mera naam)\\s+([A-Za-z]{2,20})(?:\\s+hai)?\\b").find(clean)?.let { m ->
+            // Passive name capture: "my name is Ayush", "mera naam Ayush hai", "I am Ayush"
+            val nonNameWords = setOf(
+                "fine", "good", "sad", "happy", "bored", "tired", "busy", "okay", "ok", "well",
+                "here", "there", "back", "sorry", "asking", "looking", "trying", "going", "from",
+                "not", "very", "really", "feeling", "doing", "working", "studying", "hungry",
+                "thirsty", "sleepy", "angry", "confused", "right", "wrong", "sure", "ready",
+                "done", "free", "single", "indian", "theek", "thik", "badhiya", "mast", "kaun", "kon"
+            )
+            val explicitNameMatch = Regex("(?i)(?:my name is|mera naam)\\s+([A-Za-z]{2,20})(?:\\s+hai)?\\b").find(clean)
+            val introNameMatch = Regex("(?i)^(?:hi|hello|hey)?[,!\\s]*(?:i am|i'm)\\s+([A-Z][a-z]{1,19})\\s*$").find(clean)
+            (explicitNameMatch ?: introNameMatch)?.let { m ->
                 val candidate = m.groupValues[1].trim()
-                if (candidate.lowercase(Locale.US) !in setOf("fine", "good", "sad", "happy", "bored", "tired", "busy")) {
+                if (candidate.lowercase(Locale.US) !in nonNameWords) {
                     state.profile.preferredName = candidate.replaceFirstChar { it.uppercase() }
                 }
             }
 
-            // Passive home city capture: "i live in Bhopal", "main Delhi mein rehta hoon"
-            Regex("(?i)(?:i live in|my city is|home city is|main)\\s+([A-Za-z\\s]{2,24}?)(?:\\s+(?:mein|me|rehta|rehti|city)|$)").find(clean)?.let { m ->
+            // Passive home city capture: "I live in Bhopal", "my city is Bhopal", "main Bhopal mein rehta hoon"
+            val enCityMatch = Regex("(?i)(?:i live in|my city is|home city is)\\s+([A-Za-z][A-Za-z\\s]{1,22}?)(?:\\s+(?:city|now)|[,.!?]|$)").find(clean)
+            val hiCityMatch = Regex("(?i)(?:main|mai)\\s+([A-Za-z][A-Za-z\\s]{1,22}?)\\s+(?:mein|me)\\s+(?:rehta|rehti|rehte|rahta|rahti)\\b").find(clean)
+            (enCityMatch ?: hiCityMatch)?.let { m ->
                 val city = m.groupValues[1].trim()
-                if (city.length >= 3 && !city.contains("want", ignoreCase = true)) {
-                    state.profile.homeCity = city.split(" ").joinToString(" ") { w ->
+                val cityLower = city.lowercase(Locale.US)
+                val nonCities = setOf("theek", "thik", "kaun", "kon", "fine", "good", "home", "office", "ghar", "yahan", "wahan", "want", "need")
+                if (city.length >= 3 && cityLower !in nonCities && !cityLower.contains("want")) {
+                    state.profile.homeCity = city.split(Regex("\\s+")).joinToString(" ") { w ->
                         w.replaceFirstChar { it.uppercase() }
                     }
                 }
@@ -233,7 +247,7 @@ class VanieSelfLearningEngine(private val store: LearningStore) {
                 )
                 persistLocked()
             }
-            return "🧠 Seekh liya! Ab jab bhi aap '$trigger' kahoge, main turant '$actionDesc' (${mappedAction.name}) execute karungi."
+            return "Shortcut saved. Whenever you say \"$trigger\", I will run \"$actionDesc\" (${mappedAction.name})."
         }
 
         // 2. Fact teaching ("remember ...", "yaad rakhna ...")
@@ -260,7 +274,7 @@ class VanieSelfLearningEngine(private val store: LearningStore) {
                     )
                     persistLocked()
                 }
-                return "🧠 Yaad rakh liya! Main ise apni permanent memory me save kar chuki hoon."
+                return "Saved to memory. I'll remember that."
             }
         }
 
@@ -289,10 +303,11 @@ class VanieSelfLearningEngine(private val store: LearningStore) {
 
     fun learnSuccessfulAnswer(query: String, answer: String, source: String) {
         val cleanQ = normalizeTokens(query)
-        val trimmedAns = answer.trim()
+        val trimmedAns = VanieResponseFormatter.sanitizeResponse(answer)
         if (cleanQ.length < 4 || trimmedAns.length < 6) return
-        // Skip caching highly ephemeral answers like speed tests unless helpful; still allow factual/dictionary/specs/AI answers
+        // Skip caching ephemeral answers or disambiguation pages
         if (source in setOf("speed_api")) return
+        if (trimmedAns.contains("may refer to:", ignoreCase = true)) return
 
         synchronized(lock) {
             learnFactLocked(query, trimmedAns, source)
@@ -333,7 +348,7 @@ class VanieSelfLearningEngine(private val store: LearningStore) {
                 return@synchronized LearnedFactEntry(
                     normalizedQuery = k,
                     originalQuery = query,
-                    answer = "Aapka **$k** hai: **$v** (learned from your memory 🧠)",
+                    answer = "Your **$k** is **$v** (from saved memory).",
                     source = "learned_memory",
                     learnedAtMs = System.currentTimeMillis(),
                     hits = 1
@@ -344,7 +359,7 @@ class VanieSelfLearningEngine(private val store: LearningStore) {
             return@synchronized LearnedFactEntry(
                 normalizedQuery = "name",
                 originalQuery = query,
-                answer = "Aapka naam **${state.profile.preferredName}** hai! 😊",
+                answer = "Your name is **${state.profile.preferredName}**.",
                 source = "learned_memory",
                 learnedAtMs = System.currentTimeMillis(),
                 hits = 1
@@ -424,16 +439,16 @@ class VanieSelfLearningEngine(private val store: LearningStore) {
             .sortedByDescending { it.score() }
             .take(5)
             .joinToString("\n") { s ->
-                "• `${s.apiId}`: ${s.successes} ok / ${s.failures} err (${s.avgLatencyMs}ms, 👍${s.positiveFeedback}/👎${s.negativeFeedback})"
+                "• `${s.apiId}`: ${s.successes} ok / ${s.failures} err (${s.avgLatencyMs}ms, +${s.positiveFeedback}/-${s.negativeFeedback})"
             }
         buildString {
-            append("🧠 **VANIE Self-Learning Brain Status:**\n")
+            append("**VANIE Self-Learning Brain Status:**\n")
             append("• Interactions: ${p.totalInteractions} | Language Style: ${if (p.hinglishWeight >= 0.55f) "Hinglish" else "English"}\n")
             if (p.preferredName.isNotBlank()) append("• User: **${p.preferredName}**\n")
             if (p.homeCity.isNotBlank()) append("• Home City: **${p.homeCity}**\n")
             append("• Learned Facts: ${state.learnedFacts.size} | Custom Rules: ${state.customRules.size} | Personal Attrs: ${p.personalFacts.size}")
             if (topApis.isNotBlank()) {
-                append("\n\n📊 **Auto-Ranked API Telemetry:**\n$topApis")
+                append("\n\n**Auto-Ranked API Telemetry:**\n$topApis")
             }
         }
     }
@@ -471,7 +486,7 @@ class VanieSelfLearningEngine(private val store: LearningStore) {
     fun resetMemory(): String = synchronized(lock) {
         state = PersistentBrainState()
         persistLocked()
-        "🧹 VANIE Self-Learning memory, learned facts, and API scores reset."
+        "VANIE self-learning memory, learned facts, and API scores have been reset."
     }
 
     private fun inferActionFromText(actionDesc: String, resolver: (String) -> ActionCommand): ActionCommand {

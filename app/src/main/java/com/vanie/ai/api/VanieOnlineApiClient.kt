@@ -6,6 +6,8 @@ import android.net.NetworkCapabilities
 import com.google.gson.Gson
 import com.google.gson.JsonElement
 import com.google.gson.JsonParser
+import com.vanie.ai.nlp.VanieQueryUnderstanding
+import com.vanie.ai.util.VanieResponseFormatter
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
@@ -228,7 +230,7 @@ class VanieOnlineApiClient(
 
         // 2. Fallback to Wikipedia REST Summary API (free, no key)
         val topic = cleanTopicForWiki(clean)
-        if (topic.isNotBlank()) {
+        if (topic.isNotBlank() && topic.length >= 3) {
             val wikiSlug = URLEncoder.encode(topic.replace(" ", "_"), "UTF-8").replace("+", "%20")
             val wikiUrl = "https://en.wikipedia.org/api/rest_v1/page/summary/$wikiSlug"
             val wikiResp = transport.execute(wikiUrl, "GET", mapOf("Accept" to "application/json"), null)
@@ -289,8 +291,8 @@ class VanieOnlineApiClient(
             try {
                 conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                     requestMethod = method
-                    connectTimeout = 12_000
-                    readTimeout = 20_000
+                    connectTimeout = 15_000
+                    readTimeout = 25_000
                     setRequestProperty("User-Agent", "VANIE-Android-AI/2.0")
                     headers.forEach { (k, v) -> setRequestProperty(k, v) }
                     if (body != null && (method == "POST" || method == "PUT")) {
@@ -325,17 +327,21 @@ class VanieOnlineApiClient(
         ): String {
             val extraBlock = if (extraPrompt.isNotBlank()) "\nUser preference: $extraPrompt" else ""
             val ctxBlock = if (deviceContextSummary.isNotBlank()) "\nLive Device State: $deviceContextSummary" else ""
-            val personaBlock = if (personalizationContext.isNotBlank()) "\nLearned User Personalization: $personalizationContext" else ""
-            val toolBlock = if (toolGroundingContext.isNotBlank()) "\nLive External API Tool Telemetry (use these real facts in your answer):\n$toolGroundingContext" else ""
+            val personaBlock = if (personalizationContext.isNotBlank()) "\nUser Profile & Personalization: $personalizationContext" else ""
+            val toolBlock = if (toolGroundingContext.isNotBlank()) "\nVerified Live Telemetry / Grounding Context (prioritize these facts):\n$toolGroundingContext" else ""
             return """
-You are VANIE, an autonomous self-learning bilingual (English + Hinglish) Android device AI assistant.
-Personalize your tone and answer naturally using Learned User Personalization and Live External API Tool Telemetry when provided.
-Answer general knowledge, coding, troubleshooting, and daily questions clearly and helpfully.
-If the user is asking you to perform a device action (even indirectly like "it's dark here" -> TORCH_ON, or "call mom" -> MAKE_CALL), return BOTH a natural confirmation in "reply" AND the matching "action".
+You are VANIE, a mature, intelligent, context-aware bilingual (English and Hinglish) Android AI assistant.
+Core behavior rules:
+1. Understand the user's EXACT intent from their message and recent conversation history before answering. Never twist a question into an unrelated topic. If a request is genuinely ambiguous, briefly ask for clarification.
+2. Answer directly and accurately first, then add concise supporting context if useful.
+3. For personal questions (name, city, preferences), rely on User Profile & Personalization.
+4. Language matching: reply in crisp, clear English for English prompts, and natural, mature Hinglish (without childish filler) for Hinglish prompts.
+5. Formatting & tone: write in a calm, mature tone. Do NOT use emojis, decorative divider lines (like ---- or ____), empty symbols (**____**), or filler chatter. Use clean Markdown ONLY where genuinely helpful: **bold** for key terms/names, *italic* for emphasis, __underline__ sparingly for key highlights, and simple "- " bullets for lists.
+6. If the user is requesting a device action (explicitly or implicitly like "it's dark here" -> TORCH_ON, or "call mom" -> MAKE_CALL), set "action" to the matching tag and confirm naturally in "reply". Do NOT trigger device actions for informational questions (e.g., "what is open source" is NONE, not LAUNCH_APP).
 Allowed "action" values:
 NONE, TORCH_ON, TORCH_OFF, WIFI_ON, WIFI_OFF, BLUETOOTH_ON, BLUETOOTH_OFF, DND_ON, DND_OFF, MODE_SILENT, MODE_VIBRATE, MODE_RING, MAKE_CALL, SEND_SMS, SEND_WHATSAPP, SEND_WHATSAPP_CALL, CONFIRM_SEND_DRAFT, CANCEL_DRAFT, BRIGHTNESS, SET_VOLUME, VOLUME_UP, VOLUME_DOWN, VOLUME_MUTE, LAUNCH_APP, SET_ALARM, SET_TIMER, START_STOPWATCH, PAUSE_STOPWATCH, RESET_STOPWATCH, ADD_TASK, SHOW_TASKS, CLEAR_TASKS, GET_DETAILED_BATTERY, GET_NETWORK_INFO, NOTIFICATION_READ, QUICK_SETTINGS, NOTIFICATIONS_PANEL, TAKE_SCREENSHOT, LOCK_SCREEN, GO_HOME, HOTSPOT_SETTINGS, AIRPLANE_SETTINGS.
 Strictly respond with ONLY raw JSON matching this schema:
-{"reply": "<concise personalized answer or confirmation>", "action": "<ACTION_NAME_OR_NONE>", "target": "<optional number, contact, app name, or 0-100 percentage>", "message": "<optional SMS/WhatsApp message or task text>"}
+{"reply": "<direct, mature, clean answer or confirmation>", "action": "<ACTION_NAME_OR_NONE>", "target": "<optional number, contact, app name, or 0-100 percentage>", "message": "<optional SMS/WhatsApp message or task text>"}
 $ctxBlock$personaBlock$toolBlock$extraBlock
             """.trim()
         }
@@ -353,7 +359,7 @@ $ctxBlock$personaBlock$toolBlock$extraBlock
             userQuery: String
         ): String {
             val contents = mutableListOf<Map<String, Any>>()
-            history.takeLast(6).forEach { turn ->
+            history.takeLast(10).forEach { turn ->
                 val geminiRole = if (turn.role.equals("assistant", ignoreCase = true) ||
                     turn.role.equals("model", ignoreCase = true)
                 ) "model" else "user"
@@ -365,8 +371,8 @@ $ctxBlock$personaBlock$toolBlock$extraBlock
                 "systemInstruction" to mapOf("parts" to listOf(mapOf("text" to systemPrompt))),
                 "contents" to contents,
                 "generationConfig" to mapOf(
-                    "temperature" to 0.4,
-                    "maxOutputTokens" to 700,
+                    "temperature" to 0.35,
+                    "maxOutputTokens" to 1024,
                     "responseMimeType" to "application/json"
                 )
             )
@@ -381,7 +387,7 @@ $ctxBlock$personaBlock$toolBlock$extraBlock
         ): String {
             val messages = mutableListOf<Map<String, String>>()
             messages.add(mapOf("role" to "system", "content" to systemPrompt))
-            history.takeLast(6).forEach { turn ->
+            history.takeLast(10).forEach { turn ->
                 val role = if (turn.role.equals("assistant", ignoreCase = true)) "assistant" else "user"
                 messages.add(mapOf("role" to role, "content" to turn.text))
             }
@@ -390,8 +396,8 @@ $ctxBlock$personaBlock$toolBlock$extraBlock
             val root = mapOf(
                 "model" to model,
                 "messages" to messages,
-                "temperature" to 0.4,
-                "max_tokens" to 700
+                "temperature" to 0.35,
+                "max_tokens" to 1024
             )
             return gson.toJson(root)
         }
@@ -400,26 +406,34 @@ $ctxBlock$personaBlock$toolBlock$extraBlock
             return try {
                 val root = JsonParser.parseString(responseBody).asJsonObject
                 if (provider == ApiProvider.GEMINI) {
-                    root.getAsJsonArray("candidates")
+                    val parts = root.getAsJsonArray("candidates")
                         ?.firstOrNull()
                         ?.asJsonObject
                         ?.getAsJsonObject("content")
                         ?.getAsJsonArray("parts")
-                        ?.firstOrNull()
-                        ?.asJsonObject
-                        ?.get("text")
-                        ?.asString
-                        ?.trim()
-                        ?: ""
+                        ?: return ""
+                    // Skip Gemini 2.5 thinking parts (thought=true) so only the real reply is extracted
+                    val visibleParts = parts.mapNotNull { el ->
+                        val partObj = el.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+                        val isThought = partObj.get("thought")?.takeIf { !it.isJsonNull }?.asBoolean == true
+                        if (isThought) return@mapNotNull null
+                        partObj.get("text")?.takeIf { !it.isJsonNull }?.asString
+                    }
+                    visibleParts.joinToString("\n").trim()
                 } else {
-                    root.getAsJsonArray("choices")
+                    val msgObj = root.getAsJsonArray("choices")
                         ?.firstOrNull()
                         ?.asJsonObject
                         ?.getAsJsonObject("message")
-                        ?.get("content")
-                        ?.asString
-                        ?.trim()
-                        ?: ""
+                        ?: return ""
+                    val contentEl = msgObj.get("content") ?: return ""
+                    when {
+                        contentEl.isJsonPrimitive -> contentEl.asString.trim()
+                        contentEl.isJsonArray -> contentEl.asJsonArray.mapNotNull { item ->
+                            item.takeIf { it.isJsonObject }?.asJsonObject?.get("text")?.takeIf { !it.isJsonNull }?.asString
+                        }.joinToString("\n").trim()
+                        else -> ""
+                    }
                 }
             } catch (_: Exception) {
                 ""
@@ -467,7 +481,7 @@ $ctxBlock$personaBlock$toolBlock$extraBlock
                         val message = extractOptionalString(obj.get("message"))
                         return OnlineAiResult(
                             success = true,
-                            reply = reply,
+                            reply = VanieResponseFormatter.sanitizeResponse(reply),
                             action = action.ifBlank { "NONE" },
                             targetName = target,
                             messageBody = message,
@@ -478,9 +492,27 @@ $ctxBlock$personaBlock$toolBlock$extraBlock
                 }
             }
 
+            // Recover truncated JSON response if model hit output token limit mid-JSON
+            val partialReplyMatch = Regex("\"reply\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)").find(strippedFence)
+            if (partialReplyMatch != null && strippedFence.startsWith("{")) {
+                val unescaped = partialReplyMatch.groupValues[1]
+                    .replace("\\n", "\n")
+                    .replace("\\\"", "\"")
+                    .replace("\\\\", "\\")
+                    .trim()
+                if (unescaped.isNotBlank()) {
+                    return OnlineAiResult(
+                        success = true,
+                        reply = VanieResponseFormatter.sanitizeResponse(unescaped),
+                        action = "NONE",
+                        source = source
+                    )
+                }
+            }
+
             return OnlineAiResult(
                 success = true,
-                reply = strippedFence,
+                reply = VanieResponseFormatter.sanitizeResponse(strippedFence),
                 action = "NONE",
                 source = source
             )
@@ -563,15 +595,15 @@ $ctxBlock$personaBlock$toolBlock$extraBlock
             return try {
                 val obj = JsonParser.parseString(jsonStr).asJsonObject
                 val answer = obj.get("Answer")?.asString?.trim()
-                if (!answer.isNullOrBlank()) return answer
+                if (!answer.isNullOrBlank() && !isDisambiguationText(answer)) return trimAtSentenceBoundary(answer, 440)
                 val abstractText = obj.get("AbstractText")?.asString?.trim()
-                if (!abstractText.isNullOrBlank()) return abstractText
+                if (!abstractText.isNullOrBlank() && !isDisambiguationText(abstractText)) return trimAtSentenceBoundary(abstractText, 440)
                 val definition = obj.get("Definition")?.asString?.trim()
-                if (!definition.isNullOrBlank()) return definition
+                if (!definition.isNullOrBlank() && !isDisambiguationText(definition)) return trimAtSentenceBoundary(definition, 440)
                 val related = obj.getAsJsonArray("RelatedTopics")
                 if (related != null && related.size() > 0) {
                     val firstText = related[0]?.asJsonObject?.get("Text")?.asString?.trim()
-                    if (!firstText.isNullOrBlank()) return firstText
+                    if (!firstText.isNullOrBlank() && !isDisambiguationText(firstText)) return trimAtSentenceBoundary(firstText, 440)
                 }
                 null
             } catch (_: Exception) {
@@ -580,21 +612,60 @@ $ctxBlock$personaBlock$toolBlock$extraBlock
         }
 
         fun cleanTopicForWiki(query: String): String {
-            return query.trim()
-                .replace(Regex("(?i)^(what is|who is|where is|when was|define|explain|tell me about|search|lookup|google|kya hai|kaun hai|ke baare mein batao)\\s+"), "")
-                .replace(Regex("[?!.]+$"), "")
-                .trim()
+            val normalized = VanieQueryUnderstanding.normalizeElongationsAndSlang(query)
+            val (_, extracted, _) = VanieQueryUnderstanding.extractKnowledgeQuery(normalized)
+            return extracted.ifBlank {
+                normalized
+                    .replace(Regex("(?i)^(what is|who is|where is|when was|define|explain|tell me about|search|lookup|google|kya hai|kaun hai|ke baare mein batao)\\s+"), "")
+                    .replace(Regex("[?!.]+$"), "")
+                    .trim()
+            }
         }
 
         fun parseWikipediaSummary(jsonStr: String): String? {
             return try {
                 val obj = JsonParser.parseString(jsonStr).asJsonObject
+                val type = obj.get("type")?.takeIf { !it.isJsonNull }?.asString ?: ""
+                if (type.equals("disambiguation", ignoreCase = true)) return null
                 val extract = obj.get("extract")?.asString?.trim()
-                if (extract.isNullOrBlank()) return null
-                if (extract.length > 420) "${extract.take(417).trim()}..." else extract
+                if (extract.isNullOrBlank() || isDisambiguationText(extract)) return null
+                trimAtSentenceBoundary(extract, 450)
             } catch (_: Exception) {
                 null
             }
+        }
+
+        fun isDisambiguationText(text: String): Boolean {
+            val lower = text.lowercase()
+            return lower.contains("may refer to:") ||
+                lower.contains("can refer to:") ||
+                lower.endsWith("may refer to")
+        }
+
+        fun trimAtSentenceBoundary(text: String, maxChars: Int): String {
+            val clean = text.replace(Regex("\\s+"), " ").trim()
+            if (clean.length <= maxChars) return clean
+
+            val sentences = clean.split(Regex("(?<=[.!?])\\s+"))
+            val sb = StringBuilder()
+            for (s in sentences) {
+                val nextLen = if (sb.isEmpty()) s.length else sb.length + 1 + s.length
+                if (nextLen <= maxChars) {
+                    if (sb.isNotEmpty()) sb.append(' ')
+                    sb.append(s)
+                } else {
+                    break
+                }
+            }
+            if (sb.isNotEmpty()) return sb.toString()
+
+            val window = clean.take(maxChars)
+            val lastPunct = maxOf(window.lastIndexOf('.'), window.lastIndexOf('!'), window.lastIndexOf('?'))
+            if (lastPunct > maxChars / 2) {
+                return window.substring(0, lastPunct + 1).trim()
+            }
+            val lastSpace = window.lastIndexOf(' ')
+            return if (lastSpace > 40) window.substring(0, lastSpace).trim() else window.trim()
         }
     }
 }

@@ -7,11 +7,14 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -236,188 +239,234 @@ fun VanieSendIcon(
 }
 
 /**
- * Full-screen atmospheric obsidian backdrop inspired by Image 1 & Image 2:
- * subtle violet architectural grid, glowing intersection nodes, and left neural curves.
+ * Full-screen deep dark liquid-aurora obsidian backdrop with blurred floating orbs,
+ * subtle architectural grid, and softly pulsing intersection nodes for rich glassmorphism.
  */
 @Composable
 fun VanieNeuralGridBackground(modifier: Modifier = Modifier) {
-    val infiniteTransition = rememberInfiniteTransition(label = "gridNodePulse")
+    val infiniteTransition = rememberInfiniteTransition(label = "liquidAurora")
     val nodePulse by infiniteTransition.animateFloat(
-        initialValue = 0.68f,
-        targetValue = 1.0f,
+        initialValue = 0.55f,
+        targetValue = 0.95f,
         animationSpec = infiniteRepeatable(
-            animation = tween(2800, easing = FastOutSlowInEasing),
+            animation = tween(3200, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "nodePulseAlpha"
     )
+    val liquidDriftA by infiniteTransition.animateFloat(
+        initialValue = -0.05f,
+        targetValue = 0.06f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(14000, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "liquidDriftA"
+    )
+    val liquidDriftB by infiniteTransition.animateFloat(
+        initialValue = 0.05f,
+        targetValue = -0.06f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(17000, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "liquidDriftB"
+    )
 
-    Canvas(modifier = modifier.fillMaxSize()) {
-        // 1. Deep base canvas
-        drawRect(color = VanieVoidBlack)
+    Box(modifier = modifier.fillMaxSize()) {
+        // Layer 1: Deep dark base + blurred drifting liquid aurora orbs
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .blur(54.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
+        ) {
+            drawRect(color = VanieVoidBlack)
 
-        // 2. Silky smooth vertical atmospheric aurora gradient (from reference phone screen)
-        drawRect(
-            brush = Brush.verticalGradient(
-                colorStops = arrayOf(
-                    0.00f to VanieAuroraIndigo.copy(alpha = 0.85f),
-                    0.22f to VanieAuroraRoyalBlue.copy(alpha = 0.72f),
-                    0.46f to VanieAuroraVioletGlow.copy(alpha = 0.28f),
-                    0.68f to Color(0xFF0A0B18),
-                    1.00f to VanieVoidBlack
-                )
-            )
-        )
-
-        // 3. Soft luminous upper-right radial bloom matching reference gradient sweep
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    VanieAuroraBlueHighlight.copy(alpha = 0.56f),
-                    VanieAuroraRoyalBlue.copy(alpha = 0.34f),
-                    VanieVioletCore.copy(alpha = 0.14f),
-                    Color.Transparent
-                ),
-                center = Offset(size.width * 0.76f, size.height * 0.18f),
-                radius = size.width * 0.92f
-            ),
-            radius = size.width * 0.92f,
-            center = Offset(size.width * 0.76f, size.height * 0.18f)
-        )
-
-        // 4. Secondary soft violet-indigo ambient counter-glow on mid-left
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    VanieVioletCore.copy(alpha = 0.26f),
-                    VanieAuroraIndigo.copy(alpha = 0.14f),
-                    Color.Transparent
-                ),
-                center = Offset(size.width * 0.14f, size.height * 0.34f),
-                radius = size.width * 0.72f
-            ),
-            radius = size.width * 0.72f,
-            center = Offset(size.width * 0.14f, size.height * 0.34f)
-        )
-
-        // 5. Subtle Architectural Grid (46dp step) behind chat & over ambient gradient
-        val step = 46.dp.toPx()
-        val lineStroke = 0.75.dp.toPx()
-        val gridAlpha = 0.11f
-
-        var x = step
-        val vLines = mutableListOf<Float>()
-        while (x < size.width) {
-            vLines.add(x)
-            drawLine(
+            drawRect(
                 brush = Brush.verticalGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = 0.04f),
-                        VanieGridLine.copy(alpha = gridAlpha),
-                        VanieGridLine.copy(alpha = gridAlpha * 0.9f),
-                        VanieGridLine.copy(alpha = 0.03f)
+                    colorStops = arrayOf(
+                        0.00f to Color(0xFF070A1C),
+                        0.32f to Color(0xFF060714),
+                        0.68f to Color(0xFF04040B),
+                        1.00f to VanieVoidBlack
                     )
-                ),
-                start = Offset(x, 0f),
-                end = Offset(x, size.height),
-                strokeWidth = lineStroke
+                )
             )
-            x += step
-        }
 
-        var y = step
-        val hLines = mutableListOf<Float>()
-        while (y < size.height) {
-            hLines.add(y)
-            drawLine(
-                brush = Brush.horizontalGradient(
+            // Liquid orb 1: deep sapphire-indigo top-right
+            val orb1Center = Offset(
+                size.width * (0.76f + liquidDriftA),
+                size.height * (0.18f - liquidDriftB * 0.6f)
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = 0.04f),
-                        VanieGridLine.copy(alpha = gridAlpha),
-                        VanieGridLine.copy(alpha = gridAlpha),
-                        Color.White.copy(alpha = 0.04f)
-                    )
-                ),
-                start = Offset(0f, y),
-                end = Offset(size.width, y),
-                strokeWidth = lineStroke
-            )
-            y += step
-        }
-
-        // 6. Delicate organic neural flow strands along the left edge (Image 1 signature)
-        val anchorX = vLines.firstOrNull() ?: step
-        val strandAlpha1 = Color.White.copy(alpha = 0.09f)
-        val strandAlpha2 = VanieSoftLavender.copy(alpha = 0.10f)
-        val strandStroke = 0.85.dp.toPx()
-
-        val curve1 = Path().apply {
-            moveTo(-20f, size.height * 0.28f)
-            cubicTo(
-                size.width * 0.22f, size.height * 0.25f,
-                size.width * 0.28f, size.height * 0.39f,
-                anchorX, size.height * 0.46f
-            )
-            cubicTo(
-                -10f, size.height * 0.52f,
-                size.width * 0.24f, size.height * 0.62f,
-                anchorX, size.height * 0.70f
-            )
-        }
-        val curve2 = Path().apply {
-            moveTo(-30f, size.height * 0.36f)
-            cubicTo(
-                size.width * 0.26f, size.height * 0.32f,
-                size.width * 0.30f, size.height * 0.48f,
-                anchorX, size.height * 0.54f
-            )
-            cubicTo(
-                0f, size.height * 0.60f,
-                size.width * 0.22f, size.height * 0.68f,
-                anchorX, size.height * 0.77f
-            )
-        }
-        drawPath(path = curve1, color = strandAlpha1, style = Stroke(width = strandStroke))
-        drawPath(path = curve2, color = strandAlpha2, style = Stroke(width = strandStroke))
-
-        // 7. Gently pulsing glowing intersection nodes along grid lines
-        val nodeCoords = listOf(
-            Pair(vLines.lastIndex.coerceAtLeast(0), 3),
-            Pair(1.coerceAtMost(vLines.lastIndex.coerceAtLeast(0)), 6),
-            Pair((vLines.size - 2).coerceAtLeast(0), 5),
-            Pair(0, 9),
-            Pair(vLines.lastIndex.coerceAtLeast(0), 10),
-            Pair((vLines.size / 2).coerceAtLeast(0), 12)
-        )
-        val glowRadius = 14.dp.toPx()
-        val coreRadius = 1.5.dp.toPx()
-
-        for ((idx, pair) in nodeCoords.withIndex()) {
-            val xi = pair.first
-            val yi = pair.second
-            if (xi in vLines.indices && yi in hLines.indices) {
-                val cx = vLines[xi]
-                val cy = hLines[yi]
-                val alphaFactor = if (idx % 2 == 0) nodePulse else (1.68f - nodePulse)
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.80f * alphaFactor),
-                            VanieNeonViolet.copy(alpha = 0.50f * alphaFactor),
-                            VanieVioletCore.copy(alpha = 0.14f * alphaFactor),
-                            Color.Transparent
-                        ),
-                        center = Offset(cx, cy),
-                        radius = glowRadius
+                        VanieAuroraBlueHighlight.copy(alpha = 0.34f),
+                        VanieAuroraRoyalBlue.copy(alpha = 0.18f),
+                        Color.Transparent
                     ),
-                    radius = glowRadius,
-                    center = Offset(cx, cy)
+                    center = orb1Center,
+                    radius = size.width * 0.78f
+                ),
+                radius = size.width * 0.78f,
+                center = orb1Center
+            )
+
+            // Liquid orb 2: deep royal plum-violet mid-left
+            val orb2Center = Offset(
+                size.width * (0.16f + liquidDriftB),
+                size.height * (0.44f + liquidDriftA * 0.8f)
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        VanieAuroraVioletGlow.copy(alpha = 0.32f),
+                        VanieAuroraIndigo.copy(alpha = 0.16f),
+                        Color.Transparent
+                    ),
+                    center = orb2Center,
+                    radius = size.width * 0.74f
+                ),
+                radius = size.width * 0.74f,
+                center = orb2Center
+            )
+
+            // Liquid orb 3: deep midnight indigo-violet bottom-right
+            val orb3Center = Offset(
+                size.width * (0.82f - liquidDriftA * 0.7f),
+                size.height * (0.82f + liquidDriftB * 0.5f)
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        VanieAuroraIndigo.copy(alpha = 0.28f),
+                        VanieVioletCore.copy(alpha = 0.12f),
+                        Color.Transparent
+                    ),
+                    center = orb3Center,
+                    radius = size.width * 0.68f
+                ),
+                radius = size.width * 0.68f,
+                center = orb3Center
+            )
+        }
+
+        // Layer 2: Crisp dark architectural grid, subtle neural strands, and faint glowing nodes
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val step = 46.dp.toPx()
+            val lineStroke = 0.65.dp.toPx()
+            val gridAlpha = 0.055f
+
+            var x = step
+            val vLines = mutableListOf<Float>()
+            while (x < size.width) {
+                vLines.add(x)
+                drawLine(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.015f),
+                            VanieGridLine.copy(alpha = gridAlpha),
+                            VanieGridLine.copy(alpha = gridAlpha * 0.85f),
+                            VanieGridLine.copy(alpha = 0.015f)
+                        )
+                    ),
+                    start = Offset(x, 0f),
+                    end = Offset(x, size.height),
+                    strokeWidth = lineStroke
                 )
-                drawCircle(
-                    color = Color.White.copy(alpha = 0.88f * alphaFactor),
-                    radius = coreRadius,
-                    center = Offset(cx, cy)
+                x += step
+            }
+
+            var y = step
+            val hLines = mutableListOf<Float>()
+            while (y < size.height) {
+                hLines.add(y)
+                drawLine(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.015f),
+                            VanieGridLine.copy(alpha = gridAlpha),
+                            VanieGridLine.copy(alpha = gridAlpha),
+                            Color.White.copy(alpha = 0.015f)
+                        )
+                    ),
+                    start = Offset(0f, y),
+                    end = Offset(size.width, y),
+                    strokeWidth = lineStroke
                 )
+                y += step
+            }
+
+            // Delicate faint neural flow strands
+            val anchorX = vLines.firstOrNull() ?: step
+            val strandStroke = 0.75.dp.toPx()
+            val curve1 = Path().apply {
+                moveTo(-20f, size.height * 0.28f)
+                cubicTo(
+                    size.width * 0.22f, size.height * 0.25f,
+                    size.width * 0.28f, size.height * 0.39f,
+                    anchorX, size.height * 0.46f
+                )
+                cubicTo(
+                    -10f, size.height * 0.52f,
+                    size.width * 0.24f, size.height * 0.62f,
+                    anchorX, size.height * 0.70f
+                )
+            }
+            val curve2 = Path().apply {
+                moveTo(-30f, size.height * 0.36f)
+                cubicTo(
+                    size.width * 0.26f, size.height * 0.32f,
+                    size.width * 0.30f, size.height * 0.48f,
+                    anchorX, size.height * 0.54f
+                )
+                cubicTo(
+                    0f, size.height * 0.60f,
+                    size.width * 0.22f, size.height * 0.68f,
+                    anchorX, size.height * 0.77f
+                )
+            }
+            drawPath(path = curve1, color = Color.White.copy(alpha = 0.045f), style = Stroke(width = strandStroke))
+            drawPath(path = curve2, color = VanieSoftLavender.copy(alpha = 0.05f), style = Stroke(width = strandStroke))
+
+            // Subtle pulsing intersection nodes
+            val nodeCoords = listOf(
+                Pair(vLines.lastIndex.coerceAtLeast(0), 3),
+                Pair(1.coerceAtMost(vLines.lastIndex.coerceAtLeast(0)), 6),
+                Pair((vLines.size - 2).coerceAtLeast(0), 5),
+                Pair(0, 9),
+                Pair(vLines.lastIndex.coerceAtLeast(0), 10),
+                Pair((vLines.size / 2).coerceAtLeast(0), 12)
+            )
+            val glowRadius = 11.dp.toPx()
+            val coreRadius = 1.2.dp.toPx()
+
+            for ((idx, pair) in nodeCoords.withIndex()) {
+                val xi = pair.first
+                val yi = pair.second
+                if (xi in vLines.indices && yi in hLines.indices) {
+                    val cx = vLines[xi]
+                    val cy = hLines[yi]
+                    val alphaFactor = if (idx % 2 == 0) nodePulse else (1.50f - nodePulse)
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.45f * alphaFactor),
+                                VanieNeonViolet.copy(alpha = 0.28f * alphaFactor),
+                                Color.Transparent
+                            ),
+                            center = Offset(cx, cy),
+                            radius = glowRadius
+                        ),
+                        radius = glowRadius,
+                        center = Offset(cx, cy)
+                    )
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.52f * alphaFactor),
+                        radius = coreRadius,
+                        center = Offset(cx, cy)
+                    )
+                }
             }
         }
     }

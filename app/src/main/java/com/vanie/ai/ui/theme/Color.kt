@@ -2,19 +2,28 @@ package com.vanie.ai.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Core Obsidian, Luminous Royal Blue-Indigo & Electric Violet Palette
-val VanieVoidBlack = Color(0xFF050508)
-val VanieObsidian = Color(0xFF0A0A14)
-val VanieIndigoGlass = Color(0xFF0D1022)
-val VanieInputSurface = Color(0xFF0B0D1A)
+// Deep Obsidian-Midnight Base & Liquid Glass Surfaces
+val VanieVoidBlack = Color(0xFF020206)
+val VanieObsidian = Color(0xFF06070F)
+val VanieIndigoGlass = Color(0xFF0B1126)
+val VanieInputSurface = Color(0xFF090B16)
 
-// Smooth Atmospheric Gradient Stops (Blending Reference Image + Images 1-4)
-val VanieAuroraBlueHighlight = Color(0xFF6B8BFF)
-val VanieAuroraRoyalBlue = Color(0xFF3E5CE8)
-val VanieAuroraIndigo = Color(0xFF282E8A)
-val VanieAuroraVioletGlow = Color(0xFF6D28D9)
-val VanieMicBlueStart = Color(0xFF3B66FF)
-val VanieMicBlueEnd = Color(0xFF6344F5)
+// Deep Moody Aurora Glows (Darker backdrop with liquid depth)
+val VanieAuroraBlueHighlight = Color(0xFF2843A8)
+val VanieAuroraRoyalBlue = Color(0xFF19296E)
+val VanieAuroraIndigo = Color(0xFF0E1236)
+val VanieAuroraVioletGlow = Color(0xFF3A1375)
+val VanieMicBlueStart = Color(0xFF2F5BFF)
+val VanieMicBlueEnd = Color(0xFF5A3DF2)
+
+// Distinct User vs AI Liquid Glass Bubble Tokens
+val VanieUserGlassTop = Color(0xFF1E3799)
+val VanieUserGlassBottom = Color(0xFF0F1B4D)
+val VanieUserBorderGlow = Color(0xFF6B8CFF)
+
+val VanieAiGlassTop = Color(0xFF171329)
+val VanieAiGlassBottom = Color(0xFF0A0914)
+val VanieAiBorderGlow = Color(0xFFA855F7)
 
 val VanieVioletCore = Color(0xFF7C3AED)
 val VanieElectricPurple = Color(0xFF9333EA)
@@ -22,17 +31,17 @@ val VanieNeonViolet = Color(0xFFA855F7)
 val VanieLavenderBeam = Color(0xFFC084FC)
 val VanieSoftLavender = Color(0xFFE9D5FF)
 
-val VaniePeriwinkleStart = Color(0xFF7684FF)
-val VaniePeriwinkleMid = Color(0xFF7B6BFF)
+val VaniePeriwinkleStart = Color(0xFF6B84FF)
+val VaniePeriwinkleMid = Color(0xFF5D6BFF)
 val VaniePeriwinkleSoft = Color(0xFFA5B4FC)
 
-val VanieGridLine = Color(0xFF9B8CFF)
-val VanieTextPrimary = Color(0xFFF5F3FF)
+val VanieGridLine = Color(0xFF7C6EE6)
+val VanieTextPrimary = Color(0xFFF6F5FF)
 val VanieTextSecondary = Color(0xFFC4B5FD)
-val VanieTextMuted = Color(0xFF999BB8)
-val VanieGlassBorder = Color(0x38FFFFFF)
-val VanieBorderSubtle = Color(0x57A78BFA)
-val VanieBorderUser = Color(0x6B7684FF)
+val VanieTextMuted = Color(0xFF8C8FA8)
+val VanieGlassBorder = Color(0x36FFFFFF)
+val VanieBorderSubtle = Color(0x4DA78BFA)
+val VanieBorderUser = Color(0x666B84FF)
 
 // Compatibility aliases
 val AccentCyan = VaniePeriwinkleStart

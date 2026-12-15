@@ -7,8 +7,14 @@ import com.vanie.ai.api.ToolApiResult
 import com.vanie.ai.api.ToolerApiSuite
 import com.vanie.ai.api.VanieOnlineApiClient
 import com.vanie.ai.nlp.ActionCommand
+import com.vanie.ai.nlp.DetectedLanguage
+import com.vanie.ai.nlp.KnowledgeIntent
 import com.vanie.ai.nlp.NlpResult
+import com.vanie.ai.nlp.QueryAnalysis
+import com.vanie.ai.nlp.QueryKind
+import com.vanie.ai.nlp.VanieQueryUnderstanding
 import com.vanie.ai.python.VaniePythonBridge
+import com.vanie.ai.util.VanieResponseFormatter
 import java.util.Locale
 
 enum class ApiRouteCategory {
@@ -38,12 +44,13 @@ data class AgentResolution(
 )
 
 /**
- * Autonomous backend planner that decides per query between:
- * - Self-learned custom rules & fact memory (offline zero-latency)
+ * Autonomous backend planner that combines:
+ * - Semantic query understanding (Hinglish/slang normalization, follow-up resolution, intent guarding)
+ * - Personal profile & self-learned memory recall (before any web search)
  * - Offline device/NLP execution
- * - Tooler live API suite (Weather + AQI, Currency FX, Speed Test, IP Geo, DNS/Web, Barcode/ISBN, Dictionary, Radio, Specs)
- * - Multi-provider Online AI (personalized with learned user profile + live API tool telemetry)
- * - Free self-ranked knowledge fallbacks (Wikipedia Search/REST + DuckDuckGo)
+ * - Tooler live API suite (Weather + AQI, Currency FX, Speed Test, IP Geo, DNS/Web, Barcode/ISBN, Dictionary, Radio)
+ * - Multi-provider Online AI grounded in user personalization & live telemetry
+ * - Free knowledge resolution (Wikidata + relevance-ranked Wikipedia + DuckDuckGo)
  */
 class VanieAgentOrchestrator(
     private val onlineClient: VanieOnlineApiClient,
@@ -57,7 +64,33 @@ class VanieAgentOrchestrator(
         hasInternet: Boolean,
         history: List<ChatHistoryTurn>,
         deviceContextSummary: String,
-        nluActionResolver: (String) -> ActionCommand
+        nluActionResolver: (String) -> ActionCommand,
+        hasPendingDraftOrAlarm: Boolean = false
+    ): AgentResolution {
+        val rawResult = processQueryInternal(
+            query = query,
+            offlineNlp = offlineNlp,
+            settings = settings,
+            hasInternet = hasInternet,
+            history = history,
+            deviceContextSummary = deviceContextSummary,
+            nluActionResolver = nluActionResolver,
+            hasPendingDraftOrAlarm = hasPendingDraftOrAlarm
+        )
+        return rawResult.copy(
+            responseText = VanieResponseFormatter.sanitizeResponse(rawResult.responseText)
+        )
+    }
+
+    private fun processQueryInternal(
+        query: String,
+        offlineNlp: NlpResult,
+        settings: ApiSettingsSnapshot,
+        hasInternet: Boolean,
+        history: List<ChatHistoryTurn>,
+        deviceContextSummary: String,
+        nluActionResolver: (String) -> ActionCommand,
+        hasPendingDraftOrAlarm: Boolean
     ): AgentResolution {
         val clean = query.trim()
         val lower = clean.lowercase(Locale.US)
@@ -118,8 +151,62 @@ class VanieAgentOrchestrator(
             )
         }
 
-        // 3. Offline Hardware / Telephony Action Commands always execute locally at zero latency
-        if (offlineNlp.actionCommand != ActionCommand.NONE) {
+        // 3. Semantic Query Understanding & Disambiguation
+        val brainProfile = learningEngine.getProfileSnapshot()
+        val analysis = VanieQueryUnderstanding.analyze(
+            rawQuery = clean,
+            history = history,
+            userName = brainProfile.preferredName,
+            userCity = brainProfile.homeCity,
+            hasPendingDraftOrAlarm = hasPendingDraftOrAlarm
+        )
+
+        // Personal memory/profile questions MUST resolve locally before any web search
+        if (analysis.queryKind == QueryKind.PERSONAL_SELF && analysis.directSuggestedReply != null) {
+            return AgentResolution(
+                responseText = analysis.directSuggestedReply,
+                intent = "personal_self",
+                confidence = 1.0f,
+                sourceTag = "learned_memory",
+                apiUsed = "profile_memory"
+            )
+        }
+
+        // Greetings, pure acknowledgements, and assistant identity should NEVER be sent to Wikipedia
+        if (analysis.queryKind in setOf(
+                QueryKind.EMPTY,
+                QueryKind.GREETING,
+                QueryKind.ACKNOWLEDGEMENT,
+                QueryKind.ASSISTANT_IDENTITY
+            ) && analysis.directSuggestedReply != null
+        ) {
+            learningEngine.recordApiOutcome("offline_npu", true, 2L)
+            return AgentResolution(
+                responseText = analysis.directSuggestedReply,
+                intent = analysis.queryKind.name.lowercase(Locale.US),
+                confidence = 0.99f,
+                sourceTag = "offline_npu",
+                apiUsed = "semantic_nlu"
+            )
+        }
+
+        val providerEnum = ApiProvider.fromId(settings.provider)
+        val hasAiCredentials = settings.onlineAiEnabled &&
+            (settings.apiKey.isNotBlank() || providerEnum == ApiProvider.CUSTOM)
+
+        if (analysis.queryKind == QueryKind.CONVERSATIONAL && !hasAiCredentials && analysis.directSuggestedReply != null) {
+            learningEngine.recordApiOutcome("offline_npu", true, 2L)
+            return AgentResolution(
+                responseText = analysis.directSuggestedReply,
+                intent = "conversational",
+                confidence = 0.96f,
+                sourceTag = "offline_npu",
+                apiUsed = "semantic_nlu"
+            )
+        }
+
+        // 4. Offline Hardware / Telephony Actions (guarded so informational questions never trigger actions)
+        if (offlineNlp.actionCommand != ActionCommand.NONE && !analysis.isInformationalQuestion) {
             learningEngine.recordApiOutcome("offline_npu", true, 3L)
             return AgentResolution(
                 responseText = offlineNlp.responseText,
@@ -133,8 +220,9 @@ class VanieAgentOrchestrator(
             )
         }
 
-        // 4. Autonomous API Route Pre-Classification
-        val route = classifyApiRoute(clean, offlineNlp.intent)
+        // 5. Autonomous API Route Pre-Classification
+        val effectiveIntent = sanitizeOfflineIntent(offlineNlp.intent, analysis)
+        val route = classifyApiRoute(analysis.effectiveQuery, effectiveIntent)
         val isDedicatedToolRoute = route in setOf(
             ApiRouteCategory.AIR_QUALITY,
             ApiRouteCategory.WEATHER,
@@ -147,26 +235,28 @@ class VanieAgentOrchestrator(
             ApiRouteCategory.RADIO
         )
 
-        // 5. Deterministic Local Reasoning (math, unit conversions, time, date, social chit-chat)
-        if (!isDedicatedToolRoute && offlineNlp.intent !in escalatableIntents) {
+        // 6. Deterministic Local Reasoning (math, unit conversions, real time/date queries, entertainment)
+        val isDeterministicLocal = !isDedicatedToolRoute &&
+            effectiveIntent !in escalatableIntents &&
+            analysis.queryKind != QueryKind.FOLLOW_UP &&
+            (!analysis.isInformationalQuestion || effectiveIntent in verifiedLocalUtilityIntents)
+
+        if (isDeterministicLocal) {
             learningEngine.recordApiOutcome("offline_npu", true, 3L)
             return AgentResolution(
                 responseText = offlineNlp.responseText,
-                intent = offlineNlp.intent,
+                intent = effectiveIntent,
                 confidence = offlineNlp.confidence,
                 sourceTag = "offline_npu",
                 apiUsed = "offline_npu"
             )
         }
 
-        val providerEnum = ApiProvider.fromId(settings.provider)
-        val hasAiCredentials = settings.onlineAiEnabled &&
-            (settings.apiKey.isNotBlank() || providerEnum == ApiProvider.CUSTOM)
         val personalCtx = if (settings.autoPersonalizeEnabled) learningEngine.getPersonalContextPrompt() else ""
 
-        // Special offline-capable Tooler API: Currency FX works offline via cached rates even without internet
+        // Special offline-capable Tooler API: Currency FX works offline via cached rates
         if (route == ApiRouteCategory.CURRENCY && settings.toolerApisEnabled && !hasInternet) {
-            val cachedFx = toolerApis.fetchCurrencyConversion(clean)
+            val cachedFx = toolerApis.fetchCurrencyConversion(analysis.effectiveQuery)
             if (cachedFx.success) {
                 return AgentResolution(
                     responseText = cachedFx.reply,
@@ -179,7 +269,7 @@ class VanieAgentOrchestrator(
         }
 
         if (hasInternet) {
-            val toolResult = executeToolRouteIfEnabled(route, clean, settings)
+            val toolResult = executeToolRouteIfEnabled(route, analysis.effectiveQuery, settings)
             if (toolResult != null) {
                 learningEngine.recordApiOutcome(toolResult.apiId, toolResult.success, toolResult.latencyMs)
                 if (toolResult.success) {
@@ -201,7 +291,6 @@ class VanieAgentOrchestrator(
                             apiUsed = toolResult.apiId
                         )
                     } else {
-                        // Ground Online AI in live Tooler telemetry for personalized advice (e.g., outfit for weather, AQI advice)
                         val tAiStart = System.currentTimeMillis()
                         val aiRes = onlineClient.queryOnlineAi(
                             query = clean,
@@ -236,16 +325,26 @@ class VanieAgentOrchestrator(
                 }
             }
 
-            // 6. Open Questions / Coding / Device Specs / General Knowledge -> Personalized Online AI + Free Fallbacks
+            // 7. Open Questions / Coding / Follow-ups / General Knowledge -> Online AI (with optional live grounding) + Free Fallbacks
             if (hasAiCredentials) {
                 var optionalGrounding = ""
-                if (route == ApiRouteCategory.DEVICE_SPECS && settings.toolerApisEnabled) {
-                    val specRes = toolerApis.searchWikipediaTopic(clean)
+                if (settings.toolerApisEnabled && (
+                        route == ApiRouteCategory.DEVICE_SPECS ||
+                            analysis.knowledgeIntent in setOf(
+                                KnowledgeIntent.WHO_OFFICEHOLDER,
+                                KnowledgeIntent.WHO_FOUNDER,
+                                KnowledgeIntent.CAPITAL_OF
+                            )
+                        )
+                ) {
+                    val groundingQuery = analysis.searchTopic.ifBlank { analysis.effectiveQuery }
+                    val specRes = toolerApis.searchSmartKnowledge(groundingQuery)
                     if (specRes.success) {
                         learningEngine.recordApiOutcome(specRes.apiId, true, specRes.latencyMs)
                         optionalGrounding = specRes.rawContextForLlm
                     }
                 }
+
                 val tAiStart = System.currentTimeMillis()
                 val aiRes = onlineClient.queryOnlineAi(
                     query = clean,
@@ -259,8 +358,9 @@ class VanieAgentOrchestrator(
                 learningEngine.recordApiOutcome("online_ai", aiRes.success, aiLat)
 
                 if (aiRes.success && aiRes.reply.isNotBlank()) {
-                    val cmd = VaniePythonBridge.resolveExactActionTag(aiRes.action)
-                    if (settings.selfLearningEnabled && cmd == ActionCommand.NONE) {
+                    val rawCmd = VaniePythonBridge.resolveExactActionTag(aiRes.action)
+                    val cmd = if (analysis.isInformationalQuestion) ActionCommand.NONE else rawCmd
+                    if (settings.selfLearningEnabled && cmd == ActionCommand.NONE && analysis.queryKind != QueryKind.FOLLOW_UP) {
                         learningEngine.learnSuccessfulAnswer(clean, aiRes.reply, "online_ai")
                     }
                     return AgentResolution(
@@ -271,32 +371,34 @@ class VanieAgentOrchestrator(
                         targetName = aiRes.targetName,
                         messageBody = aiRes.messageBody,
                         sourceTag = "online_ai",
-                        apiUsed = "online_ai"
+                        apiUsed = if (optionalGrounding.isNotBlank()) "online_ai+grounding" else "online_ai"
                     )
                 }
 
-                // Online AI errored -> try free web fallbacks before surfacing error
-                if (settings.webFallbackEnabled) {
-                    val freeAns = runRankedFreeKnowledgeFallbacks(clean, settings)
+                // Online AI errored -> try free web fallbacks ONLY when query is genuinely searchable
+                if (settings.webFallbackEnabled && (analysis.isSearchableKnowledgeQuery || analysis.isInformationalQuestion)) {
+                    val freeAns = runRankedFreeKnowledgeFallbacks(analysis, settings)
                     if (freeAns != null) return freeAns
                 }
 
-                if (!aiRes.error.isNullOrBlank() && offlineNlp.intent == "general") {
+                if (!aiRes.error.isNullOrBlank()) {
                     return AgentResolution(
-                        responseText = "⚠️ ${aiRes.error}\n\n${offlineNlp.responseText}",
-                        intent = "general",
-                        confidence = 0.5f,
+                        responseText = "Cloud AI unavailable (${aiRes.error}). ${buildHonestClarificationReply(analysis)}",
+                        intent = "api_error_fallback",
+                        confidence = 0.55f,
                         sourceTag = "offline_npu",
                         apiUsed = "offline_fallback"
                     )
                 }
-            } else if (settings.webFallbackEnabled || settings.toolerApisEnabled) {
-                val freeAns = runRankedFreeKnowledgeFallbacks(clean, settings)
+            } else if ((settings.webFallbackEnabled || settings.toolerApisEnabled) &&
+                (analysis.isSearchableKnowledgeQuery || analysis.isInformationalQuestion)
+            ) {
+                val freeAns = runRankedFreeKnowledgeFallbacks(analysis, settings)
                 if (freeAns != null) return freeAns
             }
         }
 
-        // 7. Offline Learned Memory Recall (answers previously learned questions even offline!)
+        // 8. Offline Learned Memory Recall (answers previously learned questions even offline!)
         val learnedRecall = learningEngine.recallLearnedAnswer(clean)
         if (learnedRecall != null) {
             val personalized = learningEngine.personalizeReply(
@@ -305,7 +407,7 @@ class VanieAgentOrchestrator(
                 settings.autoPersonalizeEnabled
             )
             return AgentResolution(
-                responseText = "$personalized\n\n_(Recalled offline from VANIE Self-Learning Brain 🧠)_",
+                responseText = personalized,
                 intent = "learned_recall",
                 confidence = 0.88f,
                 sourceTag = "learned_memory",
@@ -313,13 +415,49 @@ class VanieAgentOrchestrator(
             )
         }
 
+        // 9. Honest, mature fallback (avoid returning irrelevant canned Python fluff for real questions)
+        val fallbackReply = if (analysis.isInformationalQuestion || analysis.queryKind == QueryKind.OPEN_CHAT || analysis.queryKind == QueryKind.FOLLOW_UP) {
+            buildHonestClarificationReply(analysis)
+        } else {
+            offlineNlp.responseText
+        }
+
         return AgentResolution(
-            responseText = offlineNlp.responseText,
-            intent = offlineNlp.intent,
+            responseText = fallbackReply,
+            intent = effectiveIntent,
             confidence = offlineNlp.confidence,
             sourceTag = "offline_npu",
             apiUsed = "offline_npu"
         )
+    }
+
+    private fun sanitizeOfflineIntent(rawIntent: String, analysis: QueryAnalysis): String {
+        if (!analysis.isInformationalQuestion) return rawIntent
+        // Protect informational questions from being hijacked by loose keyword hits
+        val hijackProne = setOf(
+            "general", "time", "date", "age_calc", "system_specs", "math",
+            "food_tea", "friendship", "hobbies", "music_movies", "study_work",
+            "emotions_happy", "emotions_sad", "emotions_stressed", "emotions_angry", "emotions_bored",
+            "science_space", "tech_ai", "vanie_identity", "vanie", "battery_status", "battery",
+            "location_info", "make_call", "send_whatsapp", "send_sms", "app_launch", "launch_app"
+        )
+        return if (rawIntent in hijackProne) "general" else rawIntent
+    }
+
+    private fun buildHonestClarificationReply(analysis: QueryAnalysis): String {
+        return if (analysis.language == DetectedLanguage.HINGLISH) {
+            if (analysis.isInformationalQuestion) {
+                "Is sawaal ka verified answer abhi offline ya free search se nahi mil paya. Behtar aur detailed jawab ke liye AI Brain & API Setup me apni API key add karein, ya sawaal ko thoda clear likhein."
+            } else {
+                "Main aapki baat poori tarah samajh nahi paayi. Kripya thoda clear likhein ki aap kya poochna ya karwana chahte hain."
+            }
+        } else {
+            if (analysis.isInformationalQuestion) {
+                "I couldn't find a verified answer for that via offline or free lookup. Add an AI API key in Chat Controls -> AI Brain & API Setup for full answers, or try rephrasing your question more specifically."
+            } else {
+                "Could you clarify what you need help with? You can ask a specific question, use a live utility (weather, currency, dictionary), or give a device command."
+            }
+        }
     }
 
     private fun executeToolRouteIfEnabled(
@@ -347,17 +485,51 @@ class VanieAgentOrchestrator(
         }
     }
 
-    private fun runRankedFreeKnowledgeFallbacks(query: String, settings: ApiSettingsSnapshot): AgentResolution? {
+    private fun runRankedFreeKnowledgeFallbacks(
+        analysis: QueryAnalysis,
+        settings: ApiSettingsSnapshot
+    ): AgentResolution? {
+        val searchQuery = when {
+            analysis.queryKind == QueryKind.FOLLOW_UP && !analysis.followUpTopic.isNullOrBlank() ->
+                analysis.followUpTopic
+            analysis.searchTopic.isNotBlank() -> analysis.searchTopic
+            else -> analysis.effectiveQuery
+        }
+        if (searchQuery.isBlank()) return null
+
+        // Structured factual questions (PM, President, CEO, Capital, Founder) always prioritize Wikidata + Multi-Candidate Wikipedia
+        if (analysis.knowledgeIntent in setOf(
+                KnowledgeIntent.WHO_OFFICEHOLDER,
+                KnowledgeIntent.WHO_FOUNDER,
+                KnowledgeIntent.CAPITAL_OF
+            ) && (settings.toolerApisEnabled || settings.webFallbackEnabled)
+        ) {
+            val smartRes = toolerApis.searchSmartKnowledge(analysis.effectiveQuery)
+            learningEngine.recordApiOutcome(smartRes.apiId, smartRes.success, smartRes.latencyMs)
+            if (smartRes.success && smartRes.reply.isNotBlank()) {
+                if (settings.selfLearningEnabled) {
+                    learningEngine.learnSuccessfulAnswer(analysis.rawQuery, smartRes.reply, "web_api")
+                }
+                return AgentResolution(
+                    responseText = smartRes.reply,
+                    intent = "web_api",
+                    confidence = 0.90f,
+                    sourceTag = "web_api",
+                    apiUsed = smartRes.apiId
+                )
+            }
+        }
+
         val ranked = learningEngine.rankCandidatesBySelfScore(listOf("ddg_instant", "wiki_specs"))
         for (candidate in ranked) {
             if (candidate == "ddg_instant" && settings.webFallbackEnabled) {
                 val start = System.currentTimeMillis()
-                val res = onlineClient.fetchInstantKnowledge(query)
+                val res = onlineClient.fetchInstantKnowledge(searchQuery)
                 val lat = System.currentTimeMillis() - start
                 learningEngine.recordApiOutcome("ddg_instant", res.success, lat)
                 if (res.success && res.reply.isNotBlank()) {
-                    if (settings.selfLearningEnabled) {
-                        learningEngine.learnSuccessfulAnswer(query, res.reply, "web_api")
+                    if (settings.selfLearningEnabled && analysis.queryKind != QueryKind.FOLLOW_UP) {
+                        learningEngine.learnSuccessfulAnswer(analysis.rawQuery, res.reply, "web_api")
                     }
                     return AgentResolution(
                         responseText = res.reply,
@@ -368,18 +540,18 @@ class VanieAgentOrchestrator(
                     )
                 }
             } else if (candidate == "wiki_specs" && (settings.toolerApisEnabled || settings.webFallbackEnabled)) {
-                val res = toolerApis.searchWikipediaTopic(query)
+                val res = toolerApis.searchSmartKnowledge(analysis.effectiveQuery)
                 learningEngine.recordApiOutcome(res.apiId, res.success, res.latencyMs)
                 if (res.success && res.reply.isNotBlank()) {
-                    if (settings.selfLearningEnabled) {
-                        learningEngine.learnSuccessfulAnswer(query, res.reply, "web_api")
+                    if (settings.selfLearningEnabled && analysis.queryKind != QueryKind.FOLLOW_UP) {
+                        learningEngine.learnSuccessfulAnswer(analysis.rawQuery, res.reply, "web_api")
                     }
                     return AgentResolution(
                         responseText = res.reply,
                         intent = "web_api",
                         confidence = 0.85f,
                         sourceTag = "web_api",
-                        apiUsed = "wiki_specs"
+                        apiUsed = res.apiId
                     )
                 }
             }
@@ -389,6 +561,7 @@ class VanieAgentOrchestrator(
 
     companion object {
         private val escalatableIntents = setOf("general", "weather", "science_space", "tech_ai", "study_work")
+        private val verifiedLocalUtilityIntents = setOf("math", "conversion", "time", "date", "day_night_phase", "age_calc")
         private val cacheableToolRoutes = setOf(ApiRouteCategory.DICTIONARY, ApiRouteCategory.BARCODE_BOOK, ApiRouteCategory.DNS_WEB, ApiRouteCategory.DEVICE_SPECS)
 
         fun classifyApiRoute(query: String, offlineIntent: String): ApiRouteCategory {
@@ -398,7 +571,9 @@ class VanieAgentOrchestrator(
                 return ApiRouteCategory.AIR_QUALITY
             }
             if (offlineIntent == "weather" || Regex("\\b(weather|mausam|mosam|rain|barish|temperature|humidity|forecast)\\b").containsMatchIn(lower)) {
-                return ApiRouteCategory.WEATHER
+                if (!Regex("\\b(acid rain|weathering)\\b").containsMatchIn(lower)) {
+                    return ApiRouteCategory.WEATHER
+                }
             }
             if (Regex("\\b(usd|inr|eur|gbp|jpy|aed|currency|exchange rate|dollar rate|forex|dollar to|rupee to|euro to|pound to)\\b").containsMatchIn(lower) ||
                 Regex("\\d+\\s*(dollars?|rupees?|rupay|euros?|pounds?|yen|dirhams?|usd|inr|eur|gbp|aed)").containsMatchIn(lower)
@@ -408,7 +583,7 @@ class VanieAgentOrchestrator(
             if (Regex("\\b(speed test|internet speed|wifi speed|download speed|bandwidth|ping test|mbps|net speed)\\b").containsMatchIn(lower)) {
                 return ApiRouteCategory.NET_SPEED
             }
-            if (Regex("\\b(my ip|public ip|ip address|isp info|where am i|mera ip|kahan hoon)\\b").containsMatchIn(lower)) {
+            if (Regex("\\b(my ip|public ip|ip address|isp info|mera ip)\\b").containsMatchIn(lower)) {
                 return ApiRouteCategory.IP_GEO
             }
             if ((Regex("\\b(dns|whois|check|website|site|domain|analyze|status)\\b").containsMatchIn(lower) &&

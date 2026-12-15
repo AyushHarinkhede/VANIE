@@ -43,6 +43,7 @@ import com.vanie.ai.ui.screens.ChatScreen
 import com.vanie.ai.ui.theme.VANIETheme
 import com.vanie.ai.util.VanieChatStorage
 import com.vanie.ai.util.VanieHaptics
+import com.vanie.ai.util.VanieResponseFormatter
 import com.vanie.ai.util.VanieTtsUtils
 import com.vanie.ai.util.VanieUserProfile
 import kotlinx.coroutines.Dispatchers
@@ -147,6 +148,13 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         )
         userProfileState.value = mergedProfile
         apiSettingsState.value = apiConfig.load()
+        if (mergedProfile.name != "Friend" || mergedProfile.city.isNotBlank() || mergedProfile.bio.isNotBlank()) {
+            selfLearningEngine.updateUserProfile(
+                name = if (mergedProfile.name == "Friend") "" else mergedProfile.name,
+                city = mergedProfile.city,
+                bio = mergedProfile.bio
+            )
+        }
 
         val savedMessages = VanieChatStorage.loadMessages(this)
         chatMessages.clear()
@@ -192,6 +200,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     "Volume ${deviceController.getVolumePercent()}%, " +
                     "Torch ${if (deviceController.isTorchEnabled()) "ON" else "OFF"}"
 
+                val hasPending = VanieAlarmState.isWaitingForAmPm || telephonyController.hasPendingDraft()
                 val resolution = agentOrchestrator.processQuery(
                     query = query,
                     offlineNlp = pyResult,
@@ -199,7 +208,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     hasInternet = hasInternet,
                     history = historyCopy,
                     deviceContextSummary = deviceCtx,
-                    nluActionResolver = { desc -> pythonBridge.inferActionCommand(desc) }
+                    nluActionResolver = { desc -> pythonBridge.inferActionCommand(desc) },
+                    hasPendingDraftOrAlarm = hasPending
                 )
 
                 var finalResponse = resolution.responseText
@@ -216,6 +226,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                         }
                     } catch (e: Exception) {
                         e.printStackTrace()
+                    }
+                    finalResponse = VanieResponseFormatter.sanitizeResponse(finalResponse).ifBlank {
+                        "Done."
                     }
 
                     synchronized(aiChatHistory) {

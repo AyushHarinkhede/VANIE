@@ -93,8 +93,8 @@ fun VanieUserProfileSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp),
-        containerColor = Color(0xFF0A0D1C),
-        scrimColor = Color.Black.copy(alpha = 0.65f)
+        containerColor = Color(0xFF060711),
+        scrimColor = Color.Black.copy(alpha = 0.72f)
     ) {
         Column(
             modifier = Modifier
@@ -236,8 +236,8 @@ fun VanieChatControlsSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp),
-        containerColor = Color(0xFF0A0D1C),
-        scrimColor = Color.Black.copy(alpha = 0.65f)
+        containerColor = Color(0xFF060711),
+        scrimColor = Color.Black.copy(alpha = 0.72f)
     ) {
         Column(
             modifier = Modifier

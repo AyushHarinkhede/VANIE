@@ -217,6 +217,10 @@ class VanieNlpEngine(private val context: Context) {
             )
         }
 
+        val isQuestion = Regex("(?i)^(?:who|who's|what|what's|why|how|when|where|which|explain|define)\\b").containsMatchIn(cleanInput) ||
+            Regex("(?i)\\b(?:kaun hai|kya hai|kya hota|kyun|kaise|ke baare mein|full form|matlab)\\b").containsMatchIn(lower) ||
+            cleanInput.endsWith("?")
+
         // 3. Multi-Variation Natural Language Intent Matcher
         when {
             // Brightness vs Torch / Flashlight variations
@@ -256,7 +260,7 @@ class VanieNlpEngine(private val context: Context) {
             (lower.contains("volume") || lower.contains("sound")) && Regex("\\d+").containsMatchIn(lower) -> bestIntent = "set_volume"
             lower.contains("volume up") || lower.contains("increase volume") || lower.contains("awaaz badhao") || lower.contains("volume badhao") -> bestIntent = "volume_up"
             lower.contains("volume down") || lower.contains("decrease volume") || lower.contains("awaaz kam") || lower.contains("volume kam") -> bestIntent = "volume_down"
-            lower.contains("mute") -> bestIntent = "volume_mute"
+            Regex("\\bmute\\b").containsMatchIn(lower) -> bestIntent = "volume_mute"
 
             // Bluetooth ON variations
             lower.contains("bluetooth on") || lower.contains("turn on bluetooth") || lower.contains("enable bluetooth") ||
@@ -267,8 +271,8 @@ class VanieNlpEngine(private val context: Context) {
             lower.contains("bt off") || lower.contains("bluetooth band") || lower.contains("bluetooth stop") -> bestIntent = "bluetooth_off"
 
             // GPS / Location variations
-            lower.contains("location") || lower.contains("gps") || lower.contains("my location") ||
-            lower.contains("track location") || lower.contains("gps on") || lower.contains("rasta") -> bestIntent = "location_info"
+            !isQuestion && (lower.contains("my location") || lower.contains("track location") ||
+            lower.contains("gps on") || lower.contains("open location") || lower.contains("gps settings")) -> bestIntent = "location_info"
 
             // Sound Modes & DND (with synonyms like quiet mode, shh mode, do not disturb)
             lower.contains("silent mode") || lower.contains("phone silent") || lower.contains("silent chalu") ||
@@ -289,7 +293,7 @@ class VanieNlpEngine(private val context: Context) {
 
             // Network & Phone Info queries
             lower.contains("network type") || lower.contains("network info") || lower.contains("sim info") ||
-            lower.contains("operator") || lower.contains("5g") || lower.contains("4g") || lower.contains("carrier") -> bestIntent = "get_network_info"
+            lower.contains("operator") || lower.contains("carrier") -> bestIntent = "get_network_info"
 
             // Battery Detailed Info queries
             lower.contains("battery percentage") || lower.contains("charge percent") || lower.contains("kitni charge") ||
@@ -300,47 +304,46 @@ class VanieNlpEngine(private val context: Context) {
             lower.contains("cut call") || lower.contains("reject call") || lower.contains("end call") || lower.contains("call kato") -> bestIntent = "reject_call"
 
             // WhatsApp Voice Call vs Normal Cellular Call
-            lower.contains("whatsapp call") || lower.contains("call on whatsapp") || lower.contains("whatsapp se call") ||
-            (lower.contains("call ") && lower.contains("whatsapp")) -> bestIntent = "send_whatsapp_call"
+            !isQuestion && (lower.contains("whatsapp call") || lower.contains("call on whatsapp") || lower.contains("whatsapp se call") ||
+            (lower.contains("call ") && lower.contains("whatsapp"))) -> bestIntent = "send_whatsapp_call"
 
-            lower.contains("call ") || lower.contains("dial ") || lower.contains("phone karo") ||
-            lower.contains("call lagaao") || lower.contains("call lagao") || lower.contains("milaao") -> bestIntent = "make_call"
+            !isQuestion && (Regex("^\\s*(?:please\\s+)?(?:call|dial)\\s+\\w+").containsMatchIn(lower) || lower.contains("phone karo") ||
+            lower.contains("call lagaao") || lower.contains("call lagao") || lower.contains("milaao")) -> bestIntent = "make_call"
 
-            lower.contains("whatsapp") || lower.contains("whatsapp karo") || lower.contains("message on whatsapp") -> bestIntent = "send_whatsapp"
-            lower.contains("text ") || lower.contains("sms ") || lower.contains("message karo") -> bestIntent = "send_sms"
+            !isQuestion && (lower.contains("send whatsapp") || lower.contains("whatsapp karo") || lower.contains("message on whatsapp") || lower.contains("whatsapp bhejo")) -> bestIntent = "send_whatsapp"
+            !isQuestion && (Regex("^\\s*(?:send\\s+)?(?:text|sms)\\s+").containsMatchIn(lower) || lower.contains("sms bhejo") || lower.contains("message karo")) -> bestIntent = "send_sms"
 
             // App Launcher ("open <app>", "launch <app>", "<app> kholo")
-            lower.startsWith("open ") || lower.startsWith("launch ") || lower.contains("kholo") || lower.contains("खोलो") -> bestIntent = "launch_app"
+            !isQuestion && (lower.startsWith("open ") || lower.startsWith("launch ") || lower.contains("kholo") || lower.contains("खोलो")) -> bestIntent = "launch_app"
 
             // Status & Info
-            lower.contains("battery") || lower.contains("charge") || lower.contains("kitni battery") -> bestIntent = "battery"
-            lower.contains("notification") || lower.contains("read message") || lower.contains("unread") -> bestIntent = "notification_read"
-            lower.contains("brightness") || lower.contains("screen light") || lower.contains("brighten") -> bestIntent = "brightness"
-            
+            !isQuestion && (lower.contains("battery") || lower.contains("kitni battery")) -> bestIntent = "battery"
+            lower.contains("unread notification") || lower.contains("read notification") || lower.contains("read message") -> bestIntent = "notification_read"
+
             // AM / PM Confirmation State
-            VanieAlarmState.isWaitingForAmPm && (lower.contains("am") || lower.contains("subah") || lower.contains("morning")) -> bestIntent = "confirm_alarm_am"
-            VanieAlarmState.isWaitingForAmPm && (lower.contains("pm") || lower.contains("shaam") || lower.contains("raat") || lower.contains("evening") || lower.contains("night") || lower.contains("dopahar")) -> bestIntent = "confirm_alarm_pm"
+            VanieAlarmState.isWaitingForAmPm && (Regex("\\b(am|subah|morning)\\b").containsMatchIn(lower)) -> bestIntent = "confirm_alarm_am"
+            VanieAlarmState.isWaitingForAmPm && (Regex("\\b(pm|shaam|raat|evening|night|dopahar)\\b").containsMatchIn(lower)) -> bestIntent = "confirm_alarm_pm"
 
             // Alarm, Timer, Stopwatch, Task intents
-            lower.contains("alarm") || lower.contains("अलार्म") || (lower.contains("baje") && lower.contains("laga")) -> bestIntent = "set_alarm"
-            lower.contains("timer") || lower.contains("टाइमर") -> bestIntent = "set_timer"
-            lower.contains("stopwatch") || lower.contains("स्टॉपवॉच") -> bestIntent = "stopwatch"
-            lower.contains("task") || lower.contains("remind") || lower.contains("yaad") || lower.contains("to do") -> bestIntent = "task"
+            !isQuestion && (lower.contains("alarm") || lower.contains("अलार्म") || (lower.contains("baje") && lower.contains("laga"))) -> bestIntent = "set_alarm"
+            !isQuestion && (lower.contains("timer") || lower.contains("टाइमर")) -> bestIntent = "set_timer"
+            !isQuestion && (lower.contains("stopwatch") || lower.contains("स्टॉपवॉच")) -> bestIntent = "stopwatch"
+            !isQuestion && (lower.contains("add task") || lower.contains("show task") || lower.contains("clear task") || lower.contains("remind me") || lower.contains("yaad dilana")) -> bestIntent = "task"
 
-            // Conversational & Fun
-            lower.contains("hi") || lower.contains("hello") || lower.contains("hey") || lower.contains("namaste") -> bestIntent = "greeting"
-            lower.contains("who made") || lower.contains("banaya") || lower.contains("creator") || lower.contains("manufacturer") || lower.contains("developer") || lower.contains("full form") || lower.contains("who are you") || lower.contains("what is vanie") || lower.contains("vanie") -> bestIntent = "vanie"
-            lower.contains("joke") || lower.contains("majak") || lower.contains("hansaao") -> bestIntent = "joke"
-            lower.contains("riddle") || lower.contains("paheli") -> bestIntent = "riddle"
-            lower.contains("quote") || lower.contains("motivation") -> bestIntent = "motivation"
-            lower.contains("thanks") || lower.contains("thank you") || lower.contains("dhanyawad") -> bestIntent = "thanks"
-            lower.contains("bye") || lower.contains("goodbye") || lower.contains("alvida") -> bestIntent = "bye"
+            // Conversational & Fun (strict word boundaries — NEVER substring match "hi" inside "which"/"history"!)
+            Regex("^\\s*(?:h+i+|h+e+l+o+|h+e+y+|hlo|hlw|namaste|namaskar)(?:\\s+vanie)?[!.,?\\s]*$").matches(lower) -> bestIntent = "greeting"
+            Regex("\\b(who are you|tum kaun ho|aap kaun ho|what is vanie|who made you|tumhe kisne banaya|ayush harinkhede)\\b").containsMatchIn(lower) -> bestIntent = "vanie"
+            !isQuestion && Regex("\\b(joke|chutkula|majak|hansaao)\\b").containsMatchIn(lower) -> bestIntent = "joke"
+            !isQuestion && Regex("\\b(riddle|paheli)\\b").containsMatchIn(lower) -> bestIntent = "riddle"
+            !isQuestion && Regex("\\b(quote|motivation)\\b").containsMatchIn(lower) -> bestIntent = "motivation"
+            Regex("^\\s*(?:thanks|thank you|thanku|thx|dhanyawad|shukriya)[!.,?\\s]*$").matches(lower) -> bestIntent = "thanks"
+            Regex("^\\s*(?:bye|byee|goodbye|alvida|see you)[!.,?\\s]*$").matches(lower) -> bestIntent = "bye"
         }
 
         var actionCommand = ActionCommand.NONE
         var targetName: String? = null
         var messageBody: String? = null
-        var responseText = ""
+        var responseText: String
 
         when (bestIntent) {
             "torch_on" -> {
@@ -561,15 +564,17 @@ class VanieNlpEngine(private val context: Context) {
                     else -> {
                         actionCommand = ActionCommand.ADD_TASK
                         val taskText = cleanInput.replace(Regex("(?i)(add|task|remind me to|remind|yaad dilana|to do)"), "").trim()
-                        targetName = if (taskText.isNotEmpty()) taskText else cleanInput
-                        responseText = com.vanie.ai.control.VanieTaskManager.addTask(targetName!!)
+                        val addedTask = taskText.ifEmpty { cleanInput }
+                        targetName = addedTask
+                        responseText = VanieTaskManager.addTask(addedTask)
                     }
                 }
             }
             "launch_app" -> {
                 actionCommand = ActionCommand.LAUNCH_APP
-                targetName = extractAppName(cleanInput)
-                responseText = "Opening ${targetName ?: "application"}..."
+                val extractedApp = extractAppName(cleanInput)
+                targetName = extractedApp
+                responseText = "Opening $extractedApp..."
             }
             "make_call" -> {
                 actionCommand = ActionCommand.MAKE_CALL
@@ -625,23 +630,16 @@ class VanieNlpEngine(private val context: Context) {
                 responseText = "Hello! I am VANIE (Virtual Agent of Neural Integrated Engine). How can I assist you today?"
             }
             "vanie" -> {
-                responseText = "🤖 Main VANIE (Virtual Agent of Neural Integrated Engine) hoon! ✨\n👤 Mujhe mere creator Ayush Harinkhede ne design aur build kiya hai! 🚀💖 Main aapki offline hardware control, calls, messages, calculations, aur daily chit-chat me madad kar sakti hoon! 🌸"
+                responseText = "I am **VANIE** (Virtual Agent of Neural Integrated Engine), designed and built by **Ayush Harinkhede**. I help with device controls, calls, messages, utilities, and answering questions."
             }
             "thanks" -> {
-                responseText = "You're very welcome!"
+                responseText = "You're welcome."
             }
             "bye" -> {
-                responseText = "Goodbye! Have a great day!"
+                responseText = "Goodbye. Reach out anytime you need help."
             }
             else -> {
-                val politeDenials = listOf(
-                    "Aww, mujhe abhi iske baare me nahi pata ji! Main abhi seekh rahi hoon! 🌸✨",
-                    "Yeh jankari mere paas abhi nahi hai, par main jald hi ise samajhna sikh lungi! 💖",
-                    "Oops! Is vishay par mujhe zyada idea nahi hai. Kya main kisi aur chiz me madad karun? 😊",
-                    "Arey, mujhe iske baare me abhi nahi pata! Par main har din nayi baatein sikh rahi hoon! 🚀✨",
-                    "Mafi chahti hoon, yeh mere offline knowledge base me abhi nahi hai ji! 🌸"
-                )
-                responseText = politeDenials.random()
+                responseText = "Could you clarify what you'd like help with? You can ask a question, check a live utility, or give a device command."
             }
         }
 

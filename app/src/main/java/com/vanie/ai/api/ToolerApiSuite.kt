@@ -3,8 +3,11 @@ package com.vanie.ai.api
 import android.content.Context
 import android.content.SharedPreferences
 import com.google.gson.Gson
+import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.google.gson.reflect.TypeToken
+import com.vanie.ai.nlp.KnowledgeIntent
+import com.vanie.ai.nlp.VanieQueryUnderstanding
 import java.net.URLEncoder
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -190,11 +193,11 @@ class ToolerApiSuite(
         if (weatherParsed != null || aqiParsed != null) {
             val combined = buildString {
                 if (includeAqiFocus && aqiParsed != null) {
-                    append("🌫️ **Air Quality ($displayLabel):**\n$aqiParsed")
-                    if (weatherParsed != null) append("\n\n🌤️ **Weather:**\n$weatherParsed")
+                    append("**Air Quality ($displayLabel):**\n$aqiParsed")
+                    if (weatherParsed != null) append("\n\n**Weather:**\n$weatherParsed")
                 } else {
-                    if (weatherParsed != null) append("🌤️ **Live Weather ($displayLabel):**\n$weatherParsed")
-                    if (aqiParsed != null) append("\n🌫️ **Air Quality:** $aqiParsed")
+                    if (weatherParsed != null) append("**Live Weather ($displayLabel):**\n$weatherParsed")
+                    if (aqiParsed != null) append("\n**Air Quality:** $aqiParsed")
                 }
             }
             return ToolApiResult(
@@ -293,7 +296,7 @@ class ToolerApiSuite(
         val formattedOut = String.format(Locale.US, "%,.2f", converted)
         val unitRate = String.format(Locale.US, "%.4f", toRate / fromRate)
         val cacheNote = if (fromCache) " (cached ${fxCache.getUpdatedAt() ?: "offline"})" else " (Live FX)"
-        val text = "💱 **Currency Exchange$cacheNote:**\n" +
+        val text = "**Currency Exchange$cacheNote:**\n" +
             "**${formatAmount(parsedReq.amount)} ${parsedReq.fromCode} = $formattedOut ${parsedReq.toCode}**\n" +
             "Rate: 1 ${parsedReq.fromCode} = $unitRate ${parsedReq.toCode}"
 
@@ -339,17 +342,17 @@ class ToolerApiSuite(
         val ipLine = Regex("ip=([^\r\n]+)").find(traceResp.body)?.groupValues?.getOrNull(1) ?: ""
 
         val quality = when {
-            mbps >= 50 -> "Ultra Fast 🚀"
-            mbps >= 15 -> "Fast & Smooth ⚡"
-            mbps >= 5 -> "Good 👍"
-            else -> "Moderate / Slow 📶"
+            mbps >= 50 -> "Ultra Fast"
+            mbps >= 15 -> "Fast & Smooth"
+            mbps >= 5 -> "Good"
+            else -> "Moderate / Slow"
         }
 
         val reply = buildString {
-            append("⚡ **Live Internet Speed Diagnostics:**\n")
-            append("📥 Download: **${String.format(Locale.US, "%.2f", mbps)} Mbps** ($quality)\n")
-            append("📡 Cloudflare Ping: **${pingMs} ms** (Node: $colo)")
-            if (ipLine.isNotBlank()) append("\n🌐 Public Edge IP: `$ipLine`")
+            append("**Live Internet Speed Diagnostics:**\n")
+            append("• Download: **${String.format(Locale.US, "%.2f", mbps)} Mbps** ($quality)\n")
+            append("• Cloudflare Ping: **${pingMs} ms** (Node: $colo)")
+            if (ipLine.isNotBlank()) append("\n• Public Edge IP: `$ipLine`")
         }
 
         return ToolApiResult(
@@ -404,13 +407,13 @@ class ToolerApiSuite(
         }
 
         val reply = buildString {
-            append("🌐 **Domain & Website Analysis (`$cleanDomain`):**\n")
+            append("**Domain & Website Analysis (`$cleanDomain`):**\n")
             if (dnsIps.isNotEmpty()) {
-                append("🔢 DNS A Records: `${dnsIps.joinToString(", ")}`\n")
+                append("• DNS A Records: `${dnsIps.joinToString(", ")}`\n")
             }
             if (siteMeta != null) {
-                if (siteMeta.title.isNotBlank()) append("📄 Title: **${siteMeta.title}**\n")
-                if (siteMeta.description.isNotBlank()) append("ℹ️ Summary: ${siteMeta.description.take(220)}")
+                if (siteMeta.title.isNotBlank()) append("• Title: **${siteMeta.title}**\n")
+                if (siteMeta.description.isNotBlank()) append("• Summary: ${siteMeta.description.take(220)}")
             }
         }.trim()
 
@@ -583,9 +586,8 @@ class ToolerApiSuite(
             }
         }
 
-        // Tooler's curated fallback stations (from fm_radio_screen.dart)
         val curated = """
-            📻 **Curated Live FM / Internet Radio Stations (Tooler Directory):**
+            **Curated Live FM / Internet Radio Stations:**
             • **BBC World Service** — News & Global Talk
             • **SomaFM Groove Salad** — Ambient / Chill Beats
             • **Nightride FM** — Synthwave / Focus
@@ -602,37 +604,173 @@ class ToolerApiSuite(
         )
     }
 
+    fun searchSmartKnowledge(query: String): ToolApiResult {
+        val start = System.currentTimeMillis()
+        val analysis = VanieQueryUnderstanding.analyze(query)
+
+        if (!analysis.isSearchableKnowledgeQuery && !analysis.isInformationalQuestion) {
+            return ToolApiResult(
+                success = false,
+                apiId = "wiki_specs",
+                apiLabel = "Knowledge Graph + Wikipedia",
+                reply = "",
+                sourceTag = "web_api",
+                latencyMs = System.currentTimeMillis() - start,
+                error = "Query is conversational or lacks a clear search topic."
+            )
+        }
+
+        // 1. Structured factual lookup via Wikidata for role/officeholder, founder, or capital questions
+        if (analysis.knowledgeIntent in setOf(
+                KnowledgeIntent.WHO_OFFICEHOLDER,
+                KnowledgeIntent.WHO_FOUNDER,
+                KnowledgeIntent.CAPITAL_OF
+            )
+        ) {
+            val wikidataAns = resolveFactViaWikidata(
+                searchTopic = analysis.searchTopic.ifBlank { query },
+                targetEntity = analysis.targetEntity,
+                intent = analysis.knowledgeIntent
+            )
+            if (wikidataAns != null) {
+                return ToolApiResult(
+                    success = true,
+                    apiId = "wikidata_fact",
+                    apiLabel = "Wikidata + Wikipedia",
+                    reply = wikidataAns,
+                    sourceTag = "web_api",
+                    rawContextForLlm = wikidataAns,
+                    latencyMs = System.currentTimeMillis() - start
+                )
+            }
+        }
+
+        // 2. Multi-candidate relevance-scored Wikipedia search (rejecting disambiguations and off-topic hits)
+        return searchWikipediaTopic(analysis.searchTopic.ifBlank { query })
+    }
+
+    private fun resolveFactViaWikidata(
+        searchTopic: String,
+        targetEntity: String,
+        intent: KnowledgeIntent
+    ): String? {
+        val lookupTarget = when (intent) {
+            KnowledgeIntent.CAPITAL_OF, KnowledgeIntent.WHO_FOUNDER -> targetEntity.ifBlank { searchTopic }
+            KnowledgeIntent.WHO_OFFICEHOLDER -> searchTopic
+            else -> searchTopic
+        }.trim()
+        if (lookupTarget.isBlank()) return null
+
+        val searchUrl = "https://www.wikidata.org/w/api.php?action=wbsearchentities" +
+            "&search=${URLEncoder.encode(lookupTarget, "UTF-8")}&language=en&format=json&limit=3"
+        val searchResp = transport.execute(searchUrl, "GET", jsonHeaders, null)
+        if (searchResp.statusCode !in 200..299) return null
+
+        val candidateIds = parseWikidataSearchIds(searchResp.body)
+        if (candidateIds.isEmpty()) return null
+
+        val propertyPriority = when (intent) {
+            KnowledgeIntent.WHO_OFFICEHOLDER -> listOf("P1308", "P169", "P6", "P35", "P1037")
+            KnowledgeIntent.WHO_FOUNDER -> listOf("P112", "P170", "P50", "P61")
+            KnowledgeIntent.CAPITAL_OF -> listOf("P36")
+            else -> emptyList()
+        }
+
+        for (qid in candidateIds) {
+            val entityUrl = "https://www.wikidata.org/w/api.php?action=wbgetentities" +
+                "&ids=${URLEncoder.encode(qid, "UTF-8")}&props=claims|labels|descriptions&languages=en&format=json"
+            val entityResp = transport.execute(entityUrl, "GET", jsonHeaders, null)
+            if (entityResp.statusCode !in 200..299) continue
+
+            val targetQids = extractWikidataClaimEntityIds(entityResp.body, qid, propertyPriority)
+            if (targetQids.isEmpty()) continue
+
+            val answerQid = targetQids.first()
+            val labelUrl = "https://www.wikidata.org/w/api.php?action=wbgetentities" +
+                "&ids=${URLEncoder.encode(answerQid, "UTF-8")}&props=labels|descriptions&languages=en&format=json"
+            val labelResp = transport.execute(labelUrl, "GET", jsonHeaders, null)
+            if (labelResp.statusCode !in 200..299) continue
+
+            val resolved = parseWikidataEntityLabelAndDesc(labelResp.body, answerQid) ?: continue
+            val (answerName, answerDesc) = resolved
+
+            // Optionally enrich with a brief Wikipedia sentence on the resolved entity
+            val slug = URLEncoder.encode(answerName.replace(" ", "_"), "UTF-8").replace("+", "%20")
+            val sumResp = transport.execute(
+                "https://en.wikipedia.org/api/rest_v1/page/summary/$slug",
+                "GET",
+                jsonHeaders,
+                null
+            )
+            val extraSummary = if (sumResp.statusCode in 200..299) {
+                VanieOnlineApiClient.parseWikipediaSummary(sumResp.body)
+            } else null
+
+            return buildString {
+                when (intent) {
+                    KnowledgeIntent.WHO_OFFICEHOLDER -> append("**$answerName** is the current $searchTopic.")
+                    KnowledgeIntent.CAPITAL_OF -> append("The capital of $lookupTarget is **$answerName**.")
+                    KnowledgeIntent.WHO_FOUNDER -> append("**$answerName** is associated with creating/founding $lookupTarget.")
+                    else -> append("**$answerName**")
+                }
+                if (!extraSummary.isNullOrBlank()) {
+                    val trimmedExtra = VanieOnlineApiClient.trimAtSentenceBoundary(extraSummary, 320)
+                    append("\n$trimmedExtra")
+                } else if (answerDesc.isNotBlank()) {
+                    append("\n${answerDesc.replaceFirstChar { it.uppercase() }}.")
+                }
+            }.trim()
+        }
+        return null
+    }
+
     fun searchWikipediaTopic(query: String): ToolApiResult {
         val start = System.currentTimeMillis()
         val topic = VanieOnlineApiClient.cleanTopicForWiki(query).ifBlank { query.trim() }
-        val searchUrl = "https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${URLEncoder.encode(topic, "UTF-8")}&utf8=&format=json&srlimit=1"
-        val searchResp = transport.execute(searchUrl, "GET", jsonHeaders, null)
-
-        var resolvedTitle = topic
-        if (searchResp.statusCode in 200..299) {
-            parseWikiSearchTopTitle(searchResp.body)?.let { resolvedTitle = it }
+        if (topic.length < 2) {
+            return ToolApiResult(
+                success = false,
+                apiId = "wiki_specs",
+                apiLabel = "Wikipedia API",
+                reply = "",
+                sourceTag = "web_api",
+                latencyMs = System.currentTimeMillis() - start,
+                error = "Topic too short for reliable search."
+            )
         }
 
-        val slug = URLEncoder.encode(resolvedTitle.replace(" ", "_"), "UTF-8").replace("+", "%20")
-        val sumResp = transport.execute(
-            "https://en.wikipedia.org/api/rest_v1/page/summary/$slug",
-            "GET",
-            jsonHeaders,
-            null
-        )
-        if (sumResp.statusCode in 200..299) {
-            val summary = VanieOnlineApiClient.parseWikipediaSummary(sumResp.body)
-            if (!summary.isNullOrBlank()) {
-                val reply = "📚 **$resolvedTitle**\n$summary"
-                return ToolApiResult(
-                    success = true,
-                    apiId = "wiki_specs",
-                    apiLabel = "Wikipedia + Device Specs API",
-                    reply = reply,
-                    sourceTag = "web_api",
-                    rawContextForLlm = reply,
-                    latencyMs = System.currentTimeMillis() - start
-                )
+        val searchUrl = "https://en.wikipedia.org/w/api.php?action=query&list=search" +
+            "&srsearch=${URLEncoder.encode(topic, "UTF-8")}&utf8=&format=json&srlimit=5"
+        val searchResp = transport.execute(searchUrl, "GET", jsonHeaders, null)
+
+        val candidates = if (searchResp.statusCode in 200..299) {
+            parseWikiSearchRankedTitles(searchResp.body, topic)
+        } else {
+            listOf(topic)
+        }
+
+        for (resolvedTitle in candidates) {
+            val slug = URLEncoder.encode(resolvedTitle.replace(" ", "_"), "UTF-8").replace("+", "%20")
+            val sumResp = transport.execute(
+                "https://en.wikipedia.org/api/rest_v1/page/summary/$slug",
+                "GET",
+                jsonHeaders,
+                null
+            )
+            if (sumResp.statusCode in 200..299) {
+                val summary = VanieOnlineApiClient.parseWikipediaSummary(sumResp.body)
+                if (!summary.isNullOrBlank()) {
+                    val reply = "**$resolvedTitle**\n$summary"
+                    return ToolApiResult(
+                        success = true,
+                        apiId = "wiki_specs",
+                        apiLabel = "Wikipedia Knowledge API",
+                        reply = reply,
+                        sourceTag = "web_api",
+                        rawContextForLlm = reply,
+                        latencyMs = System.currentTimeMillis() - start
+                    )
+                }
             }
         }
 
@@ -643,7 +781,7 @@ class ToolerApiSuite(
             reply = "",
             sourceTag = "web_api",
             latencyMs = System.currentTimeMillis() - start,
-            error = "No Wikipedia summary found for '$topic'."
+            error = "No relevant Wikipedia summary found for '$topic'."
         )
     }
 
@@ -680,7 +818,7 @@ class ToolerApiSuite(
                 val lon = obj.get("longitude")?.takeIf { !it.isJsonNull }?.asDouble
                 val loc = listOfNotNull(city, region, country).filter { it.isNotBlank() }.joinToString(", ")
                 val text = buildString {
-                    append("🌐 **Public IP & Geo Telemetry:**\n")
+                    append("**Public IP & Geo Telemetry:**\n")
                     append("• IP Address: `$ip`\n")
                     if (loc.isNotBlank()) append("• Location: **$loc**\n")
                     if (!isp.isNullOrBlank()) append("• ISP: $isp\n")
@@ -698,7 +836,7 @@ class ToolerApiSuite(
                 val ip = obj.get("ipAddress")?.asString ?: return null
                 val city = obj.get("cityName")?.asString ?: ""
                 val country = obj.get("countryName")?.asString ?: ""
-                "🌐 Public IP: `$ip` | Location: $city, $country"
+                "Public IP: `$ip` | Location: $city, $country"
             } catch (_: Exception) {
                 null
             }
@@ -746,11 +884,11 @@ class ToolerApiSuite(
                 val pm25 = curr.get("pm2_5")?.takeIf { !it.isJsonNull }?.asDouble
                 val pm10 = curr.get("pm10")?.takeIf { !it.isJsonNull }?.asDouble
                 val status = when {
-                    usAqi <= 50 -> "Good 🟢"
-                    usAqi <= 100 -> "Moderate 🟡"
-                    usAqi <= 150 -> "Unhealthy (Sensitive) 🟠"
-                    usAqi <= 200 -> "Unhealthy 🔴"
-                    else -> "Hazardous 🟣"
+                    usAqi <= 50 -> "Good"
+                    usAqi <= 100 -> "Moderate"
+                    usAqi <= 150 -> "Unhealthy - Sensitive"
+                    usAqi <= 200 -> "Unhealthy"
+                    else -> "Hazardous"
                 }
                 buildString {
                     append("US AQI **$usAqi** ($status)")
@@ -769,7 +907,7 @@ class ToolerApiSuite(
                 val temp = curr.get("temp_C")?.asString ?: return null
                 val hum = curr.get("humidity")?.asString ?: "?"
                 val desc = curr.getAsJsonArray("weatherDesc")?.firstOrNull()?.asJsonObject?.get("value")?.asString ?: "Clear"
-                "🌤️ Weather ($label): $desc, ${temp}°C, Humidity ${hum}%"
+                "Weather ($label): $desc, ${temp}°C, Humidity ${hum}%"
             } catch (_: Exception) {
                 null
             }
@@ -868,7 +1006,7 @@ class ToolerApiSuite(
                     ?.joinToString(", ") ?: ""
                 val pages = book.get("number_of_pages")?.takeIf { !it.isJsonNull }?.asInt
                 buildString {
-                    append("📖 **Book Found ($key):**\n**$title**")
+                    append("**Book Found ($key):**\n**$title**")
                     if (authors.isNotBlank()) append(" by $authors")
                     if (pages != null) append(" ($pages pages)")
                 }
@@ -889,10 +1027,10 @@ class ToolerApiSuite(
                 val qty = prod.get("quantity")?.takeIf { !it.isJsonNull }?.asString ?: ""
                 val grade = prod.get("nutriscore_grade")?.takeIf { !it.isJsonNull }?.asString?.uppercase(Locale.US) ?: ""
                 buildString {
-                    append("📦 **Product ($barcode via $sourceLabel):**\n")
+                    append("**Product ($barcode via $sourceLabel):**\n")
                     append("**${if (brand.isNotBlank()) "$brand — " else ""}$name**")
                     if (qty.isNotBlank()) append(" ($qty)")
-                    if (grade.isNotBlank()) append("\n🥗 Nutri-Score: **$grade**")
+                    if (grade.isNotBlank()) append("\nNutri-Score: **$grade**")
                 }
             } catch (_: Exception) {
                 null
@@ -905,7 +1043,7 @@ class ToolerApiSuite(
                 val item = root.getAsJsonArray("items")?.firstOrNull()?.asJsonObject ?: return null
                 val title = item.get("title")?.takeIf { !it.isJsonNull }?.asString ?: return null
                 val brand = item.get("brand")?.takeIf { !it.isJsonNull }?.asString ?: ""
-                "📦 **Product ($barcode):** **${if (brand.isNotBlank()) "$brand — " else ""}$title**"
+                "**Product ($barcode):** **${if (brand.isNotBlank()) "$brand — " else ""}$title**"
             } catch (_: Exception) {
                 null
             }
@@ -932,11 +1070,11 @@ class ToolerApiSuite(
                 val def = defObj.get("definition")?.asString ?: return null
                 val example = defObj.get("example")?.takeIf { !it.isJsonNull }?.asString
                 buildString {
-                    append("📖 **$word**")
+                    append("**$word**")
                     if (phonetic.isNotBlank()) append(" `$phonetic`")
                     if (pos.isNotBlank()) append(" *($pos)*")
                     append(":\n$def")
-                    if (!example.isNullOrBlank()) append("\n💬 *\"$example\"*")
+                    if (!example.isNullOrBlank()) append("\nExample: *\"$example\"*")
                 }
             } catch (_: Exception) {
                 null
@@ -959,7 +1097,7 @@ class ToolerApiSuite(
                     }
                     if (lines.size >= 4) break
                 }
-                if (lines.isEmpty()) null else "📻 **Live Radio Stations for '$tag':**\n${lines.joinToString("\n")}"
+                if (lines.isEmpty()) null else "**Live Radio Stations for '$tag':**\n${lines.joinToString("\n")}"
             } catch (_: Exception) {
                 null
             }
@@ -974,6 +1112,147 @@ class ToolerApiSuite(
                     ?.asJsonObject
                     ?.get("title")
                     ?.asString
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+        fun parseWikiSearchRankedTitles(jsonStr: String, queryTopic: String): List<String> {
+            return try {
+                val arr = JsonParser.parseString(jsonStr).asJsonObject
+                    .getAsJsonObject("query")
+                    ?.getAsJsonArray("search")
+                    ?: return emptyList()
+
+                val queryTokens = queryTopic.lowercase(Locale.US)
+                    .split(Regex("[^a-z0-9]+"))
+                    .filter { it.length >= 2 && it !in setOf("the", "of", "in", "on", "for", "and", "is", "are") }
+                    .toSet()
+
+                val scored = mutableListOf<Pair<String, Double>>()
+                for (el in arr) {
+                    val obj = el.asJsonObject
+                    val title = obj.get("title")?.takeIf { !it.isJsonNull }?.asString?.trim() ?: continue
+                    val snippet = obj.get("snippet")?.takeIf { !it.isJsonNull }?.asString
+                        ?.replace(Regex("<[^>]+>"), " ")
+                        ?.trim()
+                        ?: ""
+
+                    val titleLower = title.lowercase(Locale.US)
+                    val combinedLower = "$titleLower ${snippet.lowercase(Locale.US)}"
+
+                    if (titleLower.contains("(disambiguation)")) continue
+
+                    val titleMatches = queryTokens.count { tok ->
+                        Regex("\\b${Regex.escape(tok)}\\b").containsMatchIn(titleLower)
+                    }
+                    val totalMatches = queryTokens.count { tok ->
+                        Regex("\\b${Regex.escape(tok)}\\b").containsMatchIn(combinedLower)
+                    }
+
+                    // Require meaningful token overlap when query has tokens so unrelated articles (e.g. "Remy Hii" for "hii") are rejected
+                    if (queryTokens.isNotEmpty()) {
+                        val minRequired = if (queryTokens.size == 1) 1 else 1
+                        if (totalMatches < minRequired) continue
+                        if (queryTokens.size == 1 && queryTokens.first().length <= 3 && titleMatches == 0) continue
+                    }
+
+                    var score = (titleMatches * 3.0) + (totalMatches * 1.2)
+                    if (titleLower == queryTopic.lowercase(Locale.US)) score += 6.0
+                    if (titleLower.startsWith("list of ")) score -= 2.5
+                    if (titleLower.startsWith("history of ")) score -= 1.0
+                    scored.add(title to score)
+                }
+
+                scored.sortedByDescending { it.second }.map { it.first }
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
+
+        fun parseWikidataSearchIds(jsonStr: String): List<String> {
+            return try {
+                val arr = JsonParser.parseString(jsonStr).asJsonObject
+                    .getAsJsonArray("search") ?: return emptyList()
+                arr.mapNotNull { el ->
+                    el.asJsonObject.get("id")?.takeIf { !it.isJsonNull }?.asString
+                }
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
+
+        fun extractWikidataClaimEntityIds(
+            jsonStr: String,
+            entityId: String,
+            propertyIds: List<String>
+        ): List<String> {
+            return try {
+                val claims = JsonParser.parseString(jsonStr).asJsonObject
+                    .getAsJsonObject("entities")
+                    ?.getAsJsonObject(entityId)
+                    ?.getAsJsonObject("claims")
+                    ?: return emptyList()
+
+                for (prop in propertyIds) {
+                    val arr = claims.getAsJsonArray(prop) ?: continue
+                    val activeCandidates = mutableListOf<Pair<String, Int>>()
+                    for (el in arr) {
+                        val claimObj = el.takeIf { it.isJsonObject }?.asJsonObject ?: continue
+                        val rank = claimObj.get("rank")?.takeIf { !it.isJsonNull }?.asString ?: "normal"
+                        if (rank == "deprecated") continue
+
+                        val qualifiers = claimObj.getAsJsonObject("qualifiers")
+                        val hasEndTime = qualifiers?.has("P582") == true
+                        val targetId = claimObj.getAsJsonObject("mainsnak")
+                            ?.getAsJsonObject("datavalue")
+                            ?.getAsJsonObject("value")
+                            ?.get("id")
+                            ?.takeIf { !it.isJsonNull }
+                            ?.asString
+                            ?: continue
+
+                        val priority = when {
+                            rank == "preferred" && !hasEndTime -> 4
+                            !hasEndTime -> 3
+                            rank == "preferred" -> 2
+                            else -> 1
+                        }
+                        activeCandidates.add(targetId to priority)
+                    }
+                    if (activeCandidates.isNotEmpty()) {
+                        // Prefer active/preferred claims; when tied, take the most recently added claim
+                        val maxPri = activeCandidates.maxOf { it.second }
+                        return listOf(activeCandidates.last { it.second == maxPri }.first)
+                    }
+                }
+                emptyList()
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
+
+        fun parseWikidataEntityLabelAndDesc(jsonStr: String, entityId: String): Pair<String, String>? {
+            return try {
+                val entity = JsonParser.parseString(jsonStr).asJsonObject
+                    .getAsJsonObject("entities")
+                    ?.getAsJsonObject(entityId)
+                    ?: return null
+                val label = entity.getAsJsonObject("labels")
+                    ?.getAsJsonObject("en")
+                    ?.get("value")
+                    ?.takeIf { !it.isJsonNull }
+                    ?.asString
+                    ?.trim()
+                    ?: return null
+                val desc = entity.getAsJsonObject("descriptions")
+                    ?.getAsJsonObject("en")
+                    ?.get("value")
+                    ?.takeIf { !it.isJsonNull }
+                    ?.asString
+                    ?.trim()
+                    ?: ""
+                label to desc
             } catch (_: Exception) {
                 null
             }
