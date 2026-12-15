@@ -59,6 +59,9 @@ data class ApiSettingsSnapshot(
     val customBaseUrl: String = "",
     val weatherApiEnabled: Boolean = true,
     val webFallbackEnabled: Boolean = true,
+    val toolerApisEnabled: Boolean = true,
+    val autoPersonalizeEnabled: Boolean = true,
+    val selfLearningEnabled: Boolean = true,
     val systemPromptExtra: String = ""
 ) {
     fun effectiveModel(): String {
@@ -90,6 +93,9 @@ class VanieApiConfig(context: Context) {
         private const val KEY_CUSTOM_BASE_URL = "custom_base_url"
         private const val KEY_WEATHER_API_ENABLED = "weather_api_enabled"
         private const val KEY_WEB_FALLBACK_ENABLED = "web_fallback_enabled"
+        private const val KEY_TOOLER_APIS_ENABLED = "tooler_apis_enabled"
+        private const val KEY_AUTO_PERSONALIZE_ENABLED = "auto_personalize_enabled"
+        private const val KEY_SELF_LEARNING_ENABLED = "self_learning_enabled"
         private const val KEY_SYSTEM_PROMPT_EXTRA = "system_prompt_extra"
         private const val KEY_CLEAR_TOKEN = "__CLEAR__"
         private val gson = Gson()
@@ -110,6 +116,9 @@ class VanieApiConfig(context: Context) {
                 "customBaseUrl" to snapshot.customBaseUrl,
                 "weatherApiEnabled" to snapshot.weatherApiEnabled,
                 "webFallbackEnabled" to snapshot.webFallbackEnabled,
+                "toolerApisEnabled" to snapshot.toolerApisEnabled,
+                "autoPersonalizeEnabled" to snapshot.autoPersonalizeEnabled,
+                "selfLearningEnabled" to snapshot.selfLearningEnabled,
                 "systemPromptExtra" to snapshot.systemPromptExtra,
                 "hasApiKey" to snapshot.apiKey.isNotBlank(),
                 "maskedApiKey" to snapshot.maskedKey(),
@@ -133,6 +142,9 @@ class VanieApiConfig(context: Context) {
             customBaseUrl = prefs.getString(KEY_CUSTOM_BASE_URL, "") ?: "",
             weatherApiEnabled = prefs.getBoolean(KEY_WEATHER_API_ENABLED, true),
             webFallbackEnabled = prefs.getBoolean(KEY_WEB_FALLBACK_ENABLED, true),
+            toolerApisEnabled = prefs.getBoolean(KEY_TOOLER_APIS_ENABLED, true),
+            autoPersonalizeEnabled = prefs.getBoolean(KEY_AUTO_PERSONALIZE_ENABLED, true),
+            selfLearningEnabled = prefs.getBoolean(KEY_SELF_LEARNING_ENABLED, true),
             systemPromptExtra = prefs.getString(KEY_SYSTEM_PROMPT_EXTRA, "") ?: ""
         )
     }
@@ -147,6 +159,9 @@ class VanieApiConfig(context: Context) {
             .putString(KEY_CUSTOM_BASE_URL, snapshot.customBaseUrl.trim())
             .putBoolean(KEY_WEATHER_API_ENABLED, snapshot.weatherApiEnabled)
             .putBoolean(KEY_WEB_FALLBACK_ENABLED, snapshot.webFallbackEnabled)
+            .putBoolean(KEY_TOOLER_APIS_ENABLED, snapshot.toolerApisEnabled)
+            .putBoolean(KEY_AUTO_PERSONALIZE_ENABLED, snapshot.autoPersonalizeEnabled)
+            .putBoolean(KEY_SELF_LEARNING_ENABLED, snapshot.selfLearningEnabled)
             .putString(KEY_SYSTEM_PROMPT_EXTRA, snapshot.systemPromptExtra.trim())
             .apply()
     }
@@ -180,6 +195,9 @@ class VanieApiConfig(context: Context) {
             customBaseUrl = (incoming["customBaseUrl"] as? String)?.trim() ?: existing.customBaseUrl,
             weatherApiEnabled = (incoming["weatherApiEnabled"] as? Boolean) ?: existing.weatherApiEnabled,
             webFallbackEnabled = (incoming["webFallbackEnabled"] as? Boolean) ?: existing.webFallbackEnabled,
+            toolerApisEnabled = (incoming["toolerApisEnabled"] as? Boolean) ?: existing.toolerApisEnabled,
+            autoPersonalizeEnabled = (incoming["autoPersonalizeEnabled"] as? Boolean) ?: existing.autoPersonalizeEnabled,
+            selfLearningEnabled = (incoming["selfLearningEnabled"] as? Boolean) ?: existing.selfLearningEnabled,
             systemPromptExtra = (incoming["systemPromptExtra"] as? String)?.trim() ?: existing.systemPromptExtra
         )
         save(updated)

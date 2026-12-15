@@ -3590,9 +3590,13 @@ button, .ss-btn, .nitem, .pill, .fchip, .more-row, .cfl-row, .entry-item, .clien
       <!-- Quick Command Chips Carousel -->
       <div style="display:flex; gap:6px; overflow-x:auto; padding:8px 0 10px; scrollbar-width:none; -webkit-overflow-scrolling:touch;">
         <button class="ss-btn quick-chip" onclick="openVanieControlModal()" style="white-space:nowrap; padding:4px 10px; border-radius:99px; background:var(--acc-bg); border:1px solid var(--acc-bd); font-size:10px; font-weight:700; color:var(--acc);">🎛️ Control Panel</button>
-        <button class="ss-btn quick-chip" onclick="openVanieApiModal()" style="white-space:nowrap; padding:4px 10px; border-radius:99px; background:var(--paid-bg); border:1px solid var(--paid-bd); font-size:10px; font-weight:700; color:var(--paid);">🔑 API Setup</button>
+        <button class="ss-btn quick-chip" onclick="openVanieApiModal()" style="white-space:nowrap; padding:4px 10px; border-radius:99px; background:var(--paid-bg); border:1px solid var(--paid-bd); font-size:10px; font-weight:700; color:var(--paid);">🔑 Brain &amp; APIs</button>
         <button class="ss-btn quick-chip" onclick="handleQuickPrompt('Turn on flashlight')" style="white-space:nowrap; padding:4px 10px; border-radius:99px; background:var(--s2); border:1px solid var(--b2); font-size:10px; font-weight:700; color:var(--t1);">⚡ Torch</button>
-        <button class="ss-btn quick-chip" onclick="handleQuickPrompt('What is the weather in Delhi?')" style="white-space:nowrap; padding:4px 10px; border-radius:99px; background:var(--s2); border:1px solid var(--b2); font-size:10px; font-weight:700; color:var(--t1);">🌤️ Weather</button>
+        <button class="ss-btn quick-chip" onclick="handleQuickPrompt('What is the weather in Delhi?')" style="white-space:nowrap; padding:4px 10px; border-radius:99px; background:var(--s2); border:1px solid var(--b2); font-size:10px; font-weight:700; color:var(--t1);">🌤️ Weather+AQI</button>
+        <button class="ss-btn quick-chip" onclick="handleQuickPrompt('100 USD to INR')" style="white-space:nowrap; padding:4px 10px; border-radius:99px; background:var(--s2); border:1px solid var(--b2); font-size:10px; font-weight:700; color:var(--t1);">💱 USD→INR</button>
+        <button class="ss-btn quick-chip" onclick="handleQuickPrompt('Check internet speed test')" style="white-space:nowrap; padding:4px 10px; border-radius:99px; background:var(--s2); border:1px solid var(--b2); font-size:10px; font-weight:700; color:var(--t1);">⚡ Speed</button>
+        <button class="ss-btn quick-chip" onclick="handleQuickPrompt('What is my IP location?')" style="white-space:nowrap; padding:4px 10px; border-radius:99px; background:var(--s2); border:1px solid var(--b2); font-size:10px; font-weight:700; color:var(--t1);">🌐 My IP</button>
+        <button class="ss-btn quick-chip" onclick="handleQuickPrompt('Brain status')" style="white-space:nowrap; padding:4px 10px; border-radius:99px; background:var(--s2); border:1px solid var(--b2); font-size:10px; font-weight:700; color:var(--t1);">🧠 Learned</button>
         <button class="ss-btn quick-chip" onclick="handleQuickPrompt('Check battery status')" style="white-space:nowrap; padding:4px 10px; border-radius:99px; background:var(--s2); border:1px solid var(--b2); font-size:10px; font-weight:700; color:var(--t1);">🔋 Battery</button>
         <button class="ss-btn quick-chip" onclick="handleQuickPrompt('Tell me a joke')" style="white-space:nowrap; padding:4px 10px; border-radius:99px; background:var(--s2); border:1px solid var(--b2); font-size:10px; font-weight:700; color:var(--t1);">😄 Joke</button>
         <button class="ss-btn quick-chip" onclick="handleQuickPrompt('Open YouTube')" style="white-space:nowrap; padding:4px 10px; border-radius:99px; background:var(--s2); border:1px solid var(--b2); font-size:10px; font-weight:700; color:var(--t1);">📺 YouTube</button>
@@ -16439,14 +16443,37 @@ function handleQuickPrompt(promptText) {
 function formatVanieSourceBadge(source) {
   switch (source) {
     case 'online_ai': return { label: '🌐 Online AI API', color: '#38BDF8' };
-    case 'weather_api': return { label: '🌤️ Live Weather API', color: '#38BDF8' };
-    case 'web_api': return { label: '🔎 Web Knowledge API', color: '#A78BFA' };
+    case 'weather_api': return { label: '🌤️ Weather + AQI API', color: '#38BDF8' };
+    case 'currency_api': return { label: '💱 Currency FX API', color: '#34D399' };
+    case 'speed_api': return { label: '⚡ Cloudflare Speed API', color: '#FBBF24' };
+    case 'ip_api': return { label: '🌐 ipwho.is Geo API', color: '#38BDF8' };
+    case 'dns_api': return { label: '🔎 DNS & Site API', color: '#A78BFA' };
+    case 'product_api': return { label: '📦 Product / ISBN API', color: '#FB923C' };
+    case 'dict_api': return { label: '📖 Dictionary API', color: '#60A5FA' };
+    case 'radio_api': return { label: '📻 Live Radio API', color: '#F472B6' };
+    case 'web_api': return { label: '📚 Wikipedia / DDG API', color: '#A78BFA' };
+    case 'learned_memory': return { label: '🧠 Self-Learning Brain', color: '#2DD4A8' };
     case 'offline_npu': return { label: '⚡ Offline NPU', color: 'var(--paid)' };
     default: return { label: 'VANIE AI', color: 'var(--acc)' };
   }
 }
 
-function appendVanieChatBubble(sender, text, source) {
+function sendVanieFeedback(btn, positive) {
+  const parent = btn.closest('.vmsg-vanie');
+  if (!parent) return;
+  const apiUsed = parent.getAttribute('data-api') || 'general';
+  const origQuery = parent.getAttribute('data-query') || '';
+  if (window.AndroidApp && window.AndroidApp.submitAiFeedback) {
+    window.AndroidApp.submitAiFeedback(apiUsed, !!positive, origQuery);
+  }
+  btn.style.color = positive ? '#2DD4A8' : '#F43F5E';
+  btn.style.opacity = '1';
+  if (typeof showToast === 'function') {
+    showToast(positive ? '👍 Learned! VANIE reinforced this path' : '👎 Feedback saved — VANIE will adapt');
+  }
+}
+
+function appendVanieChatBubble(sender, text, source, meta) {
   const stream = document.getElementById('vanie-chat-stream');
   if (!stream) return;
   
@@ -16458,14 +16485,18 @@ function appendVanieChatBubble(sender, text, source) {
     div.textContent = text;
   } else {
     div.style.cssText = 'align-self:flex-start; max-width:90%; background:rgba(26, 24, 44, 0.7); border:1px solid rgba(124, 111, 237, 0.25); border-radius:16px 16px 16px 4px; padding:10px 12px; backdrop-filter:blur(12px); color:#EEEEF5; font-size:12px; line-height:1.45;';
+    if (meta && meta.apiUsed) div.setAttribute('data-api', meta.apiUsed);
+    if (meta && meta.query) div.setAttribute('data-query', meta.query);
     
     const safeHtml = escapeHtml(text).replace(/\n/g, '<br>');
     const badge = formatVanieSourceBadge(source);
     div.innerHTML = `
       <div>${safeHtml}</div>
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-top:6px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-top:6px; gap:8px;">
         <span style="font-size:9px; font-weight:700; color:${badge.color};">${badge.label}</span>
-        <div style="display:flex; gap:6px;">
+        <div style="display:flex; gap:5px; align-items:center;">
+          <button class="ss-btn" onclick="sendVanieFeedback(this, true)" style="background:transparent; border:none; color:var(--t2); font-size:11px; cursor:pointer; opacity:0.8;" title="Helpful">👍</button>
+          <button class="ss-btn" onclick="sendVanieFeedback(this, false)" style="background:transparent; border:none; color:var(--t2); font-size:11px; cursor:pointer; opacity:0.8;" title="Needs Improvement">👎</button>
           <button class="ss-btn" onclick="copyMessageText(this)" style="background:transparent; border:none; color:var(--t2); font-size:11px; cursor:pointer;" title="Copy">📋</button>
           <button class="ss-btn" onclick="speakMessageText(this)" style="background:transparent; border:none; color:var(--t2); font-size:11px; cursor:pointer;" title="Speak">🔊</button>
         </div>
@@ -16501,7 +16532,7 @@ window.onVanieAIResponse = function(jsonStr) {
     const data = typeof jsonStr === 'string' ? JSON.parse(jsonStr) : jsonStr;
     document.querySelectorAll('[id^="thinking-"]').forEach(el => el.remove());
     
-    appendVanieChatBubble('vanie', data.responseText || 'Done.', data.source || 'offline_npu');
+    appendVanieChatBubble('vanie', data.responseText || 'Done.', data.source || 'offline_npu', data);
     if (data.actionCommand && data.actionCommand !== 'NONE') {
       setTimeout(syncDeviceStatusChips, 250);
     }
@@ -16858,6 +16889,58 @@ function openVanieApiModal() {
   const modal = document.getElementById('vanie-api-modal');
   if (modal) modal.style.display = 'flex';
   loadApiConfigIntoForm();
+  refreshBrainMonitorPanel();
+}
+
+function refreshBrainMonitorPanel() {
+  try {
+    if (!window.AndroidApp || !window.AndroidApp.getBrainStatus) return;
+    const b = JSON.parse(window.AndroidApp.getBrainStatus() || '{}');
+    const summaryEl = document.getElementById('brain-summary-box');
+    if (summaryEl) {
+      const namePart = b.preferredName ? ('User: <strong>' + escapeHtml(b.preferredName) + '</strong> • ') : '';
+      const cityPart = b.homeCity ? ('City: <strong>' + escapeHtml(b.homeCity) + '</strong> • ') : '';
+      summaryEl.innerHTML = namePart + cityPart +
+        'Style: <strong>' + escapeHtml(b.style || 'Hinglish') + '</strong><br>' +
+        'Learned Facts: <strong>' + (b.learnedFactsCount || 0) + '</strong> • Custom Rules: <strong>' + (b.customRulesCount || 0) + '</strong> • Turns: <strong>' + (b.totalInteractions || 0) + '</strong>';
+    }
+    const statsEl = document.getElementById('brain-api-stats-box');
+    if (statsEl) {
+      const arr = Array.isArray(b.apiStats) ? b.apiStats : [];
+      if (!arr.length) {
+        statsEl.innerHTML = '<span style="color:var(--t2);">Auto-ranking metrics appear after first API queries.</span>';
+      } else {
+        statsEl.innerHTML = arr.slice(0, 6).map(s =>
+          `<div style="display:flex;justify-content:space-between;font-size:10px;padding:3px 0;border-bottom:1px solid rgba(255,255,255,0.06);">` +
+          `<span style="color:var(--t1);font-weight:700;">${escapeHtml(s.apiId)}</span>` +
+          `<span style="color:var(--paid);">Score ${escapeHtml(s.score)} (${s.successes}✓/${s.failures}✗, ${s.avgLatencyMs}ms, 👍${s.positive})</span></div>`
+        ).join('');
+      }
+    }
+  } catch (e) {}
+}
+
+function teachVanieFromModal() {
+  const inp = document.getElementById('brain-teach-input');
+  const txt = inp ? inp.value.trim() : '';
+  if (!txt) {
+    showToast('Type a fact or rule to teach VANIE');
+    return;
+  }
+  if (window.AndroidApp && window.AndroidApp.teachVanie) {
+    const res = window.AndroidApp.teachVanie(txt);
+    if (inp) inp.value = '';
+    showToast(res);
+    refreshBrainMonitorPanel();
+  }
+}
+
+function resetVanieBrainFromModal() {
+  if (window.AndroidApp && window.AndroidApp.resetLearnedMemory) {
+    const res = window.AndroidApp.resetLearnedMemory();
+    showToast(res);
+    refreshBrainMonitorPanel();
+  }
 }
 
 function closeVanieApiModal() {
@@ -16875,6 +16958,9 @@ function loadApiConfigIntoForm() {
     const onlineChk = document.getElementById('api-online-enabled');
     const weatherChk = document.getElementById('api-weather-enabled');
     const webChk = document.getElementById('api-web-enabled');
+    const toolerChk = document.getElementById('api-tooler-enabled');
+    const persChk = document.getElementById('api-personalize-enabled');
+    const learnChk = document.getElementById('api-learning-enabled');
     const provSel = document.getElementById('api-provider');
     const keyInp = document.getElementById('api-key-input');
     const modelInp = document.getElementById('api-model-input');
@@ -16885,6 +16971,9 @@ function loadApiConfigIntoForm() {
     if (onlineChk) onlineChk.checked = cfg.onlineAiEnabled !== false;
     if (weatherChk) weatherChk.checked = cfg.weatherApiEnabled !== false;
     if (webChk) webChk.checked = cfg.webFallbackEnabled !== false;
+    if (toolerChk) toolerChk.checked = cfg.toolerApisEnabled !== false;
+    if (persChk) persChk.checked = cfg.autoPersonalizeEnabled !== false;
+    if (learnChk) learnChk.checked = cfg.selfLearningEnabled !== false;
     if (provSel && cfg.provider) provSel.value = cfg.provider;
     if (modelInp) modelInp.value = cfg.model || '';
     if (urlInp) urlInp.value = cfg.customBaseUrl || '';
@@ -16930,11 +17019,17 @@ function collectApiFormPayload(clearKey) {
   const onlineChk = document.getElementById('api-online-enabled');
   const weatherChk = document.getElementById('api-weather-enabled');
   const webChk = document.getElementById('api-web-enabled');
+  const toolerChk = document.getElementById('api-tooler-enabled');
+  const persChk = document.getElementById('api-personalize-enabled');
+  const learnChk = document.getElementById('api-learning-enabled');
 
   return {
     onlineAiEnabled: onlineChk ? onlineChk.checked : true,
     weatherApiEnabled: weatherChk ? weatherChk.checked : true,
     webFallbackEnabled: webChk ? webChk.checked : true,
+    toolerApisEnabled: toolerChk ? toolerChk.checked : true,
+    autoPersonalizeEnabled: persChk ? persChk.checked : true,
+    selfLearningEnabled: learnChk ? learnChk.checked : true,
     provider: provSel ? provSel.value : 'gemini',
     apiKey: clearKey ? '' : (keyInp ? keyInp.value.trim() : ''),
     clearApiKey: !!clearKey,
@@ -17067,18 +17162,30 @@ window.onVanieApiTestResult = function(resultJson) {
       <button class="ss-btn" onclick="closeVanieApiModal()" style="width:30px;height:30px;border-radius:8px;background:var(--s2);border:1px solid var(--b2);color:var(--t1);font-weight:800;cursor:pointer;">✕</button>
     </div>
 
-    <div style="background:var(--s2); border:1px solid var(--b2); border-radius:14px; padding:10px 12px; margin-bottom:10px; display:flex; flex-direction:column; gap:8px;">
+    <div style="background:var(--s2); border:1px solid var(--b2); border-radius:14px; padding:10px 12px; margin-bottom:10px; display:flex; flex-direction:column; gap:7px;">
       <label style="display:flex; justify-content:space-between; align-items:center; font-size:11px; font-weight:700; cursor:pointer;">
-        <span>🌐 Enable Online AI Fallback</span>
+        <span>🌐 Autonomous Online AI Router</span>
         <input type="checkbox" id="api-online-enabled" checked style="accent-color:var(--paid); width:16px; height:16px;">
       </label>
       <label style="display:flex; justify-content:space-between; align-items:center; font-size:11px; font-weight:700; cursor:pointer;">
-        <span>🌤️ Live Weather API (Open-Meteo, No Key)</span>
+        <span>🛠️ Tooler Multi-API Suite (FX, Speed, IP, DNS, Books, Dict, Radio)</span>
+        <input type="checkbox" id="api-tooler-enabled" checked style="accent-color:var(--paid); width:16px; height:16px;">
+      </label>
+      <label style="display:flex; justify-content:space-between; align-items:center; font-size:11px; font-weight:700; cursor:pointer;">
+        <span>🌤️ Weather + AQI Live API (Open-Meteo + Wttr.in)</span>
         <input type="checkbox" id="api-weather-enabled" checked style="accent-color:var(--paid); width:16px; height:16px;">
       </label>
       <label style="display:flex; justify-content:space-between; align-items:center; font-size:11px; font-weight:700; cursor:pointer;">
-        <span>🔎 Free Web Knowledge Fallback (No Key)</span>
+        <span>📚 Free Web Knowledge Fallback (Wikipedia + DDG)</span>
         <input type="checkbox" id="api-web-enabled" checked style="accent-color:var(--paid); width:16px; height:16px;">
+      </label>
+      <label style="display:flex; justify-content:space-between; align-items:center; font-size:11px; font-weight:700; cursor:pointer;">
+        <span>✨ Personalize Replies to User Style</span>
+        <input type="checkbox" id="api-personalize-enabled" checked style="accent-color:var(--paid); width:16px; height:16px;">
+      </label>
+      <label style="display:flex; justify-content:space-between; align-items:center; font-size:11px; font-weight:700; cursor:pointer;">
+        <span>🧠 Self-Learning Memory &amp; API Auto-Ranking</span>
+        <input type="checkbox" id="api-learning-enabled" checked style="accent-color:var(--paid); width:16px; height:16px;">
       </label>
     </div>
 
@@ -17123,10 +17230,24 @@ window.onVanieApiTestResult = function(resultJson) {
 
     <div id="api-test-status" style="font-size:11px; min-height:16px; margin-bottom:10px; line-height:1.35;"></div>
 
-    <div style="display:flex; gap:8px;">
+    <div style="display:flex; gap:8px; margin-bottom:12px;">
       <button class="ss-btn" onclick="saveVanieApiConfig(false)" style="flex:1; padding:10px; border-radius:11px; background:linear-gradient(135deg,#00F5A0,#00D9F5); border:none; color:#041410; font-size:12px; font-weight:800; cursor:pointer;">Save Setup</button>
       <button class="ss-btn" onclick="testVanieApiConnection()" style="flex:1; padding:10px; border-radius:11px; background:var(--acc-bg); border:1px solid var(--acc-bd); color:var(--acc); font-size:12px; font-weight:800; cursor:pointer;">Test API</button>
       <button class="ss-btn" onclick="saveVanieApiConfig(true)" style="padding:10px 12px; border-radius:11px; background:var(--s2); border:1px solid var(--b2); color:#F43F5E; font-size:11px; font-weight:700; cursor:pointer;" title="Clear Saved Key">Clear Key</button>
+    </div>
+
+    <!-- Self-Learning Brain & Tooler APIs Monitor -->
+    <div style="background:var(--s2); border:1px solid rgba(124,111,237,0.3); border-radius:14px; padding:10px 12px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+        <span style="font-size:11px; font-weight:800; color:var(--t1);">🧠 Self-Learning Brain &amp; Tooler Telemetry</span>
+        <button class="ss-btn" onclick="resetVanieBrainFromModal()" style="padding:3px 7px; border-radius:6px; background:var(--s); border:1px solid var(--b2); color:#F43F5E; font-size:9px; font-weight:700; cursor:pointer;">Reset Memory</button>
+      </div>
+      <div id="brain-summary-box" style="font-size:10px; color:var(--t2); line-height:1.45; margin-bottom:8px;">Loading brain metrics...</div>
+      <div style="display:flex; gap:6px; margin-bottom:8px;">
+        <input type="text" id="brain-teach-input" placeholder="Teach VANIE (e.g. When I say chill mode turn on DND)" onkeydown="if(event.key==='Enter') teachVanieFromModal()" style="flex:1; background:var(--s); border:1px solid var(--b2); border-radius:9px; padding:7px 9px; color:var(--t1); font-size:10px; outline:none;">
+        <button class="ss-btn" onclick="teachVanieFromModal()" style="padding:7px 11px; border-radius:9px; background:var(--paid-bg); border:1px solid var(--paid-bd); color:var(--paid); font-size:10px; font-weight:700; cursor:pointer;">Teach</button>
+      </div>
+      <div id="brain-api-stats-box" style="font-size:10px; max-height:95px; overflow-y:auto;"></div>
     </div>
   </div>
 </div>

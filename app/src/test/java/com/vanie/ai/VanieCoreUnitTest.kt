@@ -5,12 +5,21 @@ import com.google.gson.JsonObject
 import com.vanie.ai.api.ApiProvider
 import com.vanie.ai.api.ApiSettingsSnapshot
 import com.vanie.ai.api.ChatHistoryTurn
+import com.vanie.ai.api.HttpResponseData
+import com.vanie.ai.api.HttpTransport
+import com.vanie.ai.api.InMemoryFxCache
+import com.vanie.ai.api.ToolerApiSuite
 import com.vanie.ai.api.VanieApiConfig
 import com.vanie.ai.api.VanieOnlineApiClient
+import com.vanie.ai.brain.ApiRouteCategory
+import com.vanie.ai.brain.InMemoryLearningStore
+import com.vanie.ai.brain.VanieAgentOrchestrator
+import com.vanie.ai.brain.VanieSelfLearningEngine
 import com.vanie.ai.control.VanieAlarmState
 import com.vanie.ai.control.VanieStopwatch
 import com.vanie.ai.control.VanieTaskManager
 import com.vanie.ai.nlp.ActionCommand
+import com.vanie.ai.nlp.NlpResult
 import com.vanie.ai.python.VaniePythonBridge
 import com.vanie.ai.util.VanieTtsUtils
 import org.junit.Assert.assertEquals
@@ -103,6 +112,8 @@ class VanieCoreUnitTest {
 
         val publicMap = VanieApiConfig.buildPublicConfigMap(snapshot)
         assertEquals(true, publicMap["hasApiKey"])
+        assertEquals(true, publicMap["toolerApisEnabled"])
+        assertEquals(true, publicMap["selfLearningEnabled"])
         assertEquals("AIza••••9xYz", publicMap["maskedApiKey"])
         assertNull("Raw API key must never be serialized into public map", publicMap["apiKey"])
     }
@@ -177,6 +188,119 @@ class VanieCoreUnitTest {
         assertEquals("Alan Turing", VanieOnlineApiClient.cleanTopicForWiki("Who is Alan Turing?"))
         val wiki = VanieOnlineApiClient.parseWikipediaSummary("""{"extract":"Alan Turing was an English mathematician."}""")
         assertEquals("Alan Turing was an English mathematician.", wiki)
+    }
+
+    @Test
+    fun toolerApiSuiteParsesAllToolerEndpointsAndCachesCurrencyOffline() {
+        val fxReq = ToolerApiSuite.parseCurrencyQuery("Convert 100 dollars to INR")
+        assertEquals(100.0, fxReq.amount, 0.01)
+        assertEquals("USD", fxReq.fromCode)
+        assertEquals("INR", fxReq.toCode)
+
+        val fxCache = InMemoryFxCache()
+        var online = true
+        val mockTransport = HttpTransport { url, _, _, _ ->
+            if (!online) return@HttpTransport HttpResponseData(0, "", "offline")
+            when {
+                url.contains("open.er-api.com") -> HttpResponseData(200, """{"result":"success","rates":{"USD":1.0,"INR":85.0,"EUR":0.92}}""")
+                url.contains("air-quality-api") -> HttpResponseData(200, """{"current":{"us_aqi":78,"pm2_5":24.6,"pm10":41.0}}""")
+                url.contains("ipwho.is") -> HttpResponseData(200, """{"success":true,"ip":"49.36.1.2","city":"Bhopal","region":"MP","country":"India","latitude":23.25,"longitude":77.41,"connection":{"isp":"Jio"},"timezone":{"id":"Asia/Kolkata"}}""")
+                url.contains("dns.google") -> HttpResponseData(200, """{"Answer":[{"data":"142.250.193.78"}]}""")
+                url.contains("api.microlink.io") -> HttpResponseData(200, """{"data":{"title":"Google","description":"Search Engine"}}""")
+                url.contains("dictionaryapi.dev") -> HttpResponseData(200, """[{"word":"serendipity","phonetic":"/sɛrənˈdɪpɪti/","meanings":[{"partOfSpeech":"noun","definitions":[{"definition":"Finding good things by luck."}]}]}]""")
+                url.contains("openfoodfacts.org") -> HttpResponseData(200, """{"status":1,"product":{"product_name":"Marie Biscuit","brands":"Britannia","quantity":"250g","nutriscore_grade":"c"}}""")
+                else -> HttpResponseData(404, "{}")
+            }
+        }
+
+        val suite = ToolerApiSuite(mockTransport, fxCache)
+        val liveFx = suite.fetchCurrencyConversion("Convert 10 USD to INR")
+        assertTrue(liveFx.success)
+        assertTrue(liveFx.reply.contains("850.00 INR"))
+
+        // Drop network: offline cached FX must still work!
+        online = false
+        val offlineFx = suite.fetchCurrencyConversion("2 USD to INR")
+        assertTrue(offlineFx.success)
+        assertTrue(offlineFx.reply.contains("170.00 INR"))
+        online = true
+
+        assertTrue(suite.detectAutoLocationCity().reply.contains("Bhopal"))
+        assertTrue(suite.lookupDnsAndWebsite("check google.com").reply.contains("142.250.193.78"))
+        assertTrue(suite.lookupDictionaryDefinition("define serendipity").reply.contains("Finding good things by luck."))
+        assertTrue(suite.lookupBarcodeOrIsbn("8901063142121").reply.contains("Britannia — Marie Biscuit"))
+        val aqiStr = ToolerApiSuite.parseOpenMeteoAqi("""{"current":{"us_aqi":78,"pm2_5":24.6,"pm10":41.0}}""")
+        assertTrue(aqiStr!!.contains("US AQI **78** (Moderate"))
+    }
+
+    @Test
+    fun selfLearningEngineAndOrchestratorLearnAdaptAndPersonalize() {
+        val store = InMemoryLearningStore()
+        val learner = VanieSelfLearningEngine(store)
+
+        learner.observeUserMessage("mera naam Ayush hai and I live in Bhopal")
+        val teachRule = learner.tryHandleExplicitTeaching("when i say chill mode turn on dnd") { ActionCommand.NONE }
+        assertNotNull(teachRule)
+        learner.tryHandleExplicitTeaching("remember my favorite color is emerald") { ActionCommand.NONE }
+
+        learner.recordApiOutcome("ddg_instant", success = false, latencyMs = 1500)
+        learner.recordApiOutcome("wiki_specs", success = true, latencyMs = 180)
+        learner.recordUserFeedback("wiki_specs", positive = true)
+        val ranked = learner.rankCandidatesBySelfScore(listOf("ddg_instant", "wiki_specs"))
+        assertEquals("wiki_specs", ranked.first())
+
+        // Reload from persisted JSON store to verify durability
+        val reloaded = VanieSelfLearningEngine(store)
+        assertTrue(reloaded.getPersonalContextPrompt().contains("Ayush"))
+        assertTrue(reloaded.getPreferredCity() == "Bhopal")
+        val matched = reloaded.matchCustomLearnedRule("activate chill mode please")
+        assertNotNull(matched)
+        assertEquals(ActionCommand.DND_ON, matched!!.actionCommand)
+        val recalled = reloaded.recallLearnedAnswer("what is my favorite color?")
+        assertNotNull(recalled)
+        assertTrue(recalled!!.answer.contains("emerald"))
+
+        // Verify autonomous orchestrator classification and end-to-end tool routing
+        assertEquals(ApiRouteCategory.CURRENCY, VanieAgentOrchestrator.classifyApiRoute("100 USD to INR", "conversion"))
+        assertEquals(ApiRouteCategory.AIR_QUALITY, VanieAgentOrchestrator.classifyApiRoute("check AQI in Bhopal", "general"))
+        assertEquals(ApiRouteCategory.NET_SPEED, VanieAgentOrchestrator.classifyApiRoute("run speed test", "general"))
+        assertEquals(ApiRouteCategory.DICTIONARY, VanieAgentOrchestrator.classifyApiRoute("define algorithm", "general"))
+
+        val mockTransport = HttpTransport { url, _, _, _ ->
+            when {
+                url.contains("open.er-api.com") -> HttpResponseData(200, """{"result":"success","rates":{"USD":1.0,"INR":84.5}}""")
+                else -> HttpResponseData(404, "{}")
+            }
+        }
+        val onlineClient = VanieOnlineApiClient(null, mockTransport)
+        val toolSuite = ToolerApiSuite(mockTransport, InMemoryFxCache())
+        val orchestrator = VanieAgentOrchestrator(onlineClient, toolSuite, reloaded)
+
+        // Ensure USD->INR overrides offline Python "conversion" intent cleanly
+        val fxRes = orchestrator.processQuery(
+            query = "100 usd to inr",
+            offlineNlp = NlpResult("conversion", 0.9f, "neutral", 0.5f, "Calculated"),
+            settings = ApiSettingsSnapshot(),
+            hasInternet = true,
+            history = emptyList(),
+            deviceContextSummary = "",
+            nluActionResolver = { ActionCommand.NONE }
+        )
+        assertEquals("currency_api", fxRes.sourceTag)
+        assertTrue(fxRes.responseText.contains("8,450.00 INR"))
+
+        // Verify learned custom rule executes even when offline
+        val ruleRes = orchestrator.processQuery(
+            query = "chill mode",
+            offlineNlp = NlpResult("general", 0.35f, "neutral", 0.5f, "fallback"),
+            settings = ApiSettingsSnapshot(),
+            hasInternet = false,
+            history = emptyList(),
+            deviceContextSummary = "",
+            nluActionResolver = { ActionCommand.NONE }
+        )
+        assertEquals(ActionCommand.DND_ON, ruleRes.actionCommand)
+        assertEquals("learned_memory", ruleRes.sourceTag)
     }
 
     @Test

@@ -220,6 +220,10 @@ class VaniePythonBridge(private val context: Context) {
         return if (parts.size > 1 && parts[1].isNotBlank()) parts[1].trim() else null
     }
 
+    fun inferActionCommand(input: String): ActionCommand {
+        return nlpFallbackEngine.processMessage(input).actionCommand
+    }
+
     private fun fallbackResult(input: String): NlpResult {
         return nlpFallbackEngine.processMessage(input)
     }

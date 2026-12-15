@@ -53,14 +53,15 @@ fun interface HttpTransport {
 }
 
 class VanieOnlineApiClient(
-    context: Context,
+    context: Context? = null,
     private val transport: HttpTransport = defaultHttpTransport
 ) {
-    private val appContext = context.applicationContext
+    private val appContext = context?.applicationContext
 
     fun isNetworkAvailable(): Boolean {
+        val ctx = appContext ?: return false
         return try {
-            val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
                 ?: return false
             val network = cm.activeNetwork ?: return false
             val caps = cm.getNetworkCapabilities(network) ?: return false
@@ -75,7 +76,9 @@ class VanieOnlineApiClient(
         query: String,
         settings: ApiSettingsSnapshot,
         history: List<ChatHistoryTurn> = emptyList(),
-        deviceContextSummary: String = ""
+        deviceContextSummary: String = "",
+        personalizationContext: String = "",
+        toolGroundingContext: String = ""
     ): OnlineAiResult {
         if (!settings.onlineAiEnabled) {
             return OnlineAiResult(false, "", error = "Online AI API is disabled in API Setup.")
@@ -89,7 +92,12 @@ class VanieOnlineApiClient(
         }
 
         val startMs = System.currentTimeMillis()
-        val systemPrompt = buildSystemPrompt(deviceContextSummary, settings.systemPromptExtra)
+        val systemPrompt = buildSystemPrompt(
+            deviceContextSummary = deviceContextSummary,
+            extraPrompt = settings.systemPromptExtra,
+            personalizationContext = personalizationContext,
+            toolGroundingContext = toolGroundingContext
+        )
         val response = dispatchChatRequest(provider, settings, systemPrompt, history, query)
         val elapsed = System.currentTimeMillis() - startMs
 
@@ -309,18 +317,26 @@ class VanieOnlineApiClient(
             }
         }
 
-        fun buildSystemPrompt(deviceContextSummary: String, extraPrompt: String): String {
+        fun buildSystemPrompt(
+            deviceContextSummary: String,
+            extraPrompt: String,
+            personalizationContext: String = "",
+            toolGroundingContext: String = ""
+        ): String {
             val extraBlock = if (extraPrompt.isNotBlank()) "\nUser preference: $extraPrompt" else ""
             val ctxBlock = if (deviceContextSummary.isNotBlank()) "\nLive Device State: $deviceContextSummary" else ""
+            val personaBlock = if (personalizationContext.isNotBlank()) "\nLearned User Personalization: $personalizationContext" else ""
+            val toolBlock = if (toolGroundingContext.isNotBlank()) "\nLive External API Tool Telemetry (use these real facts in your answer):\n$toolGroundingContext" else ""
             return """
-You are VANIE, a smart bilingual (English + Hinglish) Android device AI assistant.
-Answer general knowledge, coding, daily questions concisely and helpfully.
+You are VANIE, an autonomous self-learning bilingual (English + Hinglish) Android device AI assistant.
+Personalize your tone and answer naturally using Learned User Personalization and Live External API Tool Telemetry when provided.
+Answer general knowledge, coding, troubleshooting, and daily questions clearly and helpfully.
 If the user is asking you to perform a device action (even indirectly like "it's dark here" -> TORCH_ON, or "call mom" -> MAKE_CALL), return BOTH a natural confirmation in "reply" AND the matching "action".
 Allowed "action" values:
 NONE, TORCH_ON, TORCH_OFF, WIFI_ON, WIFI_OFF, BLUETOOTH_ON, BLUETOOTH_OFF, DND_ON, DND_OFF, MODE_SILENT, MODE_VIBRATE, MODE_RING, MAKE_CALL, SEND_SMS, SEND_WHATSAPP, SEND_WHATSAPP_CALL, CONFIRM_SEND_DRAFT, CANCEL_DRAFT, BRIGHTNESS, SET_VOLUME, VOLUME_UP, VOLUME_DOWN, VOLUME_MUTE, LAUNCH_APP, SET_ALARM, SET_TIMER, START_STOPWATCH, PAUSE_STOPWATCH, RESET_STOPWATCH, ADD_TASK, SHOW_TASKS, CLEAR_TASKS, GET_DETAILED_BATTERY, GET_NETWORK_INFO, NOTIFICATION_READ, QUICK_SETTINGS, NOTIFICATIONS_PANEL, TAKE_SCREENSHOT, LOCK_SCREEN, GO_HOME, HOTSPOT_SETTINGS, AIRPLANE_SETTINGS.
 Strictly respond with ONLY raw JSON matching this schema:
-{"reply": "<concise answer or confirmation>", "action": "<ACTION_NAME_OR_NONE>", "target": "<optional number, contact, app name, or 0-100 percentage>", "message": "<optional SMS/WhatsApp message or task text>"}
-$ctxBlock$extraBlock
+{"reply": "<concise personalized answer or confirmation>", "action": "<ACTION_NAME_OR_NONE>", "target": "<optional number, contact, app name, or 0-100 percentage>", "message": "<optional SMS/WhatsApp message or task text>"}
+$ctxBlock$personaBlock$toolBlock$extraBlock
             """.trim()
         }
 

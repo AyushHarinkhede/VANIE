@@ -50,8 +50,11 @@ import com.google.gson.reflect.TypeToken
 import com.vanie.ai.api.ApiProvider
 import com.vanie.ai.api.ApiSettingsSnapshot
 import com.vanie.ai.api.ChatHistoryTurn
+import com.vanie.ai.api.ToolerApiSuite
 import com.vanie.ai.api.VanieApiConfig
 import com.vanie.ai.api.VanieOnlineApiClient
+import com.vanie.ai.brain.VanieAgentOrchestrator
+import com.vanie.ai.brain.VanieSelfLearningEngine
 import com.vanie.ai.control.VanieDeviceController
 import com.vanie.ai.control.VanieStopwatch
 import com.vanie.ai.control.VanieTaskManager
@@ -83,6 +86,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private lateinit var telephonyController: VanieTelephonyController
     private lateinit var apiConfig: VanieApiConfig
     private lateinit var onlineApiClient: VanieOnlineApiClient
+    private lateinit var toolerApiSuite: ToolerApiSuite
+    private lateinit var selfLearningEngine: VanieSelfLearningEngine
+    private lateinit var agentOrchestrator: VanieAgentOrchestrator
     private val aiChatHistory = mutableListOf<ChatHistoryTurn>()
     private val callReceiver = VanieCallReceiver()
 
@@ -143,6 +149,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         VanieTaskManager.init(this)
         apiConfig = VanieApiConfig(this)
         onlineApiClient = VanieOnlineApiClient(this)
+        toolerApiSuite = ToolerApiSuite(this)
+        selfLearningEngine = VanieSelfLearningEngine(this)
+        agentOrchestrator = VanieAgentOrchestrator(onlineApiClient, toolerApiSuite, selfLearningEngine)
         pythonBridge = VaniePythonBridge(this)
         deviceController = VanieDeviceController(this)
         telephonyController = VanieTelephonyController(this)
@@ -468,84 +477,41 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             }
         }
 
-        // ── VANIE Hybrid Offline-First + Online AI Processing Bridge ──
+        // ── VANIE Autonomous Offline-First + Self-Learning + Tooler Multi-API Bridge ──
         @JavascriptInterface
         fun processAI(query: String) {
             lifecycleScope.launch(Dispatchers.IO) {
                 try {
                     val pyResult = pythonBridge.processWithPython(query)
-                    var finalResponse = pyResult.responseText
-                    var finalIntent = pyResult.intent
-                    var finalAction = pyResult.actionCommand
-                    var finalTarget = pyResult.targetName
-                    var finalMessage = pyResult.messageBody
-                    var responseSource = "offline_npu"
-
                     val settings = apiConfig.load()
                     val hasInternet = onlineApiClient.isNetworkAvailable()
+                    val historyCopy = synchronized(aiChatHistory) { aiChatHistory.toList() }
+                    val deviceCtx = "Battery ${deviceController.getBatteryPercentage()}%, " +
+                        "Audio ${deviceController.getRingerModeName()}, " +
+                        "Brightness ${deviceController.getScreenBrightnessPercent()}%, " +
+                        "Volume ${deviceController.getVolumePercent()}%, " +
+                        "Torch ${if (deviceController.isTorchEnabled()) "ON" else "OFF"}"
 
-                    // 1. Live Weather Enrichment (Open-Meteo API, no API key required)
-                    if (pyResult.intent == "weather" && settings.weatherApiEnabled && hasInternet) {
-                        val weatherRes = onlineApiClient.fetchLiveWeather(query)
-                        if (weatherRes.success && weatherRes.reply.isNotBlank()) {
-                            finalResponse = weatherRes.reply
-                            responseSource = "weather_api"
-                        }
-                    } else if (
-                        pyResult.actionCommand == ActionCommand.NONE &&
-                        pyResult.intent in setOf("general", "science_space", "tech_ai", "study_work")
-                    ) {
-                        // 2. Unknown / Deep Knowledge Query -> Route to Online AI API (or free web fallback)
-                        val providerEnum = ApiProvider.fromId(settings.provider)
-                        val hasAiCredentials = settings.onlineAiEnabled &&
-                            (settings.apiKey.isNotBlank() || providerEnum == ApiProvider.CUSTOM)
+                    val resolution = agentOrchestrator.processQuery(
+                        query = query,
+                        offlineNlp = pyResult,
+                        settings = settings,
+                        hasInternet = hasInternet,
+                        history = historyCopy,
+                        deviceContextSummary = deviceCtx,
+                        nluActionResolver = { desc -> pythonBridge.inferActionCommand(desc) }
+                    )
 
-                        if (hasAiCredentials && hasInternet) {
-                            val historyCopy = synchronized(aiChatHistory) { aiChatHistory.toList() }
-                            val deviceCtx = "Battery ${deviceController.getBatteryPercentage()}%, " +
-                                "Audio ${deviceController.getRingerModeName()}, " +
-                                "Brightness ${deviceController.getScreenBrightnessPercent()}%, " +
-                                "Volume ${deviceController.getVolumePercent()}%, " +
-                                "Torch ${if (deviceController.isTorchEnabled()) "ON" else "OFF"}"
-                            val aiRes = onlineApiClient.queryOnlineAi(
-                                query = query,
-                                settings = settings,
-                                history = historyCopy,
-                                deviceContextSummary = deviceCtx
-                            )
-                            if (aiRes.success && aiRes.reply.isNotBlank()) {
-                                finalResponse = aiRes.reply
-                                finalAction = VaniePythonBridge.resolveExactActionTag(aiRes.action)
-                                finalTarget = aiRes.targetName
-                                finalMessage = aiRes.messageBody
-                                finalIntent = "online_ai"
-                                responseSource = "online_ai"
-                            } else if (settings.webFallbackEnabled && pyResult.intent == "general") {
-                                val webRes = onlineApiClient.fetchInstantKnowledge(query)
-                                if (webRes.success && webRes.reply.isNotBlank()) {
-                                    finalResponse = webRes.reply
-                                    finalIntent = "web_api"
-                                    responseSource = "web_api"
-                                } else if (!aiRes.error.isNullOrBlank()) {
-                                    finalResponse = "⚠️ ${aiRes.error}\n\n${pyResult.responseText}"
-                                }
-                            } else if (pyResult.intent == "general" && !aiRes.error.isNullOrBlank()) {
-                                finalResponse = "⚠️ ${aiRes.error}\n\n${pyResult.responseText}"
-                            }
-                        } else if (pyResult.intent == "general" && settings.webFallbackEnabled && hasInternet) {
-                            val webRes = onlineApiClient.fetchInstantKnowledge(query)
-                            if (webRes.success && webRes.reply.isNotBlank()) {
-                                finalResponse = webRes.reply
-                                finalIntent = "web_api"
-                                responseSource = "web_api"
-                            }
-                        }
-                    }
+                    var finalResponse = resolution.responseText
 
-                    // Execute corresponding hardware or telephony actions
+                    // Execute corresponding hardware or telephony actions on UI thread
                     withContext(Dispatchers.Main) {
                         try {
-                            val actionFeedback = executeAction(finalAction, finalTarget, finalMessage)
+                            val actionFeedback = executeAction(
+                                resolution.actionCommand,
+                                resolution.targetName,
+                                resolution.messageBody
+                            )
                             if (!actionFeedback.isNullOrBlank()) {
                                 finalResponse = actionFeedback
                             }
@@ -576,10 +542,12 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                         // Dispatch JSON back to WebView
                         val json = JsonObject()
                         json.addProperty("responseText", finalResponse)
-                        json.addProperty("intent", finalIntent)
-                        json.addProperty("confidence", pyResult.confidence)
-                        json.addProperty("actionCommand", finalAction.name)
-                        json.addProperty("source", responseSource)
+                        json.addProperty("intent", resolution.intent)
+                        json.addProperty("confidence", resolution.confidence)
+                        json.addProperty("actionCommand", resolution.actionCommand.name)
+                        json.addProperty("source", resolution.sourceTag)
+                        json.addProperty("apiUsed", resolution.apiUsed)
+                        json.addProperty("query", query)
 
                         val jsonString = Gson().toJson(json)
                         webView.evaluateJavascript("window.onVanieAIResponse($jsonString);", null)
@@ -904,6 +872,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                             customBaseUrl = (incoming["customBaseUrl"] as? String)?.trim() ?: saved.customBaseUrl,
                             weatherApiEnabled = (incoming["weatherApiEnabled"] as? Boolean) ?: saved.weatherApiEnabled,
                             webFallbackEnabled = (incoming["webFallbackEnabled"] as? Boolean) ?: saved.webFallbackEnabled,
+                            toolerApisEnabled = (incoming["toolerApisEnabled"] as? Boolean) ?: saved.toolerApisEnabled,
+                            autoPersonalizeEnabled = (incoming["autoPersonalizeEnabled"] as? Boolean) ?: saved.autoPersonalizeEnabled,
+                            selfLearningEnabled = (incoming["selfLearningEnabled"] as? Boolean) ?: saved.selfLearningEnabled,
                             systemPromptExtra = (incoming["systemPromptExtra"] as? String)?.trim() ?: saved.systemPromptExtra
                         )
                     } else {
@@ -919,6 +890,35 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     webView.evaluateJavascript("if(window.onVanieApiTestResult) window.onVanieApiTestResult($jsonString);", null)
                 }
             }
+        }
+
+        // ── Self-Learning Brain & Feedback Bridges ──
+        @JavascriptInterface
+        fun submitAiFeedback(apiUsed: String?, positive: Boolean, query: String?): String {
+            selfLearningEngine.recordUserFeedback(apiUsed ?: "general", positive, query)
+            return selfLearningEngine.getBrainStatusJson()
+        }
+
+        @JavascriptInterface
+        fun getBrainStatus(): String {
+            return selfLearningEngine.getBrainStatusJson()
+        }
+
+        @JavascriptInterface
+        fun teachVanie(instruction: String?): String {
+            val clean = instruction?.trim().orEmpty()
+            if (clean.isBlank()) return "Please type a fact or rule for VANIE to learn."
+            val handled = selfLearningEngine.tryHandleExplicitTeaching(clean) { desc ->
+                pythonBridge.inferActionCommand(desc)
+            }
+            if (handled != null) return handled
+            selfLearningEngine.learnSuccessfulAnswer(clean, "Learned user instruction: $clean", "learned_memory")
+            return "🧠 Seekh liya! Stored '$clean' in VANIE memory."
+        }
+
+        @JavascriptInterface
+        fun resetLearnedMemory(): String {
+            return selfLearningEngine.resetMemory()
         }
 
         // ── Native Persistent Flash Disk Key-Value Storage ──
