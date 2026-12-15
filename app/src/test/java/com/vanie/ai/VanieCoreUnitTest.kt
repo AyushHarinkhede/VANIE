@@ -15,6 +15,10 @@ import com.vanie.ai.brain.ApiRouteCategory
 import com.vanie.ai.brain.InMemoryLearningStore
 import com.vanie.ai.brain.VanieAgentOrchestrator
 import com.vanie.ai.brain.VanieSelfLearningEngine
+import com.vanie.ai.cloud.CloudProfileData
+import com.vanie.ai.cloud.CloudSyncPayload
+import com.vanie.ai.cloud.VanieGoogleAuthManager
+import com.vanie.ai.cloud.VanieGoogleCloudSyncClient
 import com.vanie.ai.control.VanieAlarmState
 import com.vanie.ai.control.VanieStopwatch
 import com.vanie.ai.control.VanieTaskManager
@@ -31,6 +35,7 @@ import com.vanie.ai.ui.screens.ChatMessage
 import com.vanie.ai.update.VanieAppUpdater
 import com.vanie.ai.util.VanieChatStorage
 import com.vanie.ai.util.VanieResponseFormatter
+import com.vanie.ai.util.VanieSuggestionEngine
 import com.vanie.ai.util.VanieTtsUtils
 import com.vanie.ai.util.VanieUserProfile
 import org.junit.Assert.assertEquals
@@ -40,6 +45,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import java.util.Calendar
 import java.util.regex.Pattern
 
 class VanieCoreUnitTest {
@@ -652,5 +658,124 @@ class VanieCoreUnitTest {
         assertEquals(1.15f, extendedProfile.speechRate, 0.01f)
         assertTrue(extendedProfile.conciseMode)
         assertTrue(extendedProfile.autoListenAfterReply)
+    }
+
+    @Test
+    fun dynamicSuggestionsAndGoogleCloudSyncWork() {
+        // 1. Fresh non-repeating suggestions
+        val batch1 = VanieSuggestionEngine.generateFreshSuggestions(
+            count = 4,
+            userCity = "Bhopal",
+            userAge = 21,
+            seed = 101L
+        )
+        assertEquals(4, batch1.size)
+        val batch1Titles = batch1.map { it.title }.toSet()
+        assertEquals(4, batch1Titles.size)
+
+        val batch2 = VanieSuggestionEngine.generateFreshSuggestions(
+            count = 4,
+            excludeTitles = batch1Titles,
+            userCity = "Bhopal",
+            userAge = 21,
+            seed = 202L
+        )
+        assertEquals(4, batch2.size)
+        assertTrue("Batch 2 must not repeat Batch 1 titles", batch2.none { it.title in batch1Titles })
+
+        // 2. Google People API parsing (exact birthday before/after calculation + high-res avatar + location)
+        val refCal = Calendar.getInstance().apply { set(2026, Calendar.MARCH, 10) }
+        val peopleJson = """
+            {
+              "resourceName": "people/10987654321",
+              "names": [{"displayName": "Aayush Harinkhede"}],
+              "emailAddresses": [{"value": "aayush@gmail.com"}],
+              "photos": [{"url": "https://lh3.googleusercontent.com/a/avatar=s96-c"}],
+              "birthdays": [{"date": {"year": 2005, "month": 6, "day": 15}}],
+              "addresses": [{"city": "Bhopal", "region": "Madhya Pradesh", "country": "India"}]
+            }
+        """.trimIndent()
+        val parsedPeople = VanieGoogleCloudSyncClient.parsePeopleApiResponse(peopleJson, refCal)
+        assertTrue(parsedPeople.ok)
+        assertEquals("Aayush Harinkhede", parsedPeople.displayName)
+        assertEquals("aayush@gmail.com", parsedPeople.email)
+        assertEquals("10987654321", parsedPeople.googleSub)
+        assertEquals("https://lh3.googleusercontent.com/a/avatar=s512-c", parsedPeople.photoUrl)
+        assertEquals(20, parsedPeople.age) // June 15 not reached yet on March 10, 2026
+        assertEquals("Bhopal, Madhya Pradesh", parsedPeople.mainLocation)
+
+        // 3. Google Drive appDataFolder mock sync & chat merge restore
+        var storedBackupJson: String? = null
+        val mockTransport = HttpTransport { url, method, headers, body ->
+            when {
+                url.contains("drive/v3/files?spaces=appDataFolder") -> {
+                    if (storedBackupJson == null) HttpResponseData(200, """{"files":[]}""")
+                    else HttpResponseData(200, """{"files":[{"id":"drv_file_99"}]}""")
+                }
+                url.contains("upload/drive/v3/files") && method == "POST" -> {
+                    val jsonStart = body?.indexOf("{\"schemaVersion\"") ?: -1
+                    if (jsonStart >= 0) storedBackupJson = body!!.substring(jsonStart, body.lastIndexOf('}') + 1)
+                    if (url.contains("drv_file_99")) {
+                        assertEquals("PATCH", headers["X-HTTP-Method-Override"])
+                    }
+                    HttpResponseData(200, """{"id":"drv_file_99"}""")
+                }
+                url.contains("drive/v3/files/drv_file_99?alt=media") -> {
+                    HttpResponseData(200, storedBackupJson ?: "{}")
+                }
+                else -> HttpResponseData(404, "{}")
+            }
+        }
+        val syncClient = VanieGoogleCloudSyncClient(mockTransport)
+        assertNull(syncClient.findCloudBackupFileId("tok"))
+
+        val payload = CloudSyncPayload(
+            updatedAtMs = 1797400000000L,
+            googleEmail = "aayush@gmail.com",
+            profile = CloudProfileData(name = "Aayush", age = 21, city = "Bhopal"),
+            messages = listOf(
+                ChatMessage(id = "m1", sender = "user", text = "Hello VANIE", timestamp = "10:00"),
+                ChatMessage(id = "m2", sender = "vanie", text = "Hi Aayush!", timestamp = "10:01")
+            )
+        )
+        val up1 = syncClient.uploadCloudBackup("tok", null, payload)
+        assertTrue(up1.ok)
+        assertEquals("drv_file_99", up1.fileId)
+        assertEquals("drv_file_99", syncClient.findCloudBackupFileId("tok"))
+
+        val downloaded = syncClient.downloadCloudBackup("tok", "drv_file_99")
+        assertNotNull(downloaded)
+        assertEquals(2, downloaded!!.messages.size)
+        assertEquals("Bhopal", downloaded.profile.city)
+
+        val merged = VanieGoogleCloudSyncClient.mergeMessagesForRestore(
+            localMessages = listOf(
+                ChatMessage(id = "m2", sender = "vanie", text = "Hi Aayush!", timestamp = "10:01"),
+                ChatMessage(id = "m3", sender = "user", text = "New message", timestamp = "10:05")
+            ),
+            cloudMessages = downloaded.messages
+        )
+        assertEquals(3, merged.size)
+
+        // Update existing file via X-HTTP-Method-Override: PATCH
+        val up2 = syncClient.uploadCloudBackup("tok", "drv_file_99", payload.copy(messages = merged))
+        assertTrue(up2.ok)
+
+        // 4. Legacy profile JSON backwards safety + AGE NLU resolution + PKCE challenge
+        val legacyProf = VanieChatStorage.parseProfileJsonSafe("""{"name":"Aayush","ttsEnabled":true}""")
+        assertEquals("Aayush", legacyProf.name)
+        assertEquals("", legacyProf.email)
+        assertFalse(legacyProf.isGoogleLinked)
+
+        val ageQuery = VanieQueryUnderstanding.analyze("what's my age?", userAge = "21")
+        assertEquals(QueryKind.PERSONAL_SELF, ageQuery.queryKind)
+        assertEquals(PersonalSlot.AGE, ageQuery.personalSlot)
+        assertTrue(ageQuery.directSuggestedReply!!.contains("21 years"))
+
+        val verifier = VanieGoogleAuthManager.generateCodeVerifier()
+        assertTrue(verifier.length >= 43)
+        assertTrue(VanieGoogleAuthManager.computeS256CodeChallenge(verifier).isNotBlank())
+        val qp = VanieGoogleAuthManager.parseQueryParams("code=abc123&state=xyz")
+        assertEquals("abc123", qp["code"])
     }
 }

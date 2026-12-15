@@ -295,7 +295,7 @@ class VanieOnlineApiClient(
                     readTimeout = 25_000
                     setRequestProperty("User-Agent", "VANIE-Android-AI/2.0")
                     headers.forEach { (k, v) -> setRequestProperty(k, v) }
-                    if (body != null && (method == "POST" || method == "PUT")) {
+                    if (body != null && (method == "POST" || method == "PUT" || method == "PATCH")) {
                         doOutput = true
                         OutputStreamWriter(outputStream, Charsets.UTF_8).use { writer ->
                             writer.write(body)

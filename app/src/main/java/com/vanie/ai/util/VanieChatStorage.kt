@@ -11,10 +11,13 @@ import android.os.Environment
 import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import com.google.gson.Gson
+import com.google.gson.JsonParser
 import com.google.gson.reflect.TypeToken
 import com.vanie.ai.ui.screens.ChatMessage
 import java.io.File
 import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -23,9 +26,15 @@ import kotlin.math.min
 
 data class VanieUserProfile(
     val name: String = "Friend",
+    val age: Int? = null,
     val city: String = "",
     val bio: String = "",
     val avatarPath: String = "",
+    val email: String = "",
+    val googleSub: String = "",
+    val isGoogleLinked: Boolean = false,
+    val cloudFileId: String = "",
+    val lastCloudSyncMs: Long = 0L,
     val ttsEnabled: Boolean = false,
     val speechRate: Float = 1.0f,
     val typingAnimationEnabled: Boolean = true,
@@ -43,7 +52,49 @@ object VanieChatStorage {
         return try {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val raw = prefs.getString(KEY_PROFILE, null) ?: return VanieUserProfile()
-            gson.fromJson(raw, VanieUserProfile::class.java) ?: VanieUserProfile()
+            parseProfileJsonSafe(raw)
+        } catch (_: Exception) {
+            VanieUserProfile()
+        }
+    }
+
+    /**
+     * Parses profile JSON defensively via JsonObject so schema additions never leave
+     * Kotlin non-null String fields null when upgrading from older local storage.
+     */
+    fun parseProfileJsonSafe(rawJson: String): VanieUserProfile {
+        return try {
+            val obj = JsonParser.parseString(rawJson).asJsonObject
+            fun str(key: String, def: String = ""): String =
+                obj.get(key)?.takeIf { !it.isJsonNull }?.asString ?: def
+
+            fun bool(key: String, def: Boolean): Boolean =
+                obj.get(key)?.takeIf { !it.isJsonNull }?.asBoolean ?: def
+
+            fun flt(key: String, def: Float): Float =
+                obj.get(key)?.takeIf { !it.isJsonNull }?.asFloat ?: def
+
+            fun lng(key: String, def: Long): Long =
+                obj.get(key)?.takeIf { !it.isJsonNull }?.asLong ?: def
+
+            val ageVal = obj.get("age")?.takeIf { !it.isJsonNull }?.asInt?.takeIf { it in 1..130 }
+            VanieUserProfile(
+                name = str("name", "Friend").ifBlank { "Friend" },
+                age = ageVal,
+                city = str("city"),
+                bio = str("bio"),
+                avatarPath = str("avatarPath"),
+                email = str("email"),
+                googleSub = str("googleSub"),
+                isGoogleLinked = bool("isGoogleLinked", false),
+                cloudFileId = str("cloudFileId"),
+                lastCloudSyncMs = lng("lastCloudSyncMs", 0L),
+                ttsEnabled = bool("ttsEnabled", false),
+                speechRate = flt("speechRate", 1.0f).coerceIn(0.75f, 1.35f),
+                typingAnimationEnabled = bool("typingAnimationEnabled", true),
+                conciseMode = bool("conciseMode", false),
+                autoListenAfterReply = bool("autoListenAfterReply", false)
+            )
         } catch (_: Exception) {
             VanieUserProfile()
         }
@@ -77,6 +128,38 @@ object VanieChatStorage {
                 BitmapFactory.decodeStream(it, null, decodeOpts)
             } ?: return null
 
+            saveCroppedAvatarBitmap(context, decoded)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Downloads an HTTP/HTTPS avatar photo (e.g. from Google People API) and persists it locally.
+     */
+    fun saveProfileAvatarFromUrl(context: Context, imageUrl: String): String? {
+        if (!imageUrl.startsWith("http", ignoreCase = true)) return null
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL(imageUrl).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 8_000
+                readTimeout = 8_000
+                instanceFollowRedirects = true
+            }
+            if (conn.responseCode !in 200..299) return null
+            val bytes = conn.inputStream.use { it.readBytes() }
+            val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+            saveCroppedAvatarBitmap(context, decoded)
+        } catch (_: Exception) {
+            null
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    private fun saveCroppedAvatarBitmap(context: Context, decoded: Bitmap): String? {
+        return try {
             val side = min(decoded.width, decoded.height)
             val cropX = ((decoded.width - side) / 2).coerceAtLeast(0)
             val cropY = ((decoded.height - side) / 2).coerceAtLeast(0)

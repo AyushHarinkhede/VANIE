@@ -24,6 +24,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
+import com.google.android.gms.auth.api.signin.GoogleSignInAccount
 import com.vanie.ai.api.ApiSettingsSnapshot
 import com.vanie.ai.api.ChatHistoryTurn
 import com.vanie.ai.api.ToolerApiSuite
@@ -31,6 +32,10 @@ import com.vanie.ai.api.VanieApiConfig
 import com.vanie.ai.api.VanieOnlineApiClient
 import com.vanie.ai.brain.VanieAgentOrchestrator
 import com.vanie.ai.brain.VanieSelfLearningEngine
+import com.vanie.ai.cloud.CloudProfileData
+import com.vanie.ai.cloud.CloudSyncPayload
+import com.vanie.ai.cloud.VanieGoogleAuthManager
+import com.vanie.ai.cloud.VanieGoogleCloudSyncClient
 import com.vanie.ai.control.AutomationSettingsSnapshot
 import com.vanie.ai.control.VanieAlarmState
 import com.vanie.ai.control.VanieAutomationConfig
@@ -53,8 +58,11 @@ import com.vanie.ai.util.VanieResponseFormatter
 import com.vanie.ai.util.VanieTtsUtils
 import com.vanie.ai.util.VanieUserProfile
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -67,6 +75,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private lateinit var automationConfig: VanieAutomationConfig
     private lateinit var systemControlApi: VanieSystemControlApi
     private lateinit var localControlServer: VanieLocalControlServer
+    private lateinit var googleAuthManager: VanieGoogleAuthManager
+    private lateinit var cloudSyncClient: VanieGoogleCloudSyncClient
     private lateinit var appUpdater: VanieAppUpdater
     private lateinit var apiConfig: VanieApiConfig
     private lateinit var onlineApiClient: VanieOnlineApiClient
@@ -78,6 +88,10 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private var textToSpeech: TextToSpeech? = null
     private var isTtsReady = false
     private var speechRecognizer: SpeechRecognizer? = null
+    private var cloudBackupJob: Job? = null
+
+    @Volatile
+    private var pendingNativeAccount: GoogleSignInAccount? = null
 
     private val aiChatHistory = mutableListOf<ChatHistoryTurn>()
     private val chatMessages = mutableStateListOf<ChatMessage>()
@@ -88,7 +102,75 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private val apiSettingsState = mutableStateOf(ApiSettingsSnapshot())
     private val automationSettingsState = mutableStateOf(AutomationSettingsSnapshot())
     private val updateUiState = mutableStateOf(VanieAppUpdater.UpdateUiState())
+    private val googleSyncBusyState = mutableStateOf(false)
+    private val googleSyncStatusState = mutableStateOf<String?>(null)
+    private val customGoogleClientIdState = mutableStateOf("")
     private val apiTestStatusState = mutableStateOf<String?>(null)
+
+    private val googleSignInLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val parsed = googleAuthManager.parseNativeSignInResult(result.data)
+        parsed.onSuccess { account ->
+            pendingNativeAccount = account
+            googleSyncBusyState.value = true
+            googleSyncStatusState.value = "Syncing Google profile & cloud backup..."
+            lifecycleScope.launch(Dispatchers.IO) {
+                val tokenRes = googleAuthManager.fetchTokenForNativeAccount(account)
+                if (tokenRes.ok && tokenRes.accessToken.isNotBlank()) {
+                    performGoogleFullSync(
+                        accessToken = tokenRes.accessToken,
+                        fallbackName = tokenRes.displayName,
+                        fallbackEmail = tokenRes.email,
+                        fallbackPhotoUrl = tokenRes.photoUrl,
+                        preferRemoteCloud = true
+                    )
+                } else if (tokenRes.recoverIntent != null) {
+                    withContext(Dispatchers.Main) {
+                        googleSyncStatusState.value = "Approve Google permissions to finish sync..."
+                        googleRecoverScopeLauncher.launch(tokenRes.recoverIntent)
+                    }
+                } else {
+                    withContext(Dispatchers.Main) {
+                        googleSyncBusyState.value = false
+                        googleSyncStatusState.value = tokenRes.error ?: "Google authorization failed"
+                    }
+                }
+            }
+        }.onFailure { err ->
+            googleSyncBusyState.value = false
+            googleSyncStatusState.value = err.message ?: "Google sign-in failed"
+        }
+    }
+
+    private val googleRecoverScopeLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val account = pendingNativeAccount
+        if (result.resultCode == RESULT_OK && account != null) {
+            googleSyncBusyState.value = true
+            lifecycleScope.launch(Dispatchers.IO) {
+                val tokenRes = googleAuthManager.fetchTokenForNativeAccount(account)
+                if (tokenRes.ok && tokenRes.accessToken.isNotBlank()) {
+                    performGoogleFullSync(
+                        accessToken = tokenRes.accessToken,
+                        fallbackName = tokenRes.displayName,
+                        fallbackEmail = tokenRes.email,
+                        fallbackPhotoUrl = tokenRes.photoUrl,
+                        preferRemoteCloud = true
+                    )
+                } else {
+                    withContext(Dispatchers.Main) {
+                        googleSyncBusyState.value = false
+                        googleSyncStatusState.value = tokenRes.error ?: "Google scope approval canceled."
+                    }
+                }
+            }
+        } else {
+            googleSyncBusyState.value = false
+            googleSyncStatusState.value = "Google permissions were not granted."
+        }
+    }
 
     private val audioPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -124,6 +206,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         automationConfig = VanieAutomationConfig(this)
         systemControlApi = VanieSystemControlApi(this, deviceController, telephonyController, automationConfig)
         localControlServer = VanieLocalControlServer(this, systemControlApi, automationConfig)
+        googleAuthManager = VanieGoogleAuthManager(this)
+        cloudSyncClient = VanieGoogleCloudSyncClient()
+        customGoogleClientIdState.value = googleAuthManager.getCustomOAuthClientId()
         appUpdater = VanieAppUpdater(this, this).apply {
             onUiStateChanged = { state -> updateUiState.value = state }
         }
@@ -133,6 +218,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         loadInitialState()
         if (onlineApiClient.isNetworkAvailable()) {
             appUpdater.checkForUpdate(autoDownloadIfAvailable = false)
+            if (userProfileState.value.isGoogleLinked) {
+                syncGoogleAccountNow(preferRemoteCloud = true, quiet = true)
+            }
         }
 
         setContent {
@@ -146,13 +234,22 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     apiSettings = apiSettingsState.value,
                     automationSettings = automationSettingsState.value,
                     updateState = updateUiState.value,
+                    googleSyncBusy = googleSyncBusyState.value,
+                    googleSyncStatus = googleSyncStatusState.value,
+                    customGoogleClientId = customGoogleClientIdState.value,
                     apiTestStatus = apiTestStatusState.value,
                     onSendMessage = { query -> handleUserMessage(query) },
                     onMicClick = { toggleVoiceInput() },
                     onNewChat = { startNewChatSession() },
                     onClearChat = { clearChatHistory() },
                     onExportChat = { exportChatHistory() },
-                    onSaveProfile = { name, city, bio, avatarPath -> saveUserProfile(name, city, bio, avatarPath) },
+                    onSaveProfile = { name, age, city, bio, avatarPath ->
+                        saveUserProfile(name, age, city, bio, avatarPath)
+                    },
+                    onGoogleSignIn = { startGoogleSignIn() },
+                    onGooglePkceSignIn = { clientId -> startGooglePkceSignIn(clientId) },
+                    onGoogleSyncNow = { syncGoogleAccountNow(preferRemoteCloud = false, quiet = false) },
+                    onGoogleSignOut = { signOutGoogleAccount() },
                     onToggleTts = { enabled -> updateTtsEnabled(enabled) },
                     onChangeSpeechRate = { rate -> updateSpeechRate(rate) },
                     onToggleTypingAnim = { enabled -> updateTypingAnimEnabled(enabled) },
@@ -177,9 +274,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private fun loadInitialState() {
         val storedProfile = VanieChatStorage.loadProfile(this)
         val brainProfile = selfLearningEngine.getProfileSnapshot()
+        val brainAge = brainProfile.personalFacts["age"]?.toIntOrNull()?.takeIf { it in 1..130 }
         val mergedProfile = storedProfile.copy(
             name = storedProfile.name.takeIf { it != "Friend" || brainProfile.preferredName.isBlank() }
                 ?: brainProfile.preferredName.ifBlank { "Friend" },
+            age = storedProfile.age ?: brainAge,
             city = storedProfile.city.ifBlank { brainProfile.homeCity },
             bio = storedProfile.bio.ifBlank { brainProfile.personalFacts["bio"].orEmpty() }
         )
@@ -190,11 +289,18 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         if (loadedAuto.localControlApiEnabled) {
             localControlServer.start(loadedAuto.localControlPort)
         }
-        if (mergedProfile.name != "Friend" || mergedProfile.city.isNotBlank() || mergedProfile.bio.isNotBlank()) {
+        if (mergedProfile.name != "Friend" ||
+            mergedProfile.city.isNotBlank() ||
+            mergedProfile.bio.isNotBlank() ||
+            mergedProfile.age != null ||
+            mergedProfile.email.isNotBlank()
+        ) {
             selfLearningEngine.updateUserProfile(
                 name = if (mergedProfile.name == "Friend") "" else mergedProfile.name,
                 city = mergedProfile.city,
-                bio = mergedProfile.bio
+                bio = mergedProfile.bio,
+                age = mergedProfile.age,
+                email = mergedProfile.email.ifBlank { null }
             )
         }
 
@@ -303,6 +409,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     )
                     VanieChatStorage.saveMessages(this@MainActivity, chatMessages)
                     VanieHaptics.performDoubleTick(this@MainActivity)
+                    if (userProfileState.value.isGoogleLinked) {
+                        scheduleCloudBackupUpload()
+                    }
 
                     if (userProfileState.value.ttsEnabled && isTtsReady) {
                         VanieTtsUtils.speakExpressive(
@@ -336,6 +445,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         aiChatHistory.clear()
         VanieChatStorage.clearMessages(this)
         textToSpeech?.stop()
+        if (userProfileState.value.isGoogleLinked) {
+            scheduleCloudBackupUpload()
+        }
         Toast.makeText(this, "Started a new chat", Toast.LENGTH_SHORT).show()
     }
 
@@ -344,6 +456,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         aiChatHistory.clear()
         VanieChatStorage.clearMessages(this)
         textToSpeech?.stop()
+        if (userProfileState.value.isGoogleLinked) {
+            scheduleCloudBackupUpload()
+        }
         Toast.makeText(this, "Chat history cleared", Toast.LENGTH_SHORT).show()
     }
 
@@ -356,50 +471,351 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         Toast.makeText(this, status, Toast.LENGTH_SHORT).show()
     }
 
-    private fun saveUserProfile(name: String, city: String, bio: String, avatarPath: String) {
+    private fun saveUserProfile(name: String, age: Int?, city: String, bio: String, avatarPath: String) {
         val updated = userProfileState.value.copy(
             name = name,
+            age = age,
             city = city,
             bio = bio,
             avatarPath = avatarPath
         )
         userProfileState.value = updated
         VanieChatStorage.saveProfile(this, updated)
-        selfLearningEngine.updateUserProfile(name = if (name == "Friend") "" else name, city = city, bio = bio)
+        selfLearningEngine.updateUserProfile(
+            name = if (name == "Friend") "" else name,
+            city = city,
+            bio = bio,
+            age = age,
+            email = updated.email.ifBlank { null }
+        )
+        if (updated.isGoogleLinked) {
+            scheduleCloudBackupUpload()
+        }
         Toast.makeText(this, "Profile saved", Toast.LENGTH_SHORT).show()
     }
 
-    private fun updateTtsEnabled(enabled: Boolean) {
-        val updated = userProfileState.value.copy(ttsEnabled = enabled)
+    private fun startGoogleSignIn() {
+        if (!onlineApiClient.isNetworkAvailable()) {
+            googleSyncStatusState.value = "Internet required for Google sign-in."
+            Toast.makeText(this, "Connect to internet first", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val savedClientId = googleAuthManager.getCustomOAuthClientId()
+        if (googleAuthManager.isPlayServicesAvailable()) {
+            googleSyncBusyState.value = true
+            googleSyncStatusState.value = "Opening Google account chooser..."
+            googleSignInLauncher.launch(googleAuthManager.buildNativeSignInIntent())
+        } else if (savedClientId.isNotBlank()) {
+            startGooglePkceSignIn(savedClientId)
+        } else {
+            googleSyncStatusState.value = "Google Play Services unavailable. Expand OAuth Client Setup to use Browser Sign-In."
+        }
+    }
+
+    private fun startGooglePkceSignIn(clientId: String) {
+        val cleanId = clientId.trim()
+        if (cleanId.isBlank()) {
+            googleSyncStatusState.value = "Enter a valid Google OAuth Client ID first."
+            return
+        }
+        googleAuthManager.setCustomOAuthClientId(cleanId)
+        customGoogleClientIdState.value = cleanId
+        googleSyncBusyState.value = true
+        googleSyncStatusState.value = "Waiting for Google sign-in in browser..."
+        lifecycleScope.launch(Dispatchers.IO) {
+            val authRes = googleAuthManager.signInWithPkceBrowser(this@MainActivity, cleanId)
+            if (authRes.ok && authRes.accessToken.isNotBlank()) {
+                performGoogleFullSync(
+                    accessToken = authRes.accessToken,
+                    fallbackName = authRes.displayName,
+                    fallbackEmail = authRes.email,
+                    fallbackPhotoUrl = authRes.photoUrl,
+                    preferRemoteCloud = true
+                )
+            } else {
+                withContext(Dispatchers.Main) {
+                    googleSyncBusyState.value = false
+                    googleSyncStatusState.value = authRes.error ?: "Google browser sign-in failed."
+                }
+            }
+        }
+    }
+
+    private fun syncGoogleAccountNow(preferRemoteCloud: Boolean, quiet: Boolean) {
+        if (!onlineApiClient.isNetworkAvailable()) {
+            if (!quiet) googleSyncStatusState.value = "Offline: connect to internet to sync cloud backup."
+            return
+        }
+        if (!quiet) {
+            googleSyncBusyState.value = true
+            googleSyncStatusState.value = "Syncing Google profile & cloud backup..."
+        }
+        lifecycleScope.launch(Dispatchers.IO) {
+            val tokenRes = googleAuthManager.getValidAccessTokenSilently()
+            if (tokenRes.ok && tokenRes.accessToken.isNotBlank()) {
+                performGoogleFullSync(
+                    accessToken = tokenRes.accessToken,
+                    fallbackName = tokenRes.displayName,
+                    fallbackEmail = tokenRes.email,
+                    fallbackPhotoUrl = tokenRes.photoUrl,
+                    preferRemoteCloud = preferRemoteCloud,
+                    quiet = quiet
+                )
+            } else if (!quiet && tokenRes.recoverIntent != null) {
+                withContext(Dispatchers.Main) {
+                    googleRecoverScopeLauncher.launch(tokenRes.recoverIntent)
+                }
+            } else {
+                withContext(Dispatchers.Main) {
+                    googleSyncBusyState.value = false
+                    if (!quiet) {
+                        googleSyncStatusState.value = tokenRes.error ?: "Please sign in with Google again."
+                    }
+                }
+            }
+        }
+    }
+
+    private fun scheduleCloudBackupUpload() {
+        cloudBackupJob?.cancel()
+        cloudBackupJob = lifecycleScope.launch(Dispatchers.IO) {
+            delay(1_200L)
+            if (!onlineApiClient.isNetworkAvailable()) return@launch
+            val tokenRes = googleAuthManager.getValidAccessTokenSilently()
+            if (!tokenRes.ok || tokenRes.accessToken.isBlank()) return@launch
+
+            val snapshotProfile = userProfileState.value
+            val snapshotMessages = withContext(Dispatchers.Main) { chatMessages.toList() }
+            val existingFileId = snapshotProfile.cloudFileId.ifBlank {
+                cloudSyncClient.findCloudBackupFileId(tokenRes.accessToken)
+            }
+            val nowMs = System.currentTimeMillis()
+            val payload = CloudSyncPayload(
+                schemaVersion = 1,
+                updatedAtMs = nowMs,
+                googleEmail = snapshotProfile.email,
+                profile = CloudProfileData(
+                    name = snapshotProfile.name,
+                    age = snapshotProfile.age,
+                    city = snapshotProfile.city,
+                    bio = snapshotProfile.bio,
+                    ttsEnabled = snapshotProfile.ttsEnabled,
+                    speechRate = snapshotProfile.speechRate,
+                    typingAnimationEnabled = snapshotProfile.typingAnimationEnabled,
+                    conciseMode = snapshotProfile.conciseMode,
+                    autoListenAfterReply = snapshotProfile.autoListenAfterReply
+                ),
+                messages = snapshotMessages
+            )
+            val uploadRes = cloudSyncClient.uploadCloudBackup(
+                accessToken = tokenRes.accessToken,
+                existingFileId = existingFileId,
+                payload = payload
+            )
+            if (uploadRes.ok) {
+                withContext(Dispatchers.Main) {
+                    val syncedProfile = userProfileState.value.copy(
+                        cloudFileId = uploadRes.fileId.ifBlank { userProfileState.value.cloudFileId },
+                        lastCloudSyncMs = uploadRes.updatedAtMs
+                    )
+                    userProfileState.value = syncedProfile
+                    VanieChatStorage.saveProfile(this@MainActivity, syncedProfile)
+                }
+            }
+        }
+    }
+
+    private suspend fun performGoogleFullSync(
+        accessToken: String,
+        fallbackName: String = "",
+        fallbackEmail: String = "",
+        fallbackPhotoUrl: String = "",
+        preferRemoteCloud: Boolean = true,
+        quiet: Boolean = false
+    ) {
+        val people = cloudSyncClient.fetchGooglePeopleProfile(accessToken)
+        val resolvedEmail = people.email.ifBlank { fallbackEmail }.ifBlank { userProfileState.value.email }
+        val resolvedGoogleName = people.displayName.ifBlank { fallbackName }
+        val resolvedPhotoUrl = people.photoUrl.ifBlank { fallbackPhotoUrl }
+
+        // Download & persist Google avatar if local avatar isn't set or during fresh login
+        val curAvatar = userProfileState.value.avatarPath
+        val downloadedAvatarPath = if (resolvedPhotoUrl.isNotBlank() &&
+            (preferRemoteCloud || curAvatar.isBlank() || !File(curAvatar).exists())
+        ) {
+            VanieChatStorage.saveProfileAvatarFromUrl(this@MainActivity, resolvedPhotoUrl)
+        } else null
+
+        val remoteFileId = cloudSyncClient.findCloudBackupFileId(accessToken)
+            ?: userProfileState.value.cloudFileId.takeIf { it.isNotBlank() }
+        val cloudBackup = remoteFileId?.let { cloudSyncClient.downloadCloudBackup(accessToken, it) }
+
+        val currentSnapshot = withContext(Dispatchers.Main) {
+            Triple(userProfileState.value, chatMessages.toList(), System.currentTimeMillis())
+        }
+        val curProf = currentSnapshot.first
+        val localMsgs = currentSnapshot.second
+        val cloudProf = cloudBackup?.profile
+
+        val mergedMessages = if (cloudBackup != null && preferRemoteCloud) {
+            VanieGoogleCloudSyncClient.mergeMessagesForRestore(localMsgs, cloudBackup.messages)
+        } else {
+            localMsgs
+        }
+
+        val resolvedName = listOf(
+            resolvedGoogleName,
+            if (curProf.name == "Friend") "" else curProf.name,
+            cloudProf?.name?.takeIf { it != "Friend" }.orEmpty()
+        ).firstOrNull { it.isNotBlank() } ?: "Friend"
+
+        val resolvedAge = people.age ?: curProf.age ?: cloudProf?.age
+        val resolvedLocation = listOf(
+            people.mainLocation,
+            curProf.city,
+            cloudProf?.city.orEmpty()
+        ).firstOrNull { it.isNotBlank() }.orEmpty()
+
+        val resolvedBio = curProf.bio.ifBlank { cloudProf?.bio.orEmpty() }
+        val resolvedAvatar = downloadedAvatarPath ?: curProf.avatarPath
+        val nowMs = System.currentTimeMillis()
+
+        val updatedProfile = curProf.copy(
+            name = resolvedName,
+            age = resolvedAge,
+            city = resolvedLocation,
+            bio = resolvedBio,
+            avatarPath = resolvedAvatar,
+            email = resolvedEmail,
+            googleSub = people.googleSub.ifBlank { curProf.googleSub },
+            isGoogleLinked = true,
+            cloudFileId = remoteFileId.orEmpty(),
+            ttsEnabled = cloudProf?.ttsEnabled ?: curProf.ttsEnabled,
+            speechRate = cloudProf?.speechRate ?: curProf.speechRate,
+            typingAnimationEnabled = cloudProf?.typingAnimationEnabled ?: curProf.typingAnimationEnabled,
+            conciseMode = cloudProf?.conciseMode ?: curProf.conciseMode,
+            autoListenAfterReply = cloudProf?.autoListenAfterReply ?: curProf.autoListenAfterReply
+        )
+
+        val uploadPayload = CloudSyncPayload(
+            schemaVersion = 1,
+            updatedAtMs = nowMs,
+            googleEmail = resolvedEmail,
+            profile = CloudProfileData(
+                name = updatedProfile.name,
+                age = updatedProfile.age,
+                city = updatedProfile.city,
+                bio = updatedProfile.bio,
+                ttsEnabled = updatedProfile.ttsEnabled,
+                speechRate = updatedProfile.speechRate,
+                typingAnimationEnabled = updatedProfile.typingAnimationEnabled,
+                conciseMode = updatedProfile.conciseMode,
+                autoListenAfterReply = updatedProfile.autoListenAfterReply
+            ),
+            messages = mergedMessages
+        )
+        val uploadRes = cloudSyncClient.uploadCloudBackup(
+            accessToken = accessToken,
+            existingFileId = remoteFileId,
+            payload = uploadPayload
+        )
+
+        val finalProfile = updatedProfile.copy(
+            cloudFileId = uploadRes.fileId.ifBlank { updatedProfile.cloudFileId },
+            lastCloudSyncMs = if (uploadRes.ok) nowMs else curProf.lastCloudSyncMs
+        )
+
+        withContext(Dispatchers.Main) {
+            userProfileState.value = finalProfile
+            VanieChatStorage.saveProfile(this@MainActivity, finalProfile)
+            selfLearningEngine.updateUserProfile(
+                name = if (finalProfile.name == "Friend") "" else finalProfile.name,
+                city = finalProfile.city,
+                bio = finalProfile.bio,
+                age = finalProfile.age,
+                email = finalProfile.email.ifBlank { null }
+            )
+            if (mergedMessages != localMsgs) {
+                chatMessages.clear()
+                chatMessages.addAll(mergedMessages)
+                VanieChatStorage.saveMessages(this@MainActivity, chatMessages)
+                synchronized(aiChatHistory) {
+                    aiChatHistory.clear()
+                    mergedMessages.takeLast(12).forEach { msg ->
+                        aiChatHistory.add(
+                            ChatHistoryTurn(
+                                role = if (msg.sender == "user") "user" else "assistant",
+                                text = msg.text
+                            )
+                        )
+                    }
+                }
+            }
+            googleSyncBusyState.value = false
+            googleSyncStatusState.value = if (uploadRes.ok) {
+                val restoredCount = cloudBackup?.messages?.size ?: 0
+                if (restoredCount > 0 && preferRemoteCloud) {
+                    "Synced with Google & restored $restoredCount cloud message(s)."
+                } else {
+                    "Google profile & cloud backup synced."
+                }
+            } else {
+                uploadRes.error ?: "Google profile linked (Drive sync skipped)."
+            }
+            if (!quiet && uploadRes.ok) {
+                Toast.makeText(this@MainActivity, "Google profile & chat synced", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun signOutGoogleAccount() {
+        googleAuthManager.signOutAll {
+            mainHandler.post {
+                pendingNativeAccount = null
+                val cleared = userProfileState.value.copy(
+                    isGoogleLinked = false,
+                    cloudFileId = "",
+                    email = "",
+                    googleSub = ""
+                )
+                userProfileState.value = cleared
+                VanieChatStorage.saveProfile(this, cleared)
+                googleSyncStatusState.value = "Signed out of Google. Local chat kept."
+                Toast.makeText(this, "Signed out of Google", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private inline fun updateProfilePreference(transform: (VanieUserProfile) -> VanieUserProfile) {
+        val updated = transform(userProfileState.value)
         userProfileState.value = updated
         VanieChatStorage.saveProfile(this, updated)
+        if (updated.isGoogleLinked) {
+            scheduleCloudBackupUpload()
+        }
+    }
+
+    private fun updateTtsEnabled(enabled: Boolean) {
+        updateProfilePreference { it.copy(ttsEnabled = enabled) }
         if (!enabled) {
             textToSpeech?.stop()
         }
     }
 
     private fun updateSpeechRate(rate: Float) {
-        val updated = userProfileState.value.copy(speechRate = rate.coerceIn(0.75f, 1.35f))
-        userProfileState.value = updated
-        VanieChatStorage.saveProfile(this, updated)
+        updateProfilePreference { it.copy(speechRate = rate.coerceIn(0.75f, 1.35f)) }
     }
 
     private fun updateTypingAnimEnabled(enabled: Boolean) {
-        val updated = userProfileState.value.copy(typingAnimationEnabled = enabled)
-        userProfileState.value = updated
-        VanieChatStorage.saveProfile(this, updated)
+        updateProfilePreference { it.copy(typingAnimationEnabled = enabled) }
     }
 
     private fun updateConciseMode(enabled: Boolean) {
-        val updated = userProfileState.value.copy(conciseMode = enabled)
-        userProfileState.value = updated
-        VanieChatStorage.saveProfile(this, updated)
+        updateProfilePreference { it.copy(conciseMode = enabled) }
     }
 
     private fun updateAutoListenAfterReply(enabled: Boolean) {
-        val updated = userProfileState.value.copy(autoListenAfterReply = enabled)
-        userProfileState.value = updated
-        VanieChatStorage.saveProfile(this, updated)
+        updateProfilePreference { it.copy(autoListenAfterReply = enabled) }
     }
 
     private fun saveApiSettings(snapshot: ApiSettingsSnapshot) {

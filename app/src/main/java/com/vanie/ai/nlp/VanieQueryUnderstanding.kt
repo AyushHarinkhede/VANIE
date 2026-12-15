@@ -19,6 +19,7 @@ enum class QueryKind {
 enum class PersonalSlot {
     NAME,
     CITY,
+    AGE,
     PROFILE_SUMMARY
 }
 
@@ -157,6 +158,7 @@ object VanieQueryUnderstanding {
         history: List<ChatHistoryTurn> = emptyList(),
         userName: String = "",
         userCity: String = "",
+        userAge: String = "",
         hasPendingDraftOrAlarm: Boolean = false
     ): QueryAnalysis {
         val trimmed = rawQuery.trim()
@@ -175,6 +177,7 @@ object VanieQueryUnderstanding {
         val language = detectLanguage(normalized)
         val cleanName = userName.trim().takeIf { it.isNotBlank() && !it.equals("Friend", ignoreCase = true) }
         val cleanCity = userCity.trim()
+        val cleanAge = userAge.trim().takeIf { it.isNotBlank() }
 
         // 1. Strip casual greeting lead-in if followed by a substantive request ("Hii who is PM of India?")
         val strippedGreetingQuery = stripGreetingPrefixIfSubstantive(normalized)
@@ -203,7 +206,7 @@ object VanieQueryUnderstanding {
                 queryKind = QueryKind.PERSONAL_SELF,
                 language = language,
                 personalSlot = personalSlot,
-                directSuggestedReply = buildPersonalSlotReply(personalSlot, cleanName, cleanCity, language)
+                directSuggestedReply = buildPersonalSlotReply(personalSlot, cleanName, cleanCity, cleanAge, language)
             )
         }
 
@@ -402,8 +405,11 @@ object VanieQueryUnderstanding {
         ) {
             return PersonalSlot.NAME
         }
-        if (Regex("\\b(where do i live|my city|my home city|where am i from|mera shehar|meri city|main kahan rehta|kahan rehta hu)\\b").containsMatchIn(lowerEff)) {
+        if (Regex("\\b(where do i live|my city|my home city|where am i from|mera shehar|meri city|main kahan rehta|kahan rehta hu|my location)\\b").containsMatchIn(lowerEff)) {
             return PersonalSlot.CITY
+        }
+        if (Regex("\\b(my age|how old am i|meri age|meri umar|kitne saal ka|what is my age)\\b").containsMatchIn(lowerEff)) {
+            return PersonalSlot.AGE
         }
         if (Regex("\\b(what do you know about me|tell me about myself|tell me about me|my profile|mere baare me|mere bare me)\\b").containsMatchIn(lowerEff)) {
             return PersonalSlot.PROFILE_SUMMARY
@@ -443,6 +449,7 @@ object VanieQueryUnderstanding {
         slot: PersonalSlot,
         userName: String?,
         userCity: String,
+        userAge: String?,
         language: DetectedLanguage
     ): String {
         return when (slot) {
@@ -455,33 +462,49 @@ object VanieQueryUnderstanding {
                     }
                 } else {
                     if (language == DetectedLanguage.HINGLISH) {
-                        "Abhi aapka naam save nahi hai. Aap \"mera naam ... hai\" likhkar ya upar profile icon par tap karke save kar sakte hain."
+                        "Abhi aapka naam save nahi hai. Aap Google se sign in karke ya profile icon par tap karke save kar sakte hain."
                     } else {
-                        "I don't have your name saved yet. You can tell me \"my name is ...\" or tap your profile icon at the top left to set it."
+                        "I don't have your name saved yet. You can sign in with Google or tap your profile icon at the top left to set it."
                     }
                 }
             }
             PersonalSlot.CITY -> {
                 if (userCity.isNotBlank()) {
                     if (language == DetectedLanguage.HINGLISH) {
-                        "Aapki saved city **$userCity** hai."
+                        "Aapki saved location **$userCity** hai."
                     } else {
-                        "Your saved city is **$userCity**."
+                        "Your saved location is **$userCity**."
                     }
                 } else {
                     if (language == DetectedLanguage.HINGLISH) {
-                        "Aapki city abhi save nahi hai. Aap \"I live in ...\" likhkar ya profile me add kar sakte hain."
+                        "Aapki location abhi save nahi hai. Aap Google sign-in ya profile editor me add kar sakte hain."
                     } else {
-                        "Your city isn't saved yet. You can tell me \"I live in ...\" or add it in your profile."
+                        "Your location isn't saved yet. You can sync it via Google sign-in or add it in your profile."
+                    }
+                }
+            }
+            PersonalSlot.AGE -> {
+                if (!userAge.isNullOrBlank()) {
+                    if (language == DetectedLanguage.HINGLISH) {
+                        "Aapki saved age **$userAge years** hai."
+                    } else {
+                        "Your saved age is **$userAge years**."
+                    }
+                } else {
+                    if (language == DetectedLanguage.HINGLISH) {
+                        "Aapki age abhi save nahi hai. Profile me add karein ya Google account se sync karein."
+                    } else {
+                        "Your age isn't saved yet. Add it in your profile or sync with your Google account."
                     }
                 }
             }
             PersonalSlot.PROFILE_SUMMARY -> {
                 val details = mutableListOf<String>()
                 if (!userName.isNullOrBlank()) details.add("Name: **$userName**")
-                if (userCity.isNotBlank()) details.add("City: **$userCity**")
+                if (!userAge.isNullOrBlank()) details.add("Age: **$userAge years**")
+                if (userCity.isNotBlank()) details.add("Location: **$userCity**")
                 if (details.isEmpty()) {
-                    "I don't have personal profile details saved for you yet. Tap the top-left profile icon anytime to add your name, city, or preferences."
+                    "I don't have personal profile details saved for you yet. Tap your profile icon anytime to sign in with Google or set your info."
                 } else {
                     "Here is what I know from your profile:\n• ${details.joinToString("\n• ")}"
                 }

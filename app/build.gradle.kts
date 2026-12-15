@@ -12,8 +12,8 @@ android {
         applicationId = "com.vanie.ai"
         minSdk = 26
         targetSdk = 34
-        versionCode = 4
-        versionName = "3.2.0"
+        versionCode = 5
+        versionName = "3.3.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -69,6 +69,8 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.7.0")
     implementation("androidx.activity:activity-compose:1.8.2")
+    implementation("androidx.browser:browser:1.8.0")
+    implementation("com.google.android.gms:play-services-auth:21.2.0")
     
     // Compose & Material 3 (Material You Design)
     implementation(platform("androidx.compose:compose-bom:2024.02.00"))

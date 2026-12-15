@@ -158,6 +158,7 @@ class VanieAgentOrchestrator(
             history = history,
             userName = brainProfile.preferredName,
             userCity = brainProfile.homeCity,
+            userAge = brainProfile.personalFacts["age"].orEmpty(),
             hasPendingDraftOrAlarm = hasPendingDraftOrAlarm
         )
 

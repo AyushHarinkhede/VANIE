@@ -46,11 +46,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Download
@@ -98,9 +102,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import com.vanie.ai.api.ApiProvider
 import com.vanie.ai.api.ApiSettingsSnapshot
+import com.vanie.ai.cloud.VanieGoogleAuthManager
 import com.vanie.ai.control.AutomationSettingsSnapshot
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import com.vanie.ai.ui.theme.VanieGlassBorder
 import com.vanie.ai.ui.theme.VanieLavenderBeam
 import com.vanie.ai.ui.theme.VanieMicBlueEnd
@@ -602,19 +612,29 @@ fun LiquidGlassUpdateDialog(
 }
 
 /**
- * Animated Liquid Glass User Profile Editor supporting uploading/changing/removing
- * user profile photo + editing Name, City, and Bio.
+ * Animated Liquid Glass User Profile Editor supporting Google account auto-sync,
+ * uploading/changing/removing profile photo, and editing Name, Age, City, and Bio.
  */
 @Composable
 fun VanieUserProfileSheet(
     visible: Boolean,
     profile: VanieUserProfile,
+    googleSyncBusy: Boolean = false,
+    googleSyncStatus: String? = null,
+    customGoogleClientId: String = "",
     onDismiss: () -> Unit,
-    onSaveProfile: (name: String, city: String, bio: String, avatarPath: String) -> Unit
+    onGoogleSignIn: () -> Unit = {},
+    onGooglePkceSignIn: (String) -> Unit = {},
+    onGoogleSyncNow: () -> Unit = {},
+    onGoogleSignOut: () -> Unit = {},
+    onSaveProfile: (name: String, age: Int?, city: String, bio: String, avatarPath: String) -> Unit
 ) {
     val context = LocalContext.current
     var nameInput by remember(profile.name, visible) {
         mutableStateOf(if (profile.name == "Friend") "" else profile.name)
+    }
+    var ageInput by remember(profile.age, visible) {
+        mutableStateOf(profile.age?.toString() ?: "")
     }
     var cityInput by remember(profile.city, visible) { mutableStateOf(profile.city) }
     var bioInput by remember(profile.bio, visible) { mutableStateOf(profile.bio) }
@@ -673,7 +693,7 @@ fun VanieUserProfileSheet(
                         color = Color.White
                     )
                     Text(
-                        text = "Upload your photo or keep the VANIE emblem",
+                        text = "Upload a photo or sync directly from Google",
                         fontSize = 11.sp,
                         color = VanieTextMuted
                     )
@@ -709,6 +729,18 @@ fun VanieUserProfileSheet(
             }
         }
 
+        // Google Login & Cloud Sync Card
+        GoogleAccountSyncCard(
+            profile = profile,
+            syncBusy = googleSyncBusy,
+            syncStatus = googleSyncStatus,
+            customClientId = customGoogleClientId,
+            onGoogleSignIn = onGoogleSignIn,
+            onGooglePkceSignIn = onGooglePkceSignIn,
+            onGoogleSyncNow = onGoogleSyncNow,
+            onGoogleSignOut = onGoogleSignOut
+        )
+
         GlassProfileField(
             label = "Your Name",
             value = nameInput,
@@ -716,12 +748,32 @@ fun VanieUserProfileSheet(
             onValueChange = { nameInput = it }
         )
 
-        GlassProfileField(
-            label = "City / Location",
-            value = cityInput,
-            placeholder = "e.g. Bhopal",
-            onValueChange = { cityInput = it }
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(modifier = Modifier.weight(0.65f)) {
+                GlassProfileField(
+                    label = "Age",
+                    value = ageInput,
+                    placeholder = "e.g. 21",
+                    keyboardType = KeyboardType.Number,
+                    onValueChange = { next ->
+                        if (next.length <= 3 && next.all { it.isDigit() }) {
+                            ageInput = next
+                        }
+                    }
+                )
+            }
+            Box(modifier = Modifier.weight(1.35f)) {
+                GlassProfileField(
+                    label = "Main Location / City",
+                    value = cityInput,
+                    placeholder = "e.g. Bhopal",
+                    onValueChange = { cityInput = it }
+                )
+            }
+        }
 
         GlassProfileField(
             label = "Preferences / Notes",
@@ -746,8 +798,9 @@ fun VanieUserProfileSheet(
                 .border(1.dp, Color.White.copy(alpha = 0.36f), RoundedCornerShape(999.dp))
                 .clickable {
                     val cleanName = nameInput.trim().ifBlank { "Friend" }
+                    val parsedAge = ageInput.trim().toIntOrNull()?.takeIf { it in 1..130 }
                     VanieHaptics.performSuccess(context)
-                    onSaveProfile(cleanName, cityInput.trim(), bioInput.trim(), avatarPathInput)
+                    onSaveProfile(cleanName, parsedAge, cityInput.trim(), bioInput.trim(), avatarPathInput)
                     onDismiss()
                 },
             verticalAlignment = Alignment.CenterVertically,
@@ -772,11 +825,18 @@ fun VanieChatControlsSheet(
     apiSettings: ApiSettingsSnapshot,
     automationSettings: AutomationSettingsSnapshot = AutomationSettingsSnapshot(),
     updateState: VanieAppUpdater.UpdateUiState = VanieAppUpdater.UpdateUiState(),
+    googleSyncBusy: Boolean = false,
+    googleSyncStatus: String? = null,
+    customGoogleClientId: String = "",
     apiTestStatus: String?,
     hasMessages: Boolean,
     onDismiss: () -> Unit,
     onOpenProfile: () -> Unit,
     onOpenUpdateDialog: () -> Unit,
+    onGoogleSignIn: () -> Unit = {},
+    onGooglePkceSignIn: (String) -> Unit = {},
+    onGoogleSyncNow: () -> Unit = {},
+    onGoogleSignOut: () -> Unit = {},
     onToggleTts: (Boolean) -> Unit,
     onChangeSpeechRate: (Float) -> Unit = {},
     onToggleTypingAnim: (Boolean) -> Unit,
@@ -916,6 +976,7 @@ fun VanieChatControlsSheet(
                     color = Color.White
                 )
                 val sub = listOfNotNull(
+                    profile.age?.let { "Age $it" },
                     profile.city.takeIf { it.isNotBlank() },
                     profile.bio.takeIf { it.isNotBlank() }
                 ).joinToString(" • ").ifBlank { "Tap to edit profile & photo" }
@@ -934,6 +995,18 @@ fun VanieChatControlsSheet(
                 modifier = Modifier.size(18.dp)
             )
         }
+
+        // Google Login & Cloud Backup Card right inside Menu
+        GoogleAccountSyncCard(
+            profile = profile,
+            syncBusy = googleSyncBusy,
+            syncStatus = googleSyncStatus,
+            customClientId = customGoogleClientId,
+            onGoogleSignIn = onGoogleSignIn,
+            onGooglePkceSignIn = onGooglePkceSignIn,
+            onGoogleSyncNow = onGoogleSyncNow,
+            onGoogleSignOut = onGoogleSignOut
+        )
 
         // 2. Export Chat & Clear Chat (both trigger confirmation warnings — never direct!)
         Row(
@@ -1488,7 +1561,8 @@ private fun GlassProfileField(
     value: String,
     placeholder: String,
     onValueChange: (String) -> Unit,
-    singleLine: Boolean = true
+    singleLine: Boolean = true,
+    keyboardType: KeyboardType = KeyboardType.Text
 ) {
     OutlinedTextField(
         value = value,
@@ -1497,10 +1571,207 @@ private fun GlassProfileField(
         placeholder = { Text(placeholder) },
         singleLine = singleLine,
         maxLines = if (singleLine) 1 else 3,
+        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
         colors = glassTextFieldColors(),
         shape = RoundedCornerShape(16.dp),
         modifier = Modifier.fillMaxWidth()
     )
+}
+
+@Composable
+private fun GoogleAccountSyncCard(
+    profile: VanieUserProfile,
+    syncBusy: Boolean,
+    syncStatus: String?,
+    customClientId: String,
+    onGoogleSignIn: () -> Unit,
+    onGooglePkceSignIn: (String) -> Unit,
+    onGoogleSyncNow: () -> Unit,
+    onGoogleSignOut: () -> Unit
+) {
+    val context = LocalContext.current
+    var showOAuthSetup by remember { mutableStateOf(false) }
+    var clientIdDraft by remember(customClientId) { mutableStateOf(customClientId) }
+    val appSha1 = remember { VanieGoogleAuthManager.readSigningSha1(context) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(
+                        Color(0xFF16244A).copy(alpha = 0.56f),
+                        Color.White.copy(alpha = 0.05f)
+                    )
+                )
+            )
+            .border(1.dp, VanieGlassBorder, RoundedCornerShape(20.dp))
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        if (profile.isGoogleLinked && profile.email.isNotBlank()) {
+            val lastSyncText = if (profile.lastCloudSyncMs > 0L) {
+                SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault()).format(Date(profile.lastCloudSyncMs))
+            } else {
+                "Ready"
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Rounded.CloudDone,
+                    contentDescription = null,
+                    tint = Color(0xFF34D399),
+                    modifier = Modifier.size(22.dp)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = profile.email,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "Cloud Sync: $lastSyncText",
+                        fontSize = 11.sp,
+                        color = VanieTextMuted
+                    )
+                }
+            }
+
+            if (!syncStatus.isNullOrBlank()) {
+                Text(
+                    text = syncStatus,
+                    fontSize = 11.sp,
+                    color = VanieTextSecondary
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ControlActionPill(
+                    modifier = Modifier.weight(1f),
+                    icon = Icons.Rounded.CloudSync,
+                    label = if (syncBusy) "Syncing..." else "Sync Cloud",
+                    enabled = !syncBusy,
+                    accent = VaniePeriwinkleStart,
+                    onClick = {
+                        VanieHaptics.performClick(context)
+                        onGoogleSyncNow()
+                    }
+                )
+                ControlActionPill(
+                    modifier = Modifier.weight(0.85f),
+                    icon = Icons.AutoMirrored.Rounded.Logout,
+                    label = "Sign Out",
+                    enabled = !syncBusy,
+                    accent = Color(0xFFF87171),
+                    onClick = {
+                        VanieHaptics.performClick(context)
+                        onGoogleSignOut()
+                    }
+                )
+            }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Rounded.AccountCircle,
+                    contentDescription = null,
+                    tint = Color(0xFF60A5FA),
+                    modifier = Modifier.size(22.dp)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Google Account & Cloud Chat",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White
+                    )
+                    Text(
+                        text = "Sync name, age, location, photo & cloud chat backup",
+                        fontSize = 11.sp,
+                        color = VanieTextMuted
+                    )
+                }
+            }
+
+            if (!syncStatus.isNullOrBlank()) {
+                Text(
+                    text = syncStatus,
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp,
+                    color = VanieTextSecondary
+                )
+            }
+
+            ControlActionPill(
+                modifier = Modifier.fillMaxWidth(),
+                icon = Icons.Rounded.AccountCircle,
+                label = if (syncBusy) "Connecting Google..." else "Continue with Google",
+                enabled = !syncBusy,
+                accent = Color(0xFF60A5FA),
+                onClick = {
+                    VanieHaptics.performClick(context)
+                    onGoogleSignIn()
+                }
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { showOAuthSetup = !showOAuthSetup },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "OAuth Client Setup (Optional)",
+                    fontSize = 11.sp,
+                    color = VanieTextMuted
+                )
+                Icon(
+                    imageVector = if (showOAuthSetup) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = "Toggle OAuth Setup",
+                    tint = VanieTextMuted,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+
+            AnimatedVisibility(visible = showOAuthSetup) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Package: ${context.packageName}\nSHA-1: $appSha1",
+                        fontSize = 10.sp,
+                        lineHeight = 14.sp,
+                        color = VanieTextSecondary
+                    )
+                    OutlinedTextField(
+                        value = clientIdDraft,
+                        onValueChange = { clientIdDraft = it },
+                        label = { Text("Google OAuth Client ID") },
+                        placeholder = { Text("123456-abc.apps.googleusercontent.com") },
+                        singleLine = true,
+                        colors = glassTextFieldColors(),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    ControlActionPill(
+                        modifier = Modifier.fillMaxWidth(),
+                        icon = Icons.Rounded.CloudSync,
+                        label = "Browser Sign-In (PKCE)",
+                        enabled = !syncBusy && clientIdDraft.isNotBlank(),
+                        accent = VanieNeonViolet,
+                        onClick = { onGooglePkceSignIn(clientIdDraft.trim()) }
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable

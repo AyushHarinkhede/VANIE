@@ -70,12 +70,18 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddComment
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.FlashlightOn
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Psychology
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -83,6 +89,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -152,9 +159,11 @@ import com.vanie.ai.ui.theme.VanieUserGlassTop
 import com.vanie.ai.ui.theme.VanieVioletCore
 import com.vanie.ai.ui.theme.VanieVoidBlack
 import com.vanie.ai.update.VanieAppUpdater
+import com.vanie.ai.util.StarterSuggestion
 import com.vanie.ai.util.VanieChatStorage
 import com.vanie.ai.util.VanieHaptics
 import com.vanie.ai.util.VanieResponseFormatter
+import com.vanie.ai.util.VanieSuggestionEngine
 import com.vanie.ai.util.VanieUserProfile
 import java.util.UUID
 import kotlin.math.abs
@@ -170,16 +179,16 @@ data class ChatMessage(
     val animateTyping: Boolean = false
 )
 
-private data class StarterPrompt(
-    val icon: ImageVector,
-    val title: String
-)
-
-private val defaultStarterPrompts = listOf(
-    StarterPrompt(Icons.Rounded.AutoAwesome, "Unique and creative project ideas for today"),
-    StarterPrompt(Icons.Rounded.FlashlightOn, "Turn on flashlight & check battery status"),
-    StarterPrompt(Icons.Rounded.Psychology, "Explain quantum computing in simple words")
-)
+private fun resolveSuggestionIcon(iconKey: String): ImageVector = when (iconKey) {
+    "bolt" -> Icons.Rounded.FlashlightOn
+    "devices" -> Icons.Rounded.Devices
+    "notifications" -> Icons.Rounded.NotificationsActive
+    "cloud" -> Icons.Rounded.Cloud
+    "timer" -> Icons.Rounded.Timer
+    "explore" -> Icons.Rounded.Explore
+    "psychology" -> Icons.Rounded.Psychology
+    else -> Icons.Rounded.AutoAwesome
+}
 
 /**
  * Custom message-bubble shape with 3 smoothly rounded corners and 1 straight/tapered
@@ -247,13 +256,20 @@ fun ChatScreen(
     apiSettings: ApiSettingsSnapshot = ApiSettingsSnapshot(),
     automationSettings: AutomationSettingsSnapshot = AutomationSettingsSnapshot(),
     updateState: VanieAppUpdater.UpdateUiState = VanieAppUpdater.UpdateUiState(),
+    googleSyncBusy: Boolean = false,
+    googleSyncStatus: String? = null,
+    customGoogleClientId: String = "",
     apiTestStatus: String? = null,
     onSendMessage: (String) -> Unit,
     onMicClick: () -> Unit = {},
     onNewChat: () -> Unit = {},
     onClearChat: () -> Unit = {},
     onExportChat: () -> Unit = {},
-    onSaveProfile: (name: String, city: String, bio: String, avatarPath: String) -> Unit = { _, _, _, _ -> },
+    onSaveProfile: (name: String, age: Int?, city: String, bio: String, avatarPath: String) -> Unit = { _, _, _, _, _ -> },
+    onGoogleSignIn: () -> Unit = {},
+    onGooglePkceSignIn: (String) -> Unit = {},
+    onGoogleSyncNow: () -> Unit = {},
+    onGoogleSignOut: () -> Unit = {},
     onToggleTts: (Boolean) -> Unit = {},
     onChangeSpeechRate: (Float) -> Unit = {},
     onToggleTypingAnim: (Boolean) -> Unit = {},
@@ -290,6 +306,39 @@ fun ChatScreen(
     val hasChatContent = messages.isNotEmpty() || isThinking
     val greetingLine = remember(messages.size) { VanieChatStorage.timeGreeting() }
     val displayName = userProfile.name.trim().ifBlank { "Friend" }
+
+    var suggestionBatchEpoch by remember { mutableIntStateOf(0) }
+    var previousSuggestionTitles by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var activeSuggestions by remember {
+        mutableStateOf(
+            VanieSuggestionEngine.generateFreshSuggestions(
+                count = 4,
+                userCity = userProfile.city,
+                userAge = userProfile.age
+            )
+        )
+    }
+
+    LaunchedEffect(hasChatContent) {
+        if (!hasChatContent) {
+            previousSuggestionTitles = activeSuggestions.map { it.title }.toSet()
+            suggestionBatchEpoch++
+        }
+    }
+
+    LaunchedEffect(suggestionBatchEpoch, userProfile.city, userProfile.age) {
+        if (suggestionBatchEpoch > 0) {
+            val nextBatch = VanieSuggestionEngine.generateFreshSuggestions(
+                count = 4,
+                excludeTitles = previousSuggestionTitles,
+                userCity = userProfile.city,
+                userAge = userProfile.age,
+                seed = System.nanoTime() + suggestionBatchEpoch * 997L
+            )
+            previousSuggestionTitles = activeSuggestions.map { it.title }.toSet()
+            activeSuggestions = nextBatch
+        }
+    }
 
     val statusTopPad = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottomBarInsetPad = WindowInsets.navigationBars.union(WindowInsets.ime).asPaddingValues().calculateBottomPadding()
@@ -408,13 +457,58 @@ fun ChatScreen(
 
                     Spacer(modifier = Modifier.weight(1f))
 
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Suggested for you",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color.White.copy(alpha = 0.62f)
+                        )
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(Color.White.copy(alpha = 0.08f))
+                                .border(0.8.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(999.dp))
+                                .clickable {
+                                    VanieHaptics.performClick(context)
+                                    previousSuggestionTitles = activeSuggestions.map { it.title }.toSet()
+                                    suggestionBatchEpoch++
+                                }
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = "Refresh suggestions",
+                                tint = VaniePeriwinkleSoft,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "New Ideas",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = VaniePeriwinkleSoft
+                            )
+                        }
+                    }
+
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         contentPadding = PaddingValues(bottom = 12.dp)
                     ) {
-                        items(defaultStarterPrompts) { item ->
+                        items(
+                            items = activeSuggestions,
+                            key = { "${suggestionBatchEpoch}_${it.id}" }
+                        ) { item: StarterSuggestion ->
                             GlassStarterCard(
-                                icon = item.icon,
+                                icon = resolveSuggestionIcon(item.iconKey),
                                 text = item.title,
                                 onClick = {
                                     VanieHaptics.performClick(context)
@@ -589,7 +683,14 @@ fun ChatScreen(
         VanieUserProfileSheet(
             visible = showProfileSheet,
             profile = userProfile,
+            googleSyncBusy = googleSyncBusy,
+            googleSyncStatus = googleSyncStatus,
+            customGoogleClientId = customGoogleClientId,
             onDismiss = { showProfileSheet = false },
+            onGoogleSignIn = onGoogleSignIn,
+            onGooglePkceSignIn = onGooglePkceSignIn,
+            onGoogleSyncNow = onGoogleSyncNow,
+            onGoogleSignOut = onGoogleSignOut,
             onSaveProfile = onSaveProfile
         )
 
@@ -599,6 +700,9 @@ fun ChatScreen(
             apiSettings = apiSettings,
             automationSettings = automationSettings,
             updateState = updateState,
+            googleSyncBusy = googleSyncBusy,
+            googleSyncStatus = googleSyncStatus,
+            customGoogleClientId = customGoogleClientId,
             apiTestStatus = apiTestStatus,
             hasMessages = messages.isNotEmpty(),
             onDismiss = { showControlsSheet = false },
@@ -609,6 +713,10 @@ fun ChatScreen(
                     onCheckUpdate()
                 }
             },
+            onGoogleSignIn = onGoogleSignIn,
+            onGooglePkceSignIn = onGooglePkceSignIn,
+            onGoogleSyncNow = onGoogleSyncNow,
+            onGoogleSignOut = onGoogleSignOut,
             onToggleTts = onToggleTts,
             onChangeSpeechRate = onChangeSpeechRate,
             onToggleTypingAnim = onToggleTypingAnim,

@@ -142,7 +142,13 @@ class VanieSelfLearningEngine(private val store: LearningStore) {
         state.profile.copy(personalFacts = state.profile.personalFacts.toMutableMap())
     }
 
-    fun updateUserProfile(name: String, city: String, bio: String) = synchronized(lock) {
+    fun updateUserProfile(
+        name: String,
+        city: String,
+        bio: String,
+        age: Int? = null,
+        email: String? = null
+    ) = synchronized(lock) {
         state.profile.preferredName = name.trim()
         state.profile.homeCity = city.trim()
         val cleanBio = bio.trim()
@@ -150,6 +156,17 @@ class VanieSelfLearningEngine(private val store: LearningStore) {
             state.profile.personalFacts["bio"] = cleanBio
         } else {
             state.profile.personalFacts.remove("bio")
+        }
+        if (age != null && age in 1..130) {
+            state.profile.personalFacts["age"] = age.toString()
+        } else {
+            state.profile.personalFacts.remove("age")
+        }
+        val cleanEmail = email?.trim().orEmpty()
+        if (cleanEmail.isNotEmpty()) {
+            state.profile.personalFacts["google_email"] = cleanEmail
+        } else if (email != null) {
+            state.profile.personalFacts.remove("google_email")
         }
         persistLocked()
     }
