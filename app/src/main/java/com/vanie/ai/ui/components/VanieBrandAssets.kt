@@ -21,6 +21,10 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.unit.dp
+import com.vanie.ai.ui.theme.VanieAuroraBlueHighlight
+import com.vanie.ai.ui.theme.VanieAuroraIndigo
+import com.vanie.ai.ui.theme.VanieAuroraRoyalBlue
+import com.vanie.ai.ui.theme.VanieAuroraVioletGlow
 import com.vanie.ai.ui.theme.VanieElectricPurple
 import com.vanie.ai.ui.theme.VanieGridLine
 import com.vanie.ai.ui.theme.VanieNeonViolet
@@ -249,24 +253,54 @@ fun VanieNeuralGridBackground(modifier: Modifier = Modifier) {
     )
 
     Canvas(modifier = modifier.fillMaxSize()) {
+        // 1. Deep base canvas
         drawRect(color = VanieVoidBlack)
 
-        // Top atmospheric radial purple glow
+        // 2. Silky smooth vertical atmospheric aurora gradient (from reference phone screen)
+        drawRect(
+            brush = Brush.verticalGradient(
+                colorStops = arrayOf(
+                    0.00f to VanieAuroraIndigo.copy(alpha = 0.85f),
+                    0.22f to VanieAuroraRoyalBlue.copy(alpha = 0.72f),
+                    0.46f to VanieAuroraVioletGlow.copy(alpha = 0.28f),
+                    0.68f to Color(0xFF0A0B18),
+                    1.00f to VanieVoidBlack
+                )
+            )
+        )
+
+        // 3. Soft luminous upper-right radial bloom matching reference gradient sweep
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    VanieVioletCore.copy(alpha = 0.24f),
-                    VanieElectricPurple.copy(alpha = 0.08f),
+                    VanieAuroraBlueHighlight.copy(alpha = 0.56f),
+                    VanieAuroraRoyalBlue.copy(alpha = 0.34f),
+                    VanieVioletCore.copy(alpha = 0.14f),
                     Color.Transparent
                 ),
-                center = Offset(size.width * 0.5f, size.height * 0.06f),
-                radius = size.width * 0.85f
+                center = Offset(size.width * 0.76f, size.height * 0.18f),
+                radius = size.width * 0.92f
             ),
-            radius = size.width * 0.85f,
-            center = Offset(size.width * 0.5f, size.height * 0.06f)
+            radius = size.width * 0.92f,
+            center = Offset(size.width * 0.76f, size.height * 0.18f)
         )
 
-        // Architectural Grid (46dp step)
+        // 4. Secondary soft violet-indigo ambient counter-glow on mid-left
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    VanieVioletCore.copy(alpha = 0.26f),
+                    VanieAuroraIndigo.copy(alpha = 0.14f),
+                    Color.Transparent
+                ),
+                center = Offset(size.width * 0.14f, size.height * 0.34f),
+                radius = size.width * 0.72f
+            ),
+            radius = size.width * 0.72f,
+            center = Offset(size.width * 0.14f, size.height * 0.34f)
+        )
+
+        // 5. Subtle Architectural Grid (46dp step) behind chat & over ambient gradient
         val step = 46.dp.toPx()
         val lineStroke = 0.75.dp.toPx()
         val gridAlpha = 0.11f
@@ -278,9 +312,9 @@ fun VanieNeuralGridBackground(modifier: Modifier = Modifier) {
             drawLine(
                 brush = Brush.verticalGradient(
                     colors = listOf(
-                        VanieGridLine.copy(alpha = 0.03f),
+                        Color.White.copy(alpha = 0.04f),
                         VanieGridLine.copy(alpha = gridAlpha),
-                        VanieGridLine.copy(alpha = gridAlpha),
+                        VanieGridLine.copy(alpha = gridAlpha * 0.9f),
                         VanieGridLine.copy(alpha = 0.03f)
                     )
                 ),
@@ -298,10 +332,10 @@ fun VanieNeuralGridBackground(modifier: Modifier = Modifier) {
             drawLine(
                 brush = Brush.horizontalGradient(
                     colors = listOf(
-                        VanieGridLine.copy(alpha = 0.04f),
+                        Color.White.copy(alpha = 0.04f),
                         VanieGridLine.copy(alpha = gridAlpha),
                         VanieGridLine.copy(alpha = gridAlpha),
-                        VanieGridLine.copy(alpha = 0.04f)
+                        Color.White.copy(alpha = 0.04f)
                     )
                 ),
                 start = Offset(0f, y),
@@ -311,44 +345,43 @@ fun VanieNeuralGridBackground(modifier: Modifier = Modifier) {
             y += step
         }
 
-        // Delicate organic neural flow strands along the left edge (inspired by Image 1)
+        // 6. Delicate organic neural flow strands along the left edge (Image 1 signature)
         val anchorX = vLines.firstOrNull() ?: step
-        val strandAlpha1 = Color.White.copy(alpha = 0.08f)
-        val strandAlpha2 = VanieSoftLavender.copy(alpha = 0.09f)
-        val strandStroke = 0.9.dp.toPx()
+        val strandAlpha1 = Color.White.copy(alpha = 0.09f)
+        val strandAlpha2 = VanieSoftLavender.copy(alpha = 0.10f)
+        val strandStroke = 0.85.dp.toPx()
 
         val curve1 = Path().apply {
-            moveTo(-20f, size.height * 0.16f)
+            moveTo(-20f, size.height * 0.28f)
             cubicTo(
-                size.width * 0.22f, size.height * 0.13f,
-                size.width * 0.28f, size.height * 0.28f,
-                anchorX, size.height * 0.34f
+                size.width * 0.22f, size.height * 0.25f,
+                size.width * 0.28f, size.height * 0.39f,
+                anchorX, size.height * 0.46f
             )
             cubicTo(
-                -10f, size.height * 0.40f,
-                size.width * 0.24f, size.height * 0.50f,
-                anchorX, size.height * 0.58f
+                -10f, size.height * 0.52f,
+                size.width * 0.24f, size.height * 0.62f,
+                anchorX, size.height * 0.70f
             )
         }
         val curve2 = Path().apply {
-            moveTo(-30f, size.height * 0.24f)
+            moveTo(-30f, size.height * 0.36f)
             cubicTo(
-                size.width * 0.26f, size.height * 0.20f,
-                size.width * 0.30f, size.height * 0.36f,
-                anchorX, size.height * 0.42f
+                size.width * 0.26f, size.height * 0.32f,
+                size.width * 0.30f, size.height * 0.48f,
+                anchorX, size.height * 0.54f
             )
             cubicTo(
-                0f, size.height * 0.48f,
-                size.width * 0.22f, size.height * 0.58f,
-                anchorX, size.height * 0.67f
+                0f, size.height * 0.60f,
+                size.width * 0.22f, size.height * 0.68f,
+                anchorX, size.height * 0.77f
             )
         }
         drawPath(path = curve1, color = strandAlpha1, style = Stroke(width = strandStroke))
         drawPath(path = curve2, color = strandAlpha2, style = Stroke(width = strandStroke))
 
-        // Glowing intersection nodes placed tastefully along edges (avoiding center hero text)
+        // 7. Gently pulsing glowing intersection nodes along grid lines
         val nodeCoords = listOf(
-            Pair(0, 2),
             Pair(vLines.lastIndex.coerceAtLeast(0), 3),
             Pair(1.coerceAtMost(vLines.lastIndex.coerceAtLeast(0)), 6),
             Pair((vLines.size - 2).coerceAtLeast(0), 5),
@@ -356,8 +389,8 @@ fun VanieNeuralGridBackground(modifier: Modifier = Modifier) {
             Pair(vLines.lastIndex.coerceAtLeast(0), 10),
             Pair((vLines.size / 2).coerceAtLeast(0), 12)
         )
-        val glowRadius = 15.dp.toPx()
-        val coreRadius = 1.6.dp.toPx()
+        val glowRadius = 14.dp.toPx()
+        val coreRadius = 1.5.dp.toPx()
 
         for ((idx, pair) in nodeCoords.withIndex()) {
             val xi = pair.first
@@ -369,9 +402,9 @@ fun VanieNeuralGridBackground(modifier: Modifier = Modifier) {
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = 0.85f * alphaFactor),
-                            VanieNeonViolet.copy(alpha = 0.58f * alphaFactor),
-                            VanieVioletCore.copy(alpha = 0.16f * alphaFactor),
+                            Color.White.copy(alpha = 0.80f * alphaFactor),
+                            VanieNeonViolet.copy(alpha = 0.50f * alphaFactor),
+                            VanieVioletCore.copy(alpha = 0.14f * alphaFactor),
                             Color.Transparent
                         ),
                         center = Offset(cx, cy),
@@ -381,7 +414,7 @@ fun VanieNeuralGridBackground(modifier: Modifier = Modifier) {
                     center = Offset(cx, cy)
                 )
                 drawCircle(
-                    color = Color.White.copy(alpha = 0.9f * alphaFactor),
+                    color = Color.White.copy(alpha = 0.88f * alphaFactor),
                     radius = coreRadius,
                     center = Offset(cx, cy)
                 )

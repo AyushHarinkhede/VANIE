@@ -10,12 +10,16 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -43,6 +47,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -50,6 +55,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.FlashlightOn
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Psychology
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -63,12 +79,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -76,20 +92,25 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.vanie.ai.api.ApiSettingsSnapshot
+import com.vanie.ai.ui.components.VanieChatControlsSheet
 import com.vanie.ai.ui.components.VanieEmblemLogo
 import com.vanie.ai.ui.components.VanieNeuralGridBackground
 import com.vanie.ai.ui.components.VanieSendIcon
+import com.vanie.ai.ui.components.VanieUserProfileSheet
 import com.vanie.ai.ui.theme.VANIETheme
 import com.vanie.ai.ui.theme.VanieBorderSubtle
 import com.vanie.ai.ui.theme.VanieBorderUser
 import com.vanie.ai.ui.theme.VanieElectricPurple
+import com.vanie.ai.ui.theme.VanieGlassBorder
 import com.vanie.ai.ui.theme.VanieIndigoGlass
 import com.vanie.ai.ui.theme.VanieInputSurface
-import com.vanie.ai.ui.theme.VanieLavenderBeam
+import com.vanie.ai.ui.theme.VanieMicBlueEnd
+import com.vanie.ai.ui.theme.VanieMicBlueStart
 import com.vanie.ai.ui.theme.VanieNeonViolet
 import com.vanie.ai.ui.theme.VanieObsidian
 import com.vanie.ai.ui.theme.VaniePeriwinkleMid
@@ -101,7 +122,9 @@ import com.vanie.ai.ui.theme.VanieTextPrimary
 import com.vanie.ai.ui.theme.VanieTextSecondary
 import com.vanie.ai.ui.theme.VanieVioletCore
 import com.vanie.ai.ui.theme.VanieVoidBlack
+import com.vanie.ai.util.VanieChatStorage
 import com.vanie.ai.util.VanieHaptics
+import com.vanie.ai.util.VanieUserProfile
 import java.util.UUID
 import kotlinx.coroutines.delay
 
@@ -114,22 +137,53 @@ data class ChatMessage(
     val animateTyping: Boolean = false
 )
 
+private data class StarterPrompt(
+    val icon: ImageVector,
+    val title: String
+)
+
+private val defaultStarterPrompts = listOf(
+    StarterPrompt(Icons.Rounded.AutoAwesome, "Unique and creative project ideas for today"),
+    StarterPrompt(Icons.Rounded.FlashlightOn, "Turn on flashlight & check battery status"),
+    StarterPrompt(Icons.Rounded.Psychology, "Explain quantum computing in simple words")
+)
+
 @Composable
 fun ChatScreen(
     messages: List<ChatMessage>,
     isThinking: Boolean,
-    onSendMessage: (String) -> Unit
+    isVoiceListening: Boolean = false,
+    voicePartialText: String = "",
+    userProfile: VanieUserProfile = VanieUserProfile(),
+    apiSettings: ApiSettingsSnapshot = ApiSettingsSnapshot(),
+    apiTestStatus: String? = null,
+    onSendMessage: (String) -> Unit,
+    onMicClick: () -> Unit = {},
+    onClearChat: () -> Unit = {},
+    onExportChat: () -> Unit = {},
+    onSaveProfile: (name: String, city: String, bio: String) -> Unit = { _, _, _ -> },
+    onToggleTts: (Boolean) -> Unit = {},
+    onToggleTypingAnim: (Boolean) -> Unit = {},
+    onSaveApiConfig: (ApiSettingsSnapshot) -> Unit = {},
+    onTestApiConnection: (ApiSettingsSnapshot) -> Unit = {}
 ) {
     var textState by remember { mutableStateOf("") }
+    var showProfileSheet by remember { mutableStateOf(false) }
+    var showControlsSheet by remember { mutableStateOf(false) }
+
     val listState = rememberLazyListState()
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val animatedMessageIds = remember { mutableStateMapOf<String, Boolean>() }
 
+    val hasChatContent = messages.isNotEmpty() || isThinking
+    val greetingLine = remember(messages.size) { VanieChatStorage.timeGreeting() }
+    val displayName = userProfile.name.trim().ifBlank { "Friend" }
+
     LaunchedEffect(messages.size, isThinking) {
-        val totalItems = messages.size + 1 + (if (isThinking) 1 else 0)
-        if (totalItems > 1) {
-            listState.animateScrollToItem(index = totalItems - 1)
+        val total = messages.size + (if (isThinking) 1 else 0)
+        if (total > 0) {
+            listState.animateScrollToItem(index = total - 1)
         }
     }
 
@@ -138,10 +192,10 @@ fun ChatScreen(
         VanieHaptics.performClick(context)
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         clipboard?.setPrimaryClip(ClipData.newPlainText("VANIE Message", text))
-        Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, "Copied to clipboard", Toast.LENGTH_SHORT).show()
     }
 
-    fun submitCurrentText() {
+    fun submitText() {
         val trimmed = textState.trim()
         if (trimmed.isNotEmpty()) {
             VanieHaptics.performSuccess(context)
@@ -156,7 +210,7 @@ fun ChatScreen(
             .fillMaxSize()
             .background(VanieVoidBlack)
     ) {
-        // Full-bleed Image 1 Architectural Grid + Glowing Purple Nodes + Neural Strands
+        // Smooth luminous indigo-blue-violet gradient + subtle grid & glowing nodes in background
         VanieNeuralGridBackground(modifier = Modifier.fillMaxSize())
 
         Column(
@@ -164,165 +218,350 @@ fun ChatScreen(
                 .fillMaxSize()
                 .imePadding()
         ) {
-            // Minimalist Floating Header showing Redesigned VANIE Logo
-            VanieTopHeader()
-
-            // Pure Single-Page Chat Message Stream
-            LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                item(key = "vanie_hero_crest") {
-                    VanieHeroCrest()
+            // Top Bar: Circular Logo Profile (Tap -> Edit User Info) + Side Chat Control Icons
+            VanieTopControlBar(
+                userName = displayName,
+                greeting = greetingLine,
+                showInlineGreeting = hasChatContent,
+                hasMessages = messages.isNotEmpty(),
+                onProfileClick = {
+                    VanieHaptics.performClick(context)
+                    showProfileSheet = true
+                },
+                onClearChat = {
+                    VanieHaptics.performClick(context)
+                    onClearChat()
+                },
+                onExportChat = {
+                    VanieHaptics.performClick(context)
+                    onExportChat()
+                },
+                onOpenControls = {
+                    VanieHaptics.performClick(context)
+                    showControlsSheet = true
                 }
+            )
 
-                items(
-                    items = messages,
-                    key = { it.id }
-                ) { msg ->
-                    val isUser = msg.sender == "user"
-                    AnimatedVisibility(
-                        visible = true,
-                        enter = fadeIn(tween(240)) + slideInVertically(
-                            initialOffsetY = { it / 4 },
-                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
-                        )
+            if (!hasChatContent) {
+                // Empty Home State matching the new reference image layout
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = 22.dp)
+                ) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Column(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(18.dp))
+                            .clickable {
+                                VanieHaptics.performClick(context)
+                                showProfileSheet = true
+                            }
+                            .padding(vertical = 4.dp, horizontal = 2.dp)
                     ) {
-                        if (isUser) {
-                            UserCapsuleBubble(
-                                message = msg,
-                                onLongPress = { copyToClipboard(msg.text) }
-                            )
-                        } else {
-                            VanieCapsuleBubble(
-                                message = msg,
-                                hasAnimated = !msg.animateTyping || animatedMessageIds.containsKey(msg.id),
-                                onAnimationComplete = { animatedMessageIds[msg.id] = true },
-                                onLongPress = { copyToClipboard(msg.text) }
+                        Text(
+                            text = greetingLine,
+                            fontSize = 31.sp,
+                            fontWeight = FontWeight.Light,
+                            lineHeight = 38.sp,
+                            letterSpacing = (-0.5).sp,
+                            color = Color.White.copy(alpha = 0.94f)
+                        )
+                        Text(
+                            text = displayName,
+                            fontSize = 31.sp,
+                            fontWeight = FontWeight.Normal,
+                            lineHeight = 38.sp,
+                            letterSpacing = (-0.5).sp,
+                            color = Color.White
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = if (userProfile.name == "Friend") "Tap profile to add your name & info" else "VANIE AI • Tap profile to edit",
+                            fontSize = 12.sp,
+                            color = Color.White.copy(alpha = 0.62f)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.weight(1f))
+
+                    // Glassmorphic Starter Cards Row (matching reference image bottom cards)
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        contentPadding = PaddingValues(bottom = 14.dp)
+                    ) {
+                        items(defaultStarterPrompts) { item ->
+                            GlassStarterCard(
+                                icon = item.icon,
+                                text = item.title,
+                                onClick = {
+                                    VanieHaptics.performClick(context)
+                                    onSendMessage(item.title)
+                                }
                             )
                         }
                     }
                 }
+            } else {
+                // Pure Full-Screen Glassmorphic Chat Stream (ONLY User sent + VANIE AI received capsules)
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    items(
+                        items = messages,
+                        key = { it.id }
+                    ) { msg ->
+                        val isUser = msg.sender == "user"
+                        AnimatedVisibility(
+                            visible = true,
+                            enter = fadeIn(tween(220)) + slideInVertically(
+                                initialOffsetY = { it / 4 },
+                                animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                            )
+                        ) {
+                            if (isUser) {
+                                UserCapsuleBubble(
+                                    message = msg,
+                                    userBadge = displayName.take(3).uppercase().ifBlank { "YOU" },
+                                    onLongPress = { copyToClipboard(msg.text) }
+                                )
+                            } else {
+                                VanieCapsuleBubble(
+                                    message = msg,
+                                    hasAnimated = !msg.animateTyping ||
+                                        !userProfile.typingAnimationEnabled ||
+                                        animatedMessageIds.containsKey(msg.id),
+                                    onAnimationComplete = { animatedMessageIds[msg.id] = true },
+                                    onLongPress = { copyToClipboard(msg.text) }
+                                )
+                            }
+                        }
+                    }
 
-                if (isThinking) {
-                    item(key = "vanie_thinking_capsule") {
-                        ThinkingCapsuleIndicator()
+                    if (isThinking) {
+                        item(key = "vanie_thinking_capsule") {
+                            ThinkingCapsuleIndicator()
+                        }
                     }
                 }
             }
 
-            // Bottom Floating Input Capsule with Image 3 Send Button
-            VanieInputCapsule(
+            // Bottom Floating Glass Input Bar + Mic + Conditional Image-3 Send Button
+            VanieBottomInputBar(
                 value = textState,
+                isVoiceListening = isVoiceListening,
+                voicePartialText = voicePartialText,
                 onValueChange = { next ->
                     if (next.length > textState.length) {
                         VanieHaptics.performModePulse(context)
                     }
                     textState = next
                 },
-                onSend = { submitCurrentText() }
+                onMicClick = {
+                    VanieHaptics.performClick(context)
+                    onMicClick()
+                },
+                onSend = { submitText() }
             )
         }
+    }
+
+    if (showProfileSheet) {
+        VanieUserProfileSheet(
+            profile = userProfile,
+            onDismiss = { showProfileSheet = false },
+            onSaveProfile = onSaveProfile
+        )
+    }
+
+    if (showControlsSheet) {
+        VanieChatControlsSheet(
+            profile = userProfile,
+            apiSettings = apiSettings,
+            apiTestStatus = apiTestStatus,
+            hasMessages = messages.isNotEmpty(),
+            onDismiss = { showControlsSheet = false },
+            onOpenProfile = { showProfileSheet = true },
+            onToggleTts = onToggleTts,
+            onToggleTypingAnim = onToggleTypingAnim,
+            onClearChat = onClearChat,
+            onExportChat = onExportChat,
+            onSaveApiConfig = onSaveApiConfig,
+            onTestApiConnection = onTestApiConnection
+        )
     }
 }
 
 @Composable
-private fun VanieTopHeader() {
+private fun VanieTopControlBar(
+    userName: String,
+    greeting: String,
+    showInlineGreeting: Boolean,
+    hasMessages: Boolean,
+    onProfileClick: () -> Unit,
+    onClearChat: () -> Unit,
+    onExportChat: () -> Unit,
+    onOpenControls: () -> Unit
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        VanieVoidBlack.copy(alpha = 0.96f),
-                        VanieVoidBlack.copy(alpha = 0.78f),
-                        Color.Transparent
-                    )
-                )
-            )
             .statusBarsPadding()
-            .padding(horizontal = 18.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            VanieEmblemLogo(
-                modifier = Modifier.size(32.dp),
-                strokeScale = 4.0f,
-                showHalo = true
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Text(
-                text = "VANIE",
-                fontSize = 19.sp,
-                fontWeight = FontWeight.ExtraBold,
-                letterSpacing = (-0.3).sp,
-                color = Color.White
-            )
+        // Left: VANIE Logo inside User Profile Circle + Name (Tap to edit profile)
+        Row(
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .clip(RoundedCornerShape(999.dp))
+                .clickable(onClick = onProfileClick)
+                .padding(end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF0A0D1E).copy(alpha = 0.56f))
+                    .border(1.dp, Color.White.copy(alpha = 0.34f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                VanieEmblemLogo(
+                    modifier = Modifier.size(28.dp),
+                    strokeScale = 4.0f,
+                    showHalo = true
+                )
+            }
+
+            if (showInlineGreeting) {
+                Spacer(modifier = Modifier.width(10.dp))
+                Column {
+                    Text(
+                        text = greeting.trimEnd(','),
+                        fontSize = 11.sp,
+                        color = Color.White.copy(alpha = 0.72f),
+                        maxLines = 1
+                    )
+                    Text(
+                        text = userName,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
         }
 
-        Box(
+        // Right: Glassmorphic Chat Control Cluster (Clear History, Export Chat, More/Profile Controls)
+        Row(
             modifier = Modifier
                 .clip(RoundedCornerShape(999.dp))
-                .background(VanieVioletCore.copy(alpha = 0.16f))
-                .border(1.dp, VanieNeonViolet.copy(alpha = 0.38f), RoundedCornerShape(999.dp))
-                .padding(horizontal = 10.dp, vertical = 3.dp),
-            contentAlignment = Alignment.Center
+                .background(Color.White.copy(alpha = 0.11f))
+                .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(999.dp))
+                .padding(horizontal = 4.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = "AI",
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.2.sp,
-                color = VanieLavenderBeam
-            )
+            IconButton(
+                onClick = onClearChat,
+                enabled = hasMessages,
+                modifier = Modifier.size(36.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.DeleteSweep,
+                    contentDescription = "Clear Chat History",
+                    tint = if (hasMessages) Color.White.copy(alpha = 0.92f) else Color.White.copy(alpha = 0.35f),
+                    modifier = Modifier.size(19.dp)
+                )
+            }
+
+            IconButton(
+                onClick = onExportChat,
+                enabled = hasMessages,
+                modifier = Modifier.size(36.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Download,
+                    contentDescription = "Export Chat",
+                    tint = if (hasMessages) Color.White.copy(alpha = 0.92f) else Color.White.copy(alpha = 0.35f),
+                    modifier = Modifier.size(19.dp)
+                )
+            }
+
+            IconButton(
+                onClick = onOpenControls,
+                modifier = Modifier.size(36.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MoreHoriz,
+                    contentDescription = "Chat & Profile Controls",
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun VanieHeroCrest() {
+private fun GlassStarterCard(
+    icon: ImageVector,
+    text: String,
+    onClick: () -> Unit
+) {
+    val cardShape = RoundedCornerShape(22.dp)
     Column(
         modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 6.dp, bottom = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+            .width(166.dp)
+            .height(126.dp)
+            .clip(cardShape)
+            .background(Color(0xFF0A0D1E).copy(alpha = 0.66f))
+            .border(1.dp, Color.White.copy(alpha = 0.16f), cardShape)
+            .clickable(onClick = onClick)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.SpaceBetween
     ) {
-        VanieEmblemLogo(
-            modifier = Modifier.size(64.dp),
-            strokeScale = 3.5f,
-            showHalo = true,
-            pulseGlow = true
-        )
-        Spacer(modifier = Modifier.height(10.dp))
+        Box(
+            modifier = Modifier
+                .size(30.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.10f))
+                .border(0.8.dp, Color.White.copy(alpha = 0.22f), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = VaniePeriwinkleSoft,
+                modifier = Modifier.size(16.dp)
+            )
+        }
+
         Text(
-            text = "Neural Intelligence.",
-            fontSize = 17.sp,
-            fontWeight = FontWeight.Bold,
-            color = Color.White,
-            letterSpacing = (-0.2).sp,
-            textAlign = TextAlign.Center
-        )
-        Spacer(modifier = Modifier.height(2.dp))
-        Text(
-            text = "Engineered for You.",
+            text = text,
             fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = VanieNeonViolet,
-            textAlign = TextAlign.Center
+            lineHeight = 18.sp,
+            fontWeight = FontWeight.Normal,
+            color = Color.White.copy(alpha = 0.90f),
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
 
 /**
- * VANIE AI Message Capsule (Image 2 style):
- * Dark obsidian glass capsule with redesigned VANIE Logo on the left,
- * glowing white-violet vertical laser slit divider + sparkles,
- * and volumetric purple light cone illuminating the AI response on the right.
+ * VANIE AI Message Capsule (Image 2 Glassmorphic Capsule):
+ * Translucent dark glass capsule with redesigned VANIE Logo on left,
+ * glowing vertical white-violet laser divider, and volumetric purple aura cone on right.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -339,7 +578,7 @@ private fun VanieCapsuleBubble(
         mutableStateOf(hasAnimated)
     }
 
-    LaunchedEffect(message.id, message.text) {
+    LaunchedEffect(message.id, message.text, hasAnimated) {
         if (!hasAnimated) {
             val fullText = message.text
             val step = if (fullText.length > 140) 3 else 1
@@ -352,6 +591,9 @@ private fun VanieCapsuleBubble(
             displayedText = fullText
             isTypingFinished = true
             onAnimationComplete()
+        } else {
+            displayedText = message.text
+            isTypingFinished = true
         }
     }
 
@@ -366,7 +608,7 @@ private fun VanieCapsuleBubble(
                 .widthIn(min = 160.dp, max = 332.dp)
                 .height(IntrinsicSize.Min)
                 .clip(capsuleShape)
-                .background(VanieObsidian.copy(alpha = 0.90f))
+                .background(VanieObsidian.copy(alpha = 0.72f))
                 .drawWithCache {
                     val beamX = 52.dp.toPx()
                     val centerY = size.height / 2f
@@ -374,7 +616,18 @@ private fun VanieCapsuleBubble(
                     val coneRadius = (size.width - beamX).coerceAtLeast(120.dp.toPx()) * 0.95f
 
                     onDrawBehind {
-                        // Volumetric purple light cone radiating rightward from the vertical laser slit
+                        // Top glass sheen
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = 0.08f),
+                                    Color.Transparent
+                                ),
+                                endY = size.height * 0.45f
+                            )
+                        )
+
+                        // Volumetric purple light cone radiating rightward from the laser slit
                         withTransform({
                             scale(
                                 scaleX = 1.45f,
@@ -385,9 +638,9 @@ private fun VanieCapsuleBubble(
                             drawCircle(
                                 brush = Brush.radialGradient(
                                     colors = listOf(
-                                        VanieNeonViolet.copy(alpha = 0.42f),
-                                        VanieVioletCore.copy(alpha = 0.22f),
-                                        VanieElectricPurple.copy(alpha = 0.07f),
+                                        VanieNeonViolet.copy(alpha = 0.40f),
+                                        VanieVioletCore.copy(alpha = 0.20f),
+                                        VanieElectricPurple.copy(alpha = 0.06f),
                                         Color.Transparent
                                     ),
                                     center = Offset(beamX, centerY),
@@ -398,14 +651,14 @@ private fun VanieCapsuleBubble(
                             )
                         }
 
-                        // Soft wide vertical aura around the laser slit
+                        // Soft wide vertical aura around laser slit
                         drawRect(
                             brush = Brush.horizontalGradient(
                                 colors = listOf(
                                     Color.Transparent,
                                     VanieNeonViolet.copy(alpha = 0.34f),
                                     Color.White.copy(alpha = 0.30f),
-                                    VanieNeonViolet.copy(alpha = 0.42f),
+                                    VanieNeonViolet.copy(alpha = 0.40f),
                                     Color.Transparent
                                 ),
                                 startX = beamX - glowSpan * 0.45f,
@@ -434,7 +687,7 @@ private fun VanieCapsuleBubble(
                             )
                         }
 
-                        // Subtle micro-sparkles near the laser beam (Image 2 signature detail)
+                        // Subtle micro-sparkles near the laser beam
                         val sparkles = listOf(
                             Offset(beamX + 9.dp.toPx(), centerY - 12.dp.toPx()),
                             Offset(beamX + 16.dp.toPx(), centerY + 9.dp.toPx()),
@@ -456,9 +709,9 @@ private fun VanieCapsuleBubble(
                     width = 1.dp,
                     brush = Brush.horizontalGradient(
                         colors = listOf(
-                            VanieBorderSubtle,
+                            VanieGlassBorder,
                             VanieNeonViolet.copy(alpha = 0.56f),
-                            VanieBorderSubtle.copy(alpha = 0.40f)
+                            VanieBorderSubtle.copy(alpha = 0.45f)
                         )
                     ),
                     shape = capsuleShape
@@ -471,7 +724,6 @@ private fun VanieCapsuleBubble(
                 ),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Left Compartment: Redesigned VANIE Logo
             Box(
                 modifier = Modifier
                     .width(52.dp)
@@ -488,10 +740,8 @@ private fun VanieCapsuleBubble(
 
             Spacer(modifier = Modifier.width(3.dp))
 
-            // Right Compartment: Message illuminated by volumetric violet beam
             Column(
-                modifier = Modifier
-                    .padding(start = 12.dp, end = 16.dp, top = 12.dp, bottom = 12.dp)
+                modifier = Modifier.padding(start = 12.dp, end = 16.dp, top = 12.dp, bottom = 12.dp)
             ) {
                 Text(
                     text = "VANIE AI",
@@ -514,14 +764,14 @@ private fun VanieCapsuleBubble(
 }
 
 /**
- * User Message Capsule (Mirrored Image 2 style):
- * Right-aligned midnight-indigo glass capsule with periwinkle volumetric light cone,
- * vertical glowing white-periwinkle laser beam slit, and clean YOU badge on the right.
+ * User Message Capsule (Mirrored Image 2 Glassmorphic Capsule):
+ * Right-aligned translucent indigo-glass capsule with periwinkle light cone & glowing divider.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun UserCapsuleBubble(
     message: ChatMessage,
+    userBadge: String,
     onLongPress: () -> Unit
 ) {
     val capsuleShape = RoundedCornerShape(28.dp)
@@ -535,7 +785,7 @@ private fun UserCapsuleBubble(
                 .widthIn(min = 120.dp, max = 314.dp)
                 .height(IntrinsicSize.Min)
                 .clip(capsuleShape)
-                .background(VanieIndigoGlass.copy(alpha = 0.92f))
+                .background(VanieIndigoGlass.copy(alpha = 0.76f))
                 .drawWithCache {
                     val badgeW = 48.dp.toPx()
                     val beamX = size.width - badgeW
@@ -544,7 +794,16 @@ private fun UserCapsuleBubble(
                     val coneRadius = beamX.coerceAtLeast(110.dp.toPx()) * 0.95f
 
                     onDrawBehind {
-                        // Volumetric periwinkle-indigo light cone radiating leftward from beam
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = 0.08f),
+                                    Color.Transparent
+                                ),
+                                endY = size.height * 0.45f
+                            )
+                        )
+
                         withTransform({
                             scale(
                                 scaleX = 1.40f,
@@ -567,7 +826,6 @@ private fun UserCapsuleBubble(
                             )
                         }
 
-                        // Soft horizontal glow around vertical beam
                         drawRect(
                             brush = Brush.horizontalGradient(
                                 colors = listOf(
@@ -582,7 +840,6 @@ private fun UserCapsuleBubble(
                             )
                         )
 
-                        // Crisp glowing vertical white-periwinkle laser beam
                         val slitMargin = 7.dp.toPx()
                         if (size.height > slitMargin * 2f) {
                             drawLine(
@@ -608,9 +865,9 @@ private fun UserCapsuleBubble(
                     width = 1.dp,
                     brush = Brush.horizontalGradient(
                         colors = listOf(
-                            VanieBorderUser.copy(alpha = 0.42f),
-                            VaniePeriwinkleStart.copy(alpha = 0.58f),
-                            VanieBorderUser
+                            VanieBorderUser.copy(alpha = 0.45f),
+                            VaniePeriwinkleStart.copy(alpha = 0.62f),
+                            VanieGlassBorder
                         )
                     ),
                     shape = capsuleShape
@@ -623,7 +880,6 @@ private fun UserCapsuleBubble(
                 ),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Left Compartment: User Message Text
             Box(
                 modifier = Modifier
                     .weight(1f, fill = false)
@@ -640,7 +896,6 @@ private fun UserCapsuleBubble(
 
             Spacer(modifier = Modifier.width(2.dp))
 
-            // Right Compartment: Minimal YOU Badge
             Box(
                 modifier = Modifier
                     .width(46.dp)
@@ -649,11 +904,12 @@ private fun UserCapsuleBubble(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "YOU",
+                    text = userBadge,
                     fontSize = 9.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 1.0.sp,
-                    color = VaniePeriwinkleSoft
+                    letterSpacing = 0.8.sp,
+                    color = VaniePeriwinkleSoft,
+                    maxLines = 1
                 )
             }
         }
@@ -692,7 +948,7 @@ private fun ThinkingCapsuleIndicator() {
             modifier = Modifier
                 .height(48.dp)
                 .clip(capsuleShape)
-                .background(VanieObsidian.copy(alpha = 0.90f))
+                .background(VanieObsidian.copy(alpha = 0.76f))
                 .drawWithCache {
                     val beamX = 48.dp.toPx()
                     val centerY = size.height / 2f
@@ -722,7 +978,7 @@ private fun ThinkingCapsuleIndicator() {
                         )
                     }
                 }
-                .border(1.dp, VanieBorderSubtle, capsuleShape)
+                .border(1.dp, VanieGlassBorder, capsuleShape)
                 .padding(end = 18.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -759,22 +1015,29 @@ private fun ThinkingCapsuleIndicator() {
     }
 }
 
+/**
+ * Bottom Glassmorphic Input Bar:
+ * Matches the new reference image when idle (clean input + glowing royal blue Mic circle),
+ * and smoothly reveals the Image-3 Send Button ONLY when the user types text.
+ */
 @Composable
-private fun VanieInputCapsule(
+private fun VanieBottomInputBar(
     value: String,
+    isVoiceListening: Boolean,
+    voicePartialText: String,
     onValueChange: (String) -> Unit,
+    onMicClick: () -> Unit,
     onSend: () -> Unit
 ) {
-    val canSend = value.isNotBlank()
+    val isTyping = value.isNotBlank()
     val borderColor by animateColorAsState(
-        targetValue = if (canSend) VanieNeonViolet.copy(alpha = 0.72f) else VanieBorderSubtle,
+        targetValue = when {
+            isVoiceListening -> Color(0xFFF43F5E).copy(alpha = 0.72f)
+            isTyping -> VaniePeriwinkleStart.copy(alpha = 0.72f)
+            else -> VanieGlassBorder
+        },
         animationSpec = tween(220),
-        label = "inputBorder"
-    )
-    val sendScale by animateFloatAsState(
-        targetValue = if (canSend) 1.0f else 0.94f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
-        label = "sendScale"
+        label = "inputBarBorder"
     )
 
     val capsuleShape = RoundedCornerShape(30.dp)
@@ -786,7 +1049,7 @@ private fun VanieInputCapsule(
                 Brush.verticalGradient(
                     colors = listOf(
                         Color.Transparent,
-                        VanieVoidBlack.copy(alpha = 0.90f),
+                        VanieVoidBlack.copy(alpha = 0.85f),
                         VanieVoidBlack
                     )
                 )
@@ -798,24 +1061,7 @@ private fun VanieInputCapsule(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(capsuleShape)
-                .background(VanieInputSurface.copy(alpha = 0.95f))
-                .drawWithCache {
-                    val glowCenter = Offset(size.width - 28.dp.toPx(), size.height / 2f)
-                    onDrawBehind {
-                        drawCircle(
-                            brush = Brush.radialGradient(
-                                colors = listOf(
-                                    VanieVioletCore.copy(alpha = if (canSend) 0.34f else 0.16f),
-                                    Color.Transparent
-                                ),
-                                center = glowCenter,
-                                radius = 78.dp.toPx()
-                            ),
-                            radius = 78.dp.toPx(),
-                            center = glowCenter
-                        )
-                    }
-                }
+                .background(VanieInputSurface.copy(alpha = 0.82f))
                 .border(1.dp, borderColor, capsuleShape)
                 .padding(start = 20.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -828,9 +1074,15 @@ private fun VanieInputCapsule(
             ) {
                 if (value.isEmpty()) {
                     Text(
-                        text = "Ask VANIE anything...",
+                        text = when {
+                            isVoiceListening && voicePartialText.isNotBlank() -> voicePartialText
+                            isVoiceListening -> "Listening... speak now"
+                            else -> "Tap here to chat with VANIE"
+                        },
                         fontSize = 15.sp,
-                        color = VanieTextMuted
+                        color = if (isVoiceListening) VanieTextSecondary else VanieTextMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 BasicTextField(
@@ -841,7 +1093,7 @@ private fun VanieInputCapsule(
                         lineHeight = 21.sp,
                         color = Color.White
                     ),
-                    cursorBrush = SolidColor(VanieNeonViolet),
+                    cursorBrush = SolidColor(VaniePeriwinkleStart),
                     maxLines = 4,
                     keyboardOptions = KeyboardOptions(
                         capitalization = KeyboardCapitalization.Sentences,
@@ -854,37 +1106,75 @@ private fun VanieInputCapsule(
 
             Spacer(modifier = Modifier.width(8.dp))
 
-            // Image 3 Send Button
+            // Glowing Royal Blue-Indigo Mic Button (matching the new reference image)
             Box(
                 modifier = Modifier
                     .size(44.dp)
-                    .scale(sendScale)
                     .clip(CircleShape)
                     .background(
-                        brush = if (canSend) {
-                            Brush.linearGradient(
-                                colors = listOf(VanieNeonViolet, VanieVioletCore)
-                            )
+                        brush = if (isVoiceListening) {
+                            Brush.linearGradient(listOf(Color(0xFFF43F5E), Color(0xFF9333EA)))
                         } else {
-                            Brush.linearGradient(
-                                colors = listOf(Color(0xFF171428), Color(0xFF110F1E))
-                            )
+                            Brush.linearGradient(listOf(VanieMicBlueStart, VanieMicBlueEnd))
                         }
                     )
-                    .border(
-                        width = 1.dp,
-                        color = if (canSend) VanieSoftLavender.copy(alpha = 0.45f) else VanieBorderSubtle,
-                        shape = CircleShape
-                    )
-                    .clickable(enabled = canSend) { onSend() },
+                    .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+                    .clickable(onClick = onMicClick),
                 contentAlignment = Alignment.Center
             ) {
-                VanieSendIcon(
-                    modifier = Modifier
-                        .size(22.dp)
-                        .offset(x = 1.dp),
-                    tint = if (canSend) Color.White else Color.White.copy(alpha = 0.42f)
+                Icon(
+                    imageVector = if (isVoiceListening) Icons.Rounded.Stop else Icons.Rounded.Mic,
+                    contentDescription = if (isVoiceListening) "Stop Voice" else "Voice Input",
+                    tint = Color.White,
+                    modifier = Modifier.size(21.dp)
                 )
+            }
+
+            // Image 3 Send Button — ONLY appears when the user types something!
+            AnimatedVisibility(
+                visible = isTyping,
+                enter = expandHorizontally(
+                    expandFrom = Alignment.End,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                ) + fadeIn(tween(220)) + scaleIn(
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioLowBouncy,
+                        stiffness = Spring.StiffnessMedium
+                    )
+                ),
+                exit = shrinkHorizontally(
+                    shrinkTowards = Alignment.End,
+                    animationSpec = spring(stiffness = Spring.StiffnessMedium)
+                ) + fadeOut(tween(180)) + scaleOut(
+                    animationSpec = spring(stiffness = Spring.StiffnessHigh)
+                )
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.linearGradient(
+                                    colors = listOf(VanieNeonViolet, VanieVioletCore)
+                                )
+                            )
+                            .border(1.dp, VanieSoftLavender.copy(alpha = 0.45f), CircleShape)
+                            .clickable(onClick = onSend),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        VanieSendIcon(
+                            modifier = Modifier
+                                .size(22.dp)
+                                .offset(x = 1.dp),
+                            tint = Color.White
+                        )
+                    }
+                }
             }
         }
     }
@@ -892,27 +1182,36 @@ private fun VanieInputCapsule(
 
 @Preview(showBackground = true, backgroundColor = 0xFF050508, widthDp = 390, heightDp = 844)
 @Composable
-private fun VanieChatScreenPreview() {
+private fun VanieChatEmptyPreview() {
+    VANIETheme {
+        ChatScreen(
+            messages = emptyList(),
+            isThinking = false,
+            userProfile = VanieUserProfile(name = "Ayush"),
+            onSendMessage = {}
+        )
+    }
+}
+
+@Preview(showBackground = true, backgroundColor = 0xFF050508, widthDp = 390, heightDp = 844)
+@Composable
+private fun VanieChatActivePreview() {
     VANIETheme {
         ChatScreen(
             messages = listOf(
                 ChatMessage(
                     id = "1",
-                    sender = "vanie",
-                    text = "Hello! Main VANIE hoon. Aap mujhse kuch bhi puchh sakte hain."
-                ),
-                ChatMessage(
-                    id = "2",
                     sender = "user",
                     text = "Explain quantum computing in two crisp lines."
                 ),
                 ChatMessage(
-                    id = "3",
+                    id = "2",
                     sender = "vanie",
-                    text = "Quantum computers use qubits in superposition of 0 and 1 simultaneously, letting entanglement solve complex optimization and simulation problems rapidly."
+                    text = "Quantum computers use qubits in superposition of 0 and 1 simultaneously, letting interference and entanglement solve complex simulation problems vastly faster than classical bits."
                 )
             ),
             isThinking = true,
+            userProfile = VanieUserProfile(name = "Ayush"),
             onSendMessage = {}
         )
     }

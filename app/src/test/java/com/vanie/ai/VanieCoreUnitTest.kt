@@ -21,8 +21,11 @@ import com.vanie.ai.control.VanieTaskManager
 import com.vanie.ai.nlp.ActionCommand
 import com.vanie.ai.nlp.NlpResult
 import com.vanie.ai.python.VaniePythonBridge
+import com.vanie.ai.ui.screens.ChatMessage
 import com.vanie.ai.update.VanieAppUpdater
+import com.vanie.ai.util.VanieChatStorage
 import com.vanie.ai.util.VanieTtsUtils
+import com.vanie.ai.util.VanieUserProfile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -347,5 +350,37 @@ class VanieCoreUnitTest {
 
         val offlineErr = VanieAppUpdater.sanitizeUserMessage("java.net.UnknownHostException: Unable to resolve host")
         assertTrue(offlineErr.contains("Internet connection unavailable"))
+    }
+
+    @Test
+    fun chatStorageGreetingExportAndProfileSyncWorkCleanly() {
+        assertEquals("Good morning,", VanieChatStorage.timeGreeting(8))
+        assertEquals("Good afternoon,", VanieChatStorage.timeGreeting(14))
+        assertEquals("Good evening,", VanieChatStorage.timeGreeting(19))
+        assertEquals("Good night,", VanieChatStorage.timeGreeting(23))
+
+        val profile = VanieUserProfile(name = "Ayush", city = "Bhopal", bio = "Android Engineer")
+        val transcript = VanieChatStorage.buildExportTranscript(
+            profile,
+            listOf(
+                ChatMessage(id = "1", sender = "user", text = "Hello VANIE", timestamp = "10:00"),
+                ChatMessage(id = "2", sender = "vanie", text = "Hi Ayush!", timestamp = "10:01")
+            )
+        )
+        assertTrue(transcript.contains("VANIE AI — Chat Transcript"))
+        assertTrue(transcript.contains("User: Ayush"))
+        assertTrue(transcript.contains("[Ayush • 10:00]"))
+        assertTrue(transcript.contains("Hello VANIE"))
+        assertTrue(transcript.contains("[VANIE AI • 10:01]"))
+        assertTrue(transcript.contains("Hi Ayush!"))
+
+        val store = InMemoryLearningStore()
+        val learner = VanieSelfLearningEngine(store)
+        learner.updateUserProfile("Ayush", "Bhopal", "Kotlin builder")
+        val snap = learner.getProfileSnapshot()
+        assertEquals("Ayush", snap.preferredName)
+        assertEquals("Bhopal", snap.homeCity)
+        assertEquals("Kotlin builder", snap.personalFacts["bio"])
+        assertTrue(learner.getPersonalContextPrompt().contains("Ayush"))
     }
 }

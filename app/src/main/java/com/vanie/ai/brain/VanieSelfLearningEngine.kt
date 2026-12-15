@@ -137,6 +137,22 @@ class VanieSelfLearningEngine(private val store: LearningStore) {
         state.profile.homeCity.takeIf { it.isNotBlank() }
     }
 
+    fun getProfileSnapshot(): UserPersonalProfile = synchronized(lock) {
+        state.profile.copy(personalFacts = state.profile.personalFacts.toMutableMap())
+    }
+
+    fun updateUserProfile(name: String, city: String, bio: String) = synchronized(lock) {
+        state.profile.preferredName = name.trim()
+        state.profile.homeCity = city.trim()
+        val cleanBio = bio.trim()
+        if (cleanBio.isNotEmpty()) {
+            state.profile.personalFacts["bio"] = cleanBio
+        } else {
+            state.profile.personalFacts.remove("bio")
+        }
+        persistLocked()
+    }
+
     fun prefersHinglish(): Boolean = synchronized(lock) {
         state.profile.hinglishWeight >= 0.55f
     }
