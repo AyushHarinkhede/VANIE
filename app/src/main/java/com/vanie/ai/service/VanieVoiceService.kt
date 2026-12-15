@@ -22,6 +22,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import com.vanie.ai.R
 import com.vanie.ai.control.VanieDeviceController
 import com.vanie.ai.nlp.ActionCommand
 import com.vanie.ai.nlp.VanieNlpEngine
@@ -279,7 +280,7 @@ class VanieVoiceService : Service(), RecognitionListener, TextToSpeech.OnInitLis
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("VANIE Voice Assistant")
             .setContentText("Listening offline for Hey VANIE...")
-            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setSmallIcon(R.drawable.ic_vanie_notification)
             .setOngoing(true)
             .build()
     }
