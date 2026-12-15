@@ -18,12 +18,14 @@ import com.vanie.ai.brain.VanieSelfLearningEngine
 import com.vanie.ai.control.VanieAlarmState
 import com.vanie.ai.control.VanieStopwatch
 import com.vanie.ai.control.VanieTaskManager
+import com.vanie.ai.control.VanieSystemControlApi
 import com.vanie.ai.nlp.ActionCommand
 import com.vanie.ai.nlp.KnowledgeIntent
 import com.vanie.ai.nlp.NlpResult
 import com.vanie.ai.nlp.PersonalSlot
 import com.vanie.ai.nlp.QueryKind
 import com.vanie.ai.nlp.VanieQueryUnderstanding
+import com.vanie.ai.notification.VanieNotificationService
 import com.vanie.ai.python.VaniePythonBridge
 import com.vanie.ai.ui.screens.ChatMessage
 import com.vanie.ai.update.VanieAppUpdater
@@ -571,5 +573,67 @@ class VanieCoreUnitTest {
         """.trimIndent()
         val ranked = ToolerApiSuite.parseWikiSearchRankedTitles(wikiSearchJson, "Prime Minister of India")
         assertEquals("Prime Minister of India", ranked.first())
+    }
+
+    @Test
+    fun deviceIntegrationSystemApiAndOfflineReplyWork() {
+        val expectedTags = mapOf(
+            "SCROLL_DOWN" to ActionCommand.SCROLL_DOWN,
+            "SCROLL_UP" to ActionCommand.SCROLL_UP,
+            "TAP_TEXT" to ActionCommand.TAP_TEXT,
+            "TYPE_TEXT" to ActionCommand.TYPE_TEXT,
+            "READ_SCREEN" to ActionCommand.READ_SCREEN,
+            "MEDIA_PLAY_PAUSE" to ActionCommand.MEDIA_PLAY_PAUSE,
+            "MEDIA_NEXT" to ActionCommand.MEDIA_NEXT,
+            "MEDIA_PREVIOUS" to ActionCommand.MEDIA_PREVIOUS,
+            "ROTATE_ON" to ActionCommand.ROTATE_ON,
+            "ROTATE_OFF" to ActionCommand.ROTATE_OFF,
+            "SPEAKER_ON" to ActionCommand.SPEAKER_ON,
+            "SPEAKER_OFF" to ActionCommand.SPEAKER_OFF,
+            "REPLY_NOTIFICATION" to ActionCommand.REPLY_NOTIFICATION,
+            "AUTO_ANSWER_ON" to ActionCommand.AUTO_ANSWER_ON,
+            "AUTO_ANSWER_OFF" to ActionCommand.AUTO_ANSWER_OFF,
+            "AUTO_REPLY_ON" to ActionCommand.AUTO_REPLY_ON,
+            "AUTO_REPLY_OFF" to ActionCommand.AUTO_REPLY_OFF,
+            "AUTO_READ_MSG_ON" to ActionCommand.AUTO_READ_MSG_ON,
+            "AUTO_READ_MSG_OFF" to ActionCommand.AUTO_READ_MSG_OFF,
+            "CALL_AUTO_REPLY_ON" to ActionCommand.CALL_AUTO_REPLY_ON,
+            "CALL_AUTO_REPLY_OFF" to ActionCommand.CALL_AUTO_REPLY_OFF,
+            "LOCAL_API_ON" to ActionCommand.LOCAL_API_ON,
+            "LOCAL_API_OFF" to ActionCommand.LOCAL_API_OFF,
+            "SYSTEM_REPORT" to ActionCommand.SYSTEM_REPORT,
+            "YOUTUBE_SEARCH" to ActionCommand.YOUTUBE_SEARCH,
+            "NAVIGATE_MAPS" to ActionCommand.NAVIGATE_MAPS,
+            "GO_BACK" to ActionCommand.GO_BACK,
+            "RECENTS" to ActionCommand.RECENTS,
+            "POWER_DIALOG" to ActionCommand.POWER_DIALOG
+        )
+        for ((tag, expectedCommand) in expectedTags) {
+            assertEquals(expectedCommand, VaniePythonBridge.resolveExactActionTag(tag))
+        }
+
+        assertEquals("Xiaomi HyperOS / MIUI", VanieSystemControlApi.detectOemUiLayer("Xiaomi", "Redmi"))
+        assertEquals("Samsung One UI", VanieSystemControlApi.detectOemUiLayer("Samsung", "samsung"))
+        assertEquals("Pixel / Stock Android", VanieSystemControlApi.detectOemUiLayer("Google", "google"))
+        assertEquals("Android AOSP", VanieSystemControlApi.detectOemUiLayer("Generic", "generic"))
+
+        val locationReply = VanieNotificationService.buildOfflineSmartReply("kahan ho")
+        val urgentReply = VanieNotificationService.buildOfflineSmartReply("call me urgent")
+        val greetingReply = VanieNotificationService.buildOfflineSmartReply("hi")
+        val ackReply = VanieNotificationService.buildOfflineSmartReply("ok")
+        val fallbackReply = VanieNotificationService.buildOfflineSmartReply("random message xyz")
+        assertTrue(locationReply.isNotBlank())
+        assertTrue(urgentReply.isNotBlank())
+        assertTrue(greetingReply.isNotBlank())
+        assertTrue(ackReply.isNotBlank())
+        assertTrue(fallbackReply.isNotBlank())
+        assertTrue(locationReply != urgentReply)
+
+        assertEquals(QueryKind.DEVICE_OR_UTILITY, VanieQueryUnderstanding.analyze("auto answer calls on").queryKind)
+        assertEquals(QueryKind.DEVICE_OR_UTILITY, VanieQueryUnderstanding.analyze("scroll down").queryKind)
+        assertEquals(QueryKind.DEVICE_OR_UTILITY, VanieQueryUnderstanding.analyze("reply to Rahul saying busy").queryKind)
+        assertEquals(QueryKind.DEVICE_OR_UTILITY, VanieQueryUnderstanding.analyze("system report").queryKind)
+        assertEquals(QueryKind.DEVICE_OR_UTILITY, VanieQueryUnderstanding.analyze("what is battery percentage?").queryKind)
+        assertEquals(QueryKind.FACTUAL_QUESTION, VanieQueryUnderstanding.analyze("what is auto reply?").queryKind)
     }
 }

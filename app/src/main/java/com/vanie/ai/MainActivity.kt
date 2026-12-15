@@ -28,14 +28,16 @@ import com.vanie.ai.api.VanieApiConfig
 import com.vanie.ai.api.VanieOnlineApiClient
 import com.vanie.ai.brain.VanieAgentOrchestrator
 import com.vanie.ai.brain.VanieSelfLearningEngine
+import com.vanie.ai.control.AutomationSettingsSnapshot
 import com.vanie.ai.control.VanieAlarmState
+import com.vanie.ai.control.VanieAutomationConfig
 import com.vanie.ai.control.VanieDeviceController
+import com.vanie.ai.control.VanieLocalControlServer
 import com.vanie.ai.control.VanieStopwatch
+import com.vanie.ai.control.VanieSystemControlApi
 import com.vanie.ai.control.VanieTaskManager
 import com.vanie.ai.nlp.ActionCommand
-import com.vanie.ai.notification.VanieNotificationService
 import com.vanie.ai.python.VaniePythonBridge
-import com.vanie.ai.receiver.VanieCallReceiver
 import com.vanie.ai.service.VanieVoiceService
 import com.vanie.ai.telephony.VanieTelephonyController
 import com.vanie.ai.ui.screens.ChatMessage
@@ -58,12 +60,14 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private lateinit var pythonBridge: VaniePythonBridge
     private lateinit var deviceController: VanieDeviceController
     private lateinit var telephonyController: VanieTelephonyController
+    private lateinit var automationConfig: VanieAutomationConfig
+    private lateinit var systemControlApi: VanieSystemControlApi
+    private lateinit var localControlServer: VanieLocalControlServer
     private lateinit var apiConfig: VanieApiConfig
     private lateinit var onlineApiClient: VanieOnlineApiClient
     private lateinit var toolerApiSuite: ToolerApiSuite
     private lateinit var selfLearningEngine: VanieSelfLearningEngine
     private lateinit var agentOrchestrator: VanieAgentOrchestrator
-    private val callReceiver = VanieCallReceiver()
 
     private var textToSpeech: TextToSpeech? = null
     private var isTtsReady = false
@@ -76,6 +80,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private val voicePartialTextState = mutableStateOf("")
     private val userProfileState = mutableStateOf(VanieUserProfile())
     private val apiSettingsState = mutableStateOf(ApiSettingsSnapshot())
+    private val automationSettingsState = mutableStateOf(AutomationSettingsSnapshot())
     private val apiTestStatusState = mutableStateOf<String?>(null)
 
     private val audioPermissionLauncher = registerForActivityResult(
@@ -109,6 +114,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         pythonBridge = VaniePythonBridge(this)
         deviceController = VanieDeviceController(this)
         telephonyController = VanieTelephonyController(this)
+        automationConfig = VanieAutomationConfig(this)
+        systemControlApi = VanieSystemControlApi(this, deviceController, telephonyController, automationConfig)
+        localControlServer = VanieLocalControlServer(this, systemControlApi, automationConfig)
         textToSpeech = TextToSpeech(this, this)
 
         loadInitialState()
@@ -122,6 +130,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     voicePartialText = voicePartialTextState.value,
                     userProfile = userProfileState.value,
                     apiSettings = apiSettingsState.value,
+                    automationSettings = automationSettingsState.value,
                     apiTestStatus = apiTestStatusState.value,
                     onSendMessage = { query -> handleUserMessage(query) },
                     onMicClick = { toggleVoiceInput() },
@@ -131,7 +140,10 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     onToggleTts = { enabled -> updateTtsEnabled(enabled) },
                     onToggleTypingAnim = { enabled -> updateTypingAnimEnabled(enabled) },
                     onSaveApiConfig = { snapshot -> saveApiSettings(snapshot) },
-                    onTestApiConnection = { snapshot -> testApiSettings(snapshot) }
+                    onTestApiConnection = { snapshot -> testApiSettings(snapshot) },
+                    onUpdateAutomation = { snapshot -> updateAutomationSettings(snapshot) },
+                    onOpenSpecialPermission = { perm -> deviceController.openSpecialPermissionSetting(perm) },
+                    onRequestSystemReport = { handleUserMessage("system report") }
                 )
             }
         }
@@ -148,6 +160,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         )
         userProfileState.value = mergedProfile
         apiSettingsState.value = apiConfig.load()
+        val loadedAuto = automationConfig.load()
+        automationSettingsState.value = loadedAuto
+        if (loadedAuto.localControlApiEnabled) {
+            localControlServer.start(loadedAuto.localControlPort)
+        }
         if (mergedProfile.name != "Friend" || mergedProfile.city.isNotBlank() || mergedProfile.bio.isNotBlank()) {
             selfLearningEngine.updateUserProfile(
                 name = if (mergedProfile.name == "Friend") "" else mergedProfile.name,
@@ -224,6 +241,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                         if (!actionFeedback.isNullOrBlank()) {
                             finalResponse = actionFeedback
                         }
+                        syncAutomationState()
                     } catch (e: Exception) {
                         e.printStackTrace()
                     }
@@ -327,6 +345,22 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             withContext(Dispatchers.Main) {
                 apiTestStatusState.value = (if (res.ok) "Connected: " else "Error: ") + res.message
             }
+        }
+    }
+
+    private fun updateAutomationSettings(snapshot: AutomationSettingsSnapshot) {
+        automationConfig.save(snapshot)
+        syncAutomationState()
+        Toast.makeText(this, "Automation settings updated", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun syncAutomationState() {
+        val latest = automationConfig.load()
+        automationSettingsState.value = latest
+        if (latest.localControlApiEnabled && !localControlServer.isRunning()) {
+            localControlServer.start(latest.localControlPort)
+        } else if (!latest.localControlApiEnabled && localControlServer.isRunning()) {
+            localControlServer.stop()
         }
     }
 
@@ -439,6 +473,10 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     override fun onDestroy() {
         VanieVoiceService.isForegroundUiListening = false
         try {
+            localControlServer.stop()
+        } catch (_: Exception) {
+        }
+        try {
             speechRecognizer?.destroy()
         } catch (_: Exception) {
         }
@@ -482,104 +520,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         targetName: String?,
         messageBody: String?
     ): String? {
-        try {
-            when (action) {
-                ActionCommand.TORCH_ON -> deviceController.setTorchMode(true)
-                ActionCommand.TORCH_OFF -> deviceController.setTorchMode(false)
-                ActionCommand.WIFI_ON, ActionCommand.WIFI_OFF -> deviceController.openWifiPanel()
-                ActionCommand.INTERNET_PANEL -> deviceController.openInternetPanel()
-                ActionCommand.HOTSPOT_SETTINGS -> deviceController.openHotspotSettings()
-                ActionCommand.AIRPLANE_SETTINGS -> deviceController.openAirplaneSettings()
-                ActionCommand.BLUETOOTH_ON -> return deviceController.setBluetoothMode(true)
-                ActionCommand.BLUETOOTH_OFF -> return deviceController.setBluetoothMode(false)
-                ActionCommand.DND_ON -> deviceController.setDoNotDisturb(true)
-                ActionCommand.DND_OFF -> deviceController.setDoNotDisturb(false)
-                ActionCommand.MODE_SILENT -> deviceController.setRingerMode(AudioManager.RINGER_MODE_SILENT)
-                ActionCommand.MODE_VIBRATE -> deviceController.setRingerMode(AudioManager.RINGER_MODE_VIBRATE)
-                ActionCommand.MODE_RING -> deviceController.setRingerMode(AudioManager.RINGER_MODE_NORMAL)
-                ActionCommand.BRIGHTNESS -> {
-                    val pct = targetName?.filter { it.isDigit() }?.toIntOrNull() ?: 75
-                    deviceController.setScreenBrightness(pct)
-                }
-                ActionCommand.SET_VOLUME -> {
-                    val pct = targetName?.filter { it.isDigit() }?.toIntOrNull() ?: 60
-                    return deviceController.setVolumePercent(pct)
-                }
-                ActionCommand.LAUNCH_APP -> {
-                    val appTarget = targetName ?: messageBody
-                    if (!appTarget.isNullOrBlank()) deviceController.launchApp(appTarget)
-                }
-                ActionCommand.ALARM, ActionCommand.SET_ALARM -> {
-                    val parts = targetName?.split(":")
-                    val hour = parts?.getOrNull(0)?.trim()?.toIntOrNull() ?: 7
-                    val minute = parts?.getOrNull(1)?.trim()?.toIntOrNull() ?: 0
-                    deviceController.setAlarm(hour, minute, "VANIE Alarm")
-                }
-                ActionCommand.CONFIRM_ALARM_AM -> {
-                    val pendingHour = VanieAlarmState.pendingHour
-                    if (pendingHour >= 0) {
-                        val hour = if (pendingHour == 12) 0 else pendingHour % 12
-                        val minute = VanieAlarmState.pendingMinute
-                        VanieAlarmState.isWaitingForAmPm = false
-                        deviceController.setAlarm(hour, minute, VanieAlarmState.pendingLabel)
-                    }
-                }
-                ActionCommand.CONFIRM_ALARM_PM -> {
-                    val pendingHour = VanieAlarmState.pendingHour
-                    if (pendingHour >= 0) {
-                        val hour = if (pendingHour == 12) 12 else (pendingHour % 12) + 12
-                        val minute = VanieAlarmState.pendingMinute
-                        VanieAlarmState.isWaitingForAmPm = false
-                        deviceController.setAlarm(hour, minute, VanieAlarmState.pendingLabel)
-                    }
-                }
-                ActionCommand.SET_TIMER -> {
-                    val seconds = targetName?.filter { it.isDigit() }?.toIntOrNull() ?: 300
-                    deviceController.setTimer(seconds, "VANIE Timer")
-                }
-                ActionCommand.START_STOPWATCH -> return VanieStopwatch.start()
-                ActionCommand.PAUSE_STOPWATCH -> return VanieStopwatch.pause()
-                ActionCommand.RESET_STOPWATCH -> return VanieStopwatch.reset()
-                ActionCommand.ADD_TASK -> return VanieTaskManager.addTask(messageBody ?: targetName ?: "")
-                ActionCommand.SHOW_TASKS -> return VanieTaskManager.getTasks()
-                ActionCommand.CLEAR_TASKS -> return VanieTaskManager.clearTasks()
-                ActionCommand.BATTERY, ActionCommand.GET_DETAILED_BATTERY -> {
-                    return deviceController.getDetailedBatteryInfo()
-                }
-                ActionCommand.GET_NETWORK_INFO -> {
-                    return deviceController.getNetworkAndPhoneInfo()
-                }
-                ActionCommand.NOTIFICATION_READ -> {
-                    return VanieNotificationService.getUnreadNotificationsSummary()
-                }
-                ActionCommand.MAKE_CALL -> return telephonyController.makeCall(targetName)
-                ActionCommand.SEND_SMS -> return telephonyController.sendSms(targetName, messageBody)
-                ActionCommand.SEND_WHATSAPP -> return telephonyController.prepareWhatsAppDraft(targetName, messageBody)
-                ActionCommand.SEND_WHATSAPP_CALL -> return telephonyController.makeWhatsAppCall(targetName)
-                ActionCommand.CONFIRM_SEND_DRAFT -> return telephonyController.confirmAndSendPendingDraft()
-                ActionCommand.CANCEL_DRAFT -> return telephonyController.cancelPendingDraft()
-                ActionCommand.ANSWER_CALL -> callReceiver.answerCall(this)
-                ActionCommand.REJECT_CALL -> callReceiver.cutCall(this)
-                ActionCommand.LOCATION_INFO -> deviceController.openLocationSettings()
-                ActionCommand.VOLUME_UP -> return deviceController.adjustVolume(true)
-                ActionCommand.VOLUME_DOWN -> return deviceController.adjustVolume(false)
-                ActionCommand.VOLUME_MUTE -> return deviceController.muteVolume()
-                ActionCommand.OPEN_CAMERA -> deviceController.openCamera()
-                ActionCommand.OPEN_GALLERY -> deviceController.openGallery()
-                ActionCommand.OPEN_SETTINGS -> deviceController.openSettings()
-                ActionCommand.OPEN_MAPS -> deviceController.openMaps()
-                ActionCommand.OPEN_PLAYSTORE -> deviceController.openPlayStore()
-                ActionCommand.OPEN_CALCULATOR -> deviceController.openCalculator()
-                ActionCommand.QUICK_SETTINGS -> return deviceController.triggerAccessibilityAction("quick_settings").second
-                ActionCommand.NOTIFICATIONS_PANEL -> return deviceController.triggerAccessibilityAction("notifications").second
-                ActionCommand.TAKE_SCREENSHOT -> return deviceController.triggerAccessibilityAction("screenshot").second
-                ActionCommand.LOCK_SCREEN -> return deviceController.triggerAccessibilityAction("lock_screen").second
-                ActionCommand.GO_HOME -> return deviceController.triggerAccessibilityAction("home").second
-                else -> {}
-            }
+        return try {
+            systemControlApi.executeAction(action, targetName, messageBody)
         } catch (e: Exception) {
             e.printStackTrace()
+            null
         }
-        return null
     }
 }

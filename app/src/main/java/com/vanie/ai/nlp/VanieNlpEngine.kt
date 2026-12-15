@@ -78,7 +78,36 @@ enum class ActionCommand {
     NOTIFICATIONS_PANEL,
     TAKE_SCREENSHOT,
     LOCK_SCREEN,
-    GO_HOME
+    GO_HOME,
+    GO_BACK,
+    RECENTS,
+    POWER_DIALOG,
+    SCROLL_DOWN,
+    SCROLL_UP,
+    TAP_TEXT,
+    TYPE_TEXT,
+    READ_SCREEN,
+    MEDIA_PLAY_PAUSE,
+    MEDIA_NEXT,
+    MEDIA_PREVIOUS,
+    ROTATE_ON,
+    ROTATE_OFF,
+    SPEAKER_ON,
+    SPEAKER_OFF,
+    REPLY_NOTIFICATION,
+    AUTO_ANSWER_ON,
+    AUTO_ANSWER_OFF,
+    AUTO_REPLY_ON,
+    AUTO_REPLY_OFF,
+    AUTO_READ_MSG_ON,
+    AUTO_READ_MSG_OFF,
+    CALL_AUTO_REPLY_ON,
+    CALL_AUTO_REPLY_OFF,
+    LOCAL_API_ON,
+    LOCAL_API_OFF,
+    SYSTEM_REPORT,
+    YOUTUBE_SEARCH,
+    NAVIGATE_MAPS
 }
 
 class VanieNlpEngine(private val context: Context) {
@@ -255,6 +284,43 @@ class VanieNlpEngine(private val context: Context) {
             lower.contains("screenshot") || lower.contains("screen capture") -> bestIntent = "take_screenshot"
             lower.contains("lock screen") || lower.contains("lock phone") || lower.contains("screen lock") -> bestIntent = "lock_screen"
             lower == "go home" || lower == "home screen" -> bestIntent = "go_home"
+            lower == "go back" || lower == "back jao" || lower == "navigate back" -> bestIntent = "go_back"
+            lower.contains("recent apps") || lower == "recents" || lower.contains("app switcher") -> bestIntent = "recents"
+            lower.contains("power menu") || lower.contains("power dialog") -> bestIntent = "power_dialog"
+            lower.contains("scroll down") || lower.contains("niche scroll") -> bestIntent = "scroll_down"
+            lower.contains("scroll up") || lower.contains("upar scroll") -> bestIntent = "scroll_up"
+            lower.contains("read screen") || lower.contains("screen padho") || lower.contains("screen par kya hai") -> bestIntent = "read_screen"
+            !isQuestion && (lower.startsWith("tap ") || lower.startsWith("click ") || lower.startsWith("press ")) -> bestIntent = "tap_text"
+            !isQuestion && (lower.startsWith("type ") || lower.startsWith("enter text ")) -> bestIntent = "type_text"
+
+            // Media, Rotation & Speakerphone
+            !isQuestion && Regex("\\b(pause music|pause song|play music|play song|resume music|gaana roko|gaana chalao|play pause)\\b").containsMatchIn(lower) -> bestIntent = "media_play_pause"
+            !isQuestion && Regex("\\b(next song|next track|skip song|skip track|agla gaana)\\b").containsMatchIn(lower) -> bestIntent = "media_next"
+            !isQuestion && Regex("\\b(previous song|previous track|last song|pichla gaana)\\b").containsMatchIn(lower) -> bestIntent = "media_previous"
+            lower.contains("auto rotate on") || lower.contains("rotation on") || lower.contains("rotate on") -> bestIntent = "rotate_on"
+            lower.contains("auto rotate off") || lower.contains("rotation off") || lower.contains("rotate off") -> bestIntent = "rotate_off"
+            lower.contains("speaker on") || lower.contains("speakerphone on") || lower.contains("loudspeaker on") -> bestIntent = "speaker_on"
+            lower.contains("speaker off") || lower.contains("speakerphone off") || lower.contains("loudspeaker off") -> bestIntent = "speaker_off"
+
+            // Autonomous Call & Message Modes + Local System API
+            !isQuestion && Regex("\\b(auto answer|auto pickup|khudse call utha|auto call pickup).*\\b(on|enable|start|chalu)\\b").containsMatchIn(lower) -> bestIntent = "auto_answer_on"
+            !isQuestion && Regex("\\b(auto answer|auto pickup|khudse call utha|auto call pickup).*\\b(off|disable|stop|band)\\b").containsMatchIn(lower) -> bestIntent = "auto_answer_off"
+            !isQuestion && Regex("\\b(missed call reply|call auto reply|call reply).*\\b(on|enable|start|chalu)\\b").containsMatchIn(lower) -> bestIntent = "call_auto_reply_on"
+            !isQuestion && Regex("\\b(missed call reply|call auto reply|call reply).*\\b(off|disable|stop|band)\\b").containsMatchIn(lower) -> bestIntent = "call_auto_reply_off"
+            !isQuestion && Regex("\\b(auto reply|auto message reply|khudse reply).*\\b(on|enable|start|chalu)\\b").containsMatchIn(lower) -> bestIntent = "auto_reply_on"
+            !isQuestion && Regex("\\b(auto reply|auto message reply|khudse reply).*\\b(off|disable|stop|band)\\b").containsMatchIn(lower) -> bestIntent = "auto_reply_off"
+            !isQuestion && Regex("\\b(auto read message|auto read notification|read incoming).*\\b(on|enable|start|chalu)\\b").containsMatchIn(lower) -> bestIntent = "auto_read_msg_on"
+            !isQuestion && Regex("\\b(auto read message|auto read notification|read incoming).*\\b(off|disable|stop|band)\\b").containsMatchIn(lower) -> bestIntent = "auto_read_msg_off"
+            !isQuestion && Regex("\\b(system api|control api|local api|control server).*\\b(on|enable|start|chalu)\\b").containsMatchIn(lower) -> bestIntent = "local_api_on"
+            !isQuestion && Regex("\\b(system api|control api|local api|control server).*\\b(off|disable|stop|band)\\b").containsMatchIn(lower) -> bestIntent = "local_api_off"
+            Regex("\\b(system report|device report|device architecture|system architecture|automation status|control status|device status)\\b").containsMatchIn(lower) -> bestIntent = "system_report"
+
+            // Reply to incoming notification ("reply to Rahul saying I am busy")
+            !isQuestion && (lower.startsWith("reply ") || lower.contains("reply to ") || lower.contains("message ka reply")) -> bestIntent = "reply_notification"
+
+            // Deep Links (YouTube Search & Maps Navigation)
+            !isQuestion && ((lower.contains("youtube") && (lower.contains("play ") || lower.contains("search ") || lower.contains("chalao"))) || lower.contains("on youtube")) -> bestIntent = "youtube_search"
+            !isQuestion && (lower.startsWith("navigate to ") || lower.startsWith("directions to ") || lower.contains("rasta dikhao")) -> bestIntent = "navigate_maps"
 
             // Volume Controls
             (lower.contains("volume") || lower.contains("sound")) && Regex("\\d+").containsMatchIn(lower) -> bestIntent = "set_volume"
@@ -393,6 +459,139 @@ class VanieNlpEngine(private val context: Context) {
             "go_home" -> {
                 actionCommand = ActionCommand.GO_HOME
                 responseText = "Going to Home screen..."
+            }
+            "go_back" -> {
+                actionCommand = ActionCommand.GO_BACK
+                responseText = "Navigating back..."
+            }
+            "recents" -> {
+                actionCommand = ActionCommand.RECENTS
+                responseText = "Opening recent apps..."
+            }
+            "power_dialog" -> {
+                actionCommand = ActionCommand.POWER_DIALOG
+                responseText = "Opening power menu..."
+            }
+            "scroll_down" -> {
+                actionCommand = ActionCommand.SCROLL_DOWN
+                responseText = "Scrolling down..."
+            }
+            "scroll_up" -> {
+                actionCommand = ActionCommand.SCROLL_UP
+                responseText = "Scrolling up..."
+            }
+            "read_screen" -> {
+                actionCommand = ActionCommand.READ_SCREEN
+                responseText = "Reading screen content..."
+            }
+            "tap_text" -> {
+                actionCommand = ActionCommand.TAP_TEXT
+                targetName = cleanInput.replace(Regex("(?i)^(?:tap|click|press)\\s+(?:on\\s+|the\\s+)?"), "").trim()
+                responseText = "Tapping ${targetName.ifBlank { "element" }}..."
+            }
+            "type_text" -> {
+                actionCommand = ActionCommand.TYPE_TEXT
+                messageBody = cleanInput.replace(Regex("(?i)^(?:type|enter text)\\s+"), "").trim()
+                targetName = messageBody
+                responseText = "Typing text..."
+            }
+            "media_play_pause" -> {
+                actionCommand = ActionCommand.MEDIA_PLAY_PAUSE
+                responseText = "Toggling media playback..."
+            }
+            "media_next" -> {
+                actionCommand = ActionCommand.MEDIA_NEXT
+                responseText = "Skipping to next track..."
+            }
+            "media_previous" -> {
+                actionCommand = ActionCommand.MEDIA_PREVIOUS
+                responseText = "Going to previous track..."
+            }
+            "rotate_on" -> {
+                actionCommand = ActionCommand.ROTATE_ON
+                responseText = "Enabling Auto-Rotate..."
+            }
+            "rotate_off" -> {
+                actionCommand = ActionCommand.ROTATE_OFF
+                responseText = "Disabling Auto-Rotate..."
+            }
+            "speaker_on" -> {
+                actionCommand = ActionCommand.SPEAKER_ON
+                responseText = "Enabling speakerphone..."
+            }
+            "speaker_off" -> {
+                actionCommand = ActionCommand.SPEAKER_OFF
+                responseText = "Disabling speakerphone..."
+            }
+            "auto_answer_on" -> {
+                actionCommand = ActionCommand.AUTO_ANSWER_ON
+                responseText = "Enabling incoming call auto-answer..."
+            }
+            "auto_answer_off" -> {
+                actionCommand = ActionCommand.AUTO_ANSWER_OFF
+                responseText = "Disabling incoming call auto-answer..."
+            }
+            "call_auto_reply_on" -> {
+                actionCommand = ActionCommand.CALL_AUTO_REPLY_ON
+                responseText = "Enabling missed call auto-reply..."
+            }
+            "call_auto_reply_off" -> {
+                actionCommand = ActionCommand.CALL_AUTO_REPLY_OFF
+                responseText = "Disabling missed call auto-reply..."
+            }
+            "auto_reply_on" -> {
+                actionCommand = ActionCommand.AUTO_REPLY_ON
+                responseText = "Enabling autonomous message auto-reply..."
+            }
+            "auto_reply_off" -> {
+                actionCommand = ActionCommand.AUTO_REPLY_OFF
+                responseText = "Disabling autonomous message auto-reply..."
+            }
+            "auto_read_msg_on" -> {
+                actionCommand = ActionCommand.AUTO_READ_MSG_ON
+                responseText = "Enabling auto-read for incoming messages..."
+            }
+            "auto_read_msg_off" -> {
+                actionCommand = ActionCommand.AUTO_READ_MSG_OFF
+                responseText = "Disabling auto-read for incoming messages..."
+            }
+            "local_api_on" -> {
+                actionCommand = ActionCommand.LOCAL_API_ON
+                responseText = "Starting System Control API server..."
+            }
+            "local_api_off" -> {
+                actionCommand = ActionCommand.LOCAL_API_OFF
+                responseText = "Stopping System Control API server..."
+            }
+            "system_report" -> {
+                actionCommand = ActionCommand.SYSTEM_REPORT
+                responseText = "Collecting device architecture & system control report..."
+            }
+            "reply_notification" -> {
+                actionCommand = ActionCommand.REPLY_NOTIFICATION
+                val m = Regex("(?i)reply\\s+(?:to\\s+)?(.+?)\\s+(?:saying|that|message|ki)\\s+(.+)$").find(cleanInput)
+                if (m != null) {
+                    targetName = m.groupValues[1].trim()
+                    messageBody = m.groupValues[2].trim()
+                } else {
+                    targetName = "latest"
+                    messageBody = cleanInput.replace(Regex("(?i)^reply\\s+(?:with\\s+|saying\\s+)?"), "").trim()
+                }
+                responseText = "Sending reply..."
+            }
+            "youtube_search" -> {
+                actionCommand = ActionCommand.YOUTUBE_SEARCH
+                targetName = cleanInput
+                    .replace(Regex("(?i)\\b(play|search|on youtube|youtube par|youtube pe|youtube|chalao|video)\\b"), " ")
+                    .replace(Regex("\\s+"), " ").trim()
+                responseText = "Opening YouTube..."
+            }
+            "navigate_maps" -> {
+                actionCommand = ActionCommand.NAVIGATE_MAPS
+                targetName = cleanInput
+                    .replace(Regex("(?i)^(navigate to|directions to|rasta dikhao)\\s*"), "")
+                    .trim()
+                responseText = "Opening Maps navigation..."
             }
             "answer_call" -> {
                 actionCommand = ActionCommand.ANSWER_CALL

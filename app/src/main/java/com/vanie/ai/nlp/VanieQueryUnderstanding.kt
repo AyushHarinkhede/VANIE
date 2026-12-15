@@ -118,21 +118,25 @@ object VanieQueryUnderstanding {
             "why|why\\??|kyun|kyu|kaise|how\\??|uska naam|unka naam|who is he|who is she|their name|iska matlab|explain this|samjhao)[?!.]*$"
     )
 
-    private val deviceUtilityMarkers = Regex(
-        "(?i)\\b(torch|flashlight|flash|wifi|wi-fi|bluetooth|hotspot|tethering|airplane|flight mode|" +
-            "dnd|do not disturb|silent mode|vibrate mode|ring mode|brightness|volume|awaaz|mute|" +
-            "screenshot|lock screen|quick settings|notification|battery|charge|charging|sim info|" +
-            "network info|operator|5g|4g|alarm|timer|stopwatch|task|remind|todo|to-do|" +
-            "weather|mausam|mosam|aqi|air quality|pm2\\.?5|pm10|pollution|speed test|net speed|" +
-            "mbps|my ip|public ip|ip address|where am i|dns|whois|barcode|upc|ean|isbn|" +
-            "radio station|fm station|currency|exchange rate|forex|usd|inr|eur|gbp|aed|" +
-            "time kya|what time|what's the time|kitne baje|today'?s date|aaj ki date|aaj ki tarikh|" +
-            "answer call|pickup call|cut call|reject call|send it|bhej do|cancel draft|mat bhejo)\\b"
+    private val liveStatusOrToolMarkers = Regex(
+        "(?i)\\b(weather|mausam|mosam|aqi|air quality|pm2\\.?5|pm10|pollution|speed test|net speed|" +
+            "mbps|my ip|public ip|ip address|dns|whois|barcode|upc|ean|isbn|radio station|fm station|" +
+            "currency|exchange rate|forex|usd|inr|eur|gbp|aed|battery percentage|battery status|kitni battery|" +
+            "network info|sim info|unread notification|read notification|what time|what's the time|time kya|" +
+            "kitne baje|today'?s date|aaj ki date|aaj ki tarikh|system report|device report|device status|" +
+            "automation status|control status|device architecture|system architecture)\\b"
+    )
+
+    private val conceptualQuestionRegex = Regex(
+        "(?i)^(?:who|who's|whose|why|when|where|explain|define|describe|meaning of|definition of|how does|how do)\\b|" +
+            "^what (?:is|are|was|were) (?:a |an |the )?(?!my |today|time|weather|battery|aqi|speed|currency|ip)\\w+|" +
+            "\\b(?:kaun hai|kon hai|kya hota hai|kya hoti hai|kyun hota|full form|ka matlab)\\b"
     )
 
     private val explicitActionCommandRegex = Regex(
         "(?i)^(?:please\\s+)?(?:turn on|turn off|switch on|switch off|enable|disable|set|open|launch|" +
-            "call|dial|whatsapp|sms|text|play|start|pause|reset|add task|clear tasks|show tasks|take screenshot|lock)\\b"
+            "call|dial|whatsapp|sms|text|reply|tap|click|press|type|scroll|pause|resume|skip|navigate|" +
+            "play|start|pause|reset|add task|clear tasks|show tasks|take screenshot|lock|go back|go home)\\b"
     )
 
     private val informationalQuestionStartRegex = Regex(
@@ -305,9 +309,20 @@ object VanieQueryUnderstanding {
         // 7. Device / Utility vs Informational Question Disambiguation
         val isMathExpr = Regex("^\\s*(?:calculate\\s+)?[-+]?\\d+(?:\\.\\d+)?\\s*[+\\-*/%^]\\s*[-+]?\\d+(?:\\.\\d+)?\\s*$")
             .matches(effective.trim())
-        val isUtility = isMathExpr ||
-            deviceUtilityMarkers.containsMatchIn(effective) ||
-            (explicitActionCommandRegex.containsMatchIn(effective) && !isLikelyOpenAiOrOpenSourceQuestion(lowerEff))
+        val isConceptualQ = conceptualQuestionRegex.containsMatchIn(effective.trim())
+        val isLiveTool = liveStatusOrToolMarkers.containsMatchIn(effective)
+        val isImperativeDeviceAction = !isConceptualQ &&
+            (explicitActionCommandRegex.containsMatchIn(effective) ||
+                Regex("(?i)\\b(torch|flashlight|wifi|bluetooth|hotspot|airplane|dnd|silent mode|vibrate mode|ring mode|" +
+                    "brightness|volume|screenshot|lock screen|alarm|timer|stopwatch|scroll down|scroll up|read screen|" +
+                    "go back|recent apps|power menu|auto rotate|rotation on|rotation off|speaker on|speaker off|" +
+                    "pause music|pause song|play music|play song|next song|previous song|auto answer|auto pickup|" +
+                    "auto reply|auto read message|missed call reply|system api|control api|local api|control server|" +
+                    "answer call|pickup call|cut call|reject call|send it|bhej do|cancel draft|mat bhejo)\\b")
+                    .containsMatchIn(effective)) &&
+            !isLikelyOpenAiOrOpenSourceQuestion(lowerEff)
+
+        val isUtility = isMathExpr || isLiveTool || isImperativeDeviceAction
 
         if (isUtility) {
             return QueryAnalysis(

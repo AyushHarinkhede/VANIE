@@ -18,10 +18,12 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.AlarmClock
 import android.provider.MediaStore
 import android.provider.Settings
 import android.telephony.TelephonyManager
+import android.view.KeyEvent
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import com.google.gson.Gson
@@ -540,7 +542,7 @@ class VanieDeviceController(private val context: Context) {
             else -> "Healthy"
         }
 
-        return "Battery Level: ${batteryPct}%\nStatus: ${if (isCharging) "Charging ⚡" else "Discharging"}\nHealth: $healthStr\nTemperature: ${String.format("%.1f", tempCelsius)}°C ($tech)"
+        return "Battery Level: ${batteryPct}%\nStatus: ${if (isCharging) "Charging" else "Discharging"}\nHealth: $healthStr\nTemperature: ${String.format("%.1f", tempCelsius)}°C ($tech)"
     }
 
     fun getNetworkAndPhoneInfo(): String {
@@ -712,10 +714,10 @@ class VanieDeviceController(private val context: Context) {
         }
     }
 
-    fun triggerAccessibilityAction(action: String): Pair<Boolean, String> {
+    fun triggerAccessibilityAction(action: String, argument: String? = null): Pair<Boolean, String> {
         if (!VanieAccessibilityService.isConnected()) {
             openSpecialPermissionSetting("accessibility")
-            return false to "VANIE Accessibility Service OFF hai. Settings khol diya hai — full screen/panel control ke liye enable karein."
+            return false to "VANIE Accessibility Service is OFF. Opened Accessibility Settings — enable it for full offline app & screen control."
         }
         return when (action.lowercase().trim()) {
             "quick_settings" -> VanieAccessibilityService.openQuickSettings() to "Opened Quick Settings panel."
@@ -731,7 +733,115 @@ class VanieDeviceController(private val context: Context) {
             "home" -> VanieAccessibilityService.performHome() to "Navigated to Home screen."
             "recents" -> VanieAccessibilityService.performRecents() to "Opened Recent apps."
             "back" -> VanieAccessibilityService.performBack() to "Navigated Back."
+            "power_dialog" -> VanieAccessibilityService.openPowerDialog() to "Opened Power menu."
+            "scroll_down" -> {
+                val ok = VanieAccessibilityService.scrollScreen(forward = true)
+                ok to if (ok) "Scrolled down." else "No scrollable area found on current screen."
+            }
+            "scroll_up" -> {
+                val ok = VanieAccessibilityService.scrollScreen(forward = false)
+                ok to if (ok) "Scrolled up." else "No scrollable area found on current screen."
+            }
+            "read_screen" -> true to VanieAccessibilityService.readVisibleScreenText()
+            "tap_text" -> {
+                val target = argument?.trim().orEmpty()
+                if (target.isBlank()) return false to "Please specify which button or text to tap."
+                val ok = VanieAccessibilityService.tapNodeByText(target)
+                ok to if (ok) "Tapped '$target'." else "Could not find '$target' on the current screen."
+            }
+            "type_text" -> {
+                val text = argument?.trim().orEmpty()
+                if (text.isBlank()) return false to "Please specify text to type."
+                val ok = VanieAccessibilityService.typeTextOnScreen(text)
+                ok to if (ok) "Typed text into active input field." else "No editable input field found on the current screen."
+            }
             else -> false to "Unknown accessibility action: $action"
+        }
+    }
+
+    fun controlMediaPlayback(keyCode: Int): String {
+        val am = audioManager ?: return "Audio service not available."
+        return try {
+            val now = SystemClock.uptimeMillis()
+            am.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
+            am.dispatchMediaKeyEvent(KeyEvent(now, now + 20L, KeyEvent.ACTION_UP, keyCode, 0))
+            when (keyCode) {
+                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> "Toggled media play/pause."
+                KeyEvent.KEYCODE_MEDIA_NEXT -> "Skipped to next track."
+                KeyEvent.KEYCODE_MEDIA_PREVIOUS -> "Switched to previous track."
+                else -> "Sent media command."
+            }
+        } catch (e: Exception) {
+            "Could not control media playback: ${e.message}"
+        }
+    }
+
+    fun setAutoRotation(enabled: Boolean): Pair<Boolean, String> {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.System.canWrite(appContext)) {
+            openSpecialPermissionSetting("write_settings")
+            return false to "Grant Write Settings permission to toggle Auto-Rotate."
+        }
+        return try {
+            Settings.System.putInt(
+                appContext.contentResolver,
+                Settings.System.ACCELEROMETER_ROTATION,
+                if (enabled) 1 else 0
+            )
+            true to if (enabled) "Auto-Rotate enabled." else "Auto-Rotate disabled."
+        } catch (e: Exception) {
+            false to "Could not update rotation setting: ${e.message}"
+        }
+    }
+
+    fun playOnYouTube(query: String): String {
+        val clean = query.trim().ifBlank { "music" }
+        return try {
+            val searchIntent = Intent(Intent.ACTION_SEARCH).apply {
+                setPackage("com.google.android.youtube")
+                putExtra("query", clean)
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            }
+            appContext.startActivity(searchIntent)
+            "Searching YouTube for '$clean'..."
+        } catch (_: Exception) {
+            try {
+                val encoded = java.net.URLEncoder.encode(clean, "UTF-8")
+                val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=$encoded")).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                }
+                appContext.startActivity(webIntent)
+                "Opened YouTube search for '$clean'."
+            } catch (e: Exception) {
+                "Could not open YouTube: ${e.message}"
+            }
+        }
+    }
+
+    fun navigateWithMaps(destination: String): String {
+        val clean = destination.trim()
+        if (clean.isBlank()) {
+            openMaps()
+            return "Opening Maps..."
+        }
+        return try {
+            val encoded = java.net.URLEncoder.encode(clean, "UTF-8")
+            val navIntent = Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=$encoded")).apply {
+                setPackage("com.google.android.apps.maps")
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            }
+            appContext.startActivity(navIntent)
+            "Starting Maps navigation to $clean..."
+        } catch (_: Exception) {
+            try {
+                val encoded = java.net.URLEncoder.encode(clean, "UTF-8")
+                val geoIntent = Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=$encoded")).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                }
+                appContext.startActivity(geoIntent)
+                "Opened Maps for $clean."
+            } catch (e: Exception) {
+                "Could not start navigation: ${e.message}"
+            }
         }
     }
 
@@ -767,9 +877,9 @@ object VanieStopwatch {
         return if (!isRunning) {
             startTime = System.currentTimeMillis() - elapsedTime
             isRunning = true
-            "⏱️ Stopwatch Started! 🚀"
+            "Stopwatch Started."
         } else {
-            "⏱️ Stopwatch is already running! Elapsed: ${getFormattedTime()}"
+            "Stopwatch is already running. Elapsed: ${getFormattedTime()}"
         }
     }
 
@@ -777,9 +887,9 @@ object VanieStopwatch {
         return if (isRunning) {
             elapsedTime = System.currentTimeMillis() - startTime
             isRunning = false
-            "⏸️ Stopwatch Paused at ${getFormattedTime()}"
+            "Stopwatch Paused at ${getFormattedTime()}"
         } else {
-            "⏱️ Stopwatch is currently paused at ${getFormattedTime()}"
+            "Stopwatch is paused at ${getFormattedTime()}"
         }
     }
 
@@ -787,7 +897,7 @@ object VanieStopwatch {
         startTime = 0L
         elapsedTime = 0L
         isRunning = false
-        return "🔄 Stopwatch Reset to 00:00!"
+        return "Stopwatch Reset to 00:00."
     }
 
     fun getFormattedTime(): String {
@@ -840,18 +950,18 @@ object VanieTaskManager {
         if (cleanTask.isNotEmpty()) {
             taskList.add(cleanTask)
             saveToPrefs()
-            return "✅ Task Added: '$cleanTask' (Total Tasks: ${taskList.size})"
+            return "Task Added: '$cleanTask' (Total Tasks: ${taskList.size})"
         }
-        return "⚠️ Kripya task ka details batayein!"
+        return "Kripya task ka details batayein."
     }
 
     fun getTaskListSnapshot(): List<String> = taskList.toList()
 
     fun getTasks(): String {
         if (taskList.isEmpty()) {
-            return "📋 Aapke paas abhi koi pending task nahi hai!"
+            return "Aapke paas abhi koi pending task nahi hai."
         }
-        val sb = StringBuilder("📋 **Aapki Task List:**\n")
+        val sb = StringBuilder("**Aapki Task List:**\n")
         taskList.forEachIndexed { i, t ->
             sb.append("${i + 1}. $t\n")
         }
@@ -862,7 +972,7 @@ object VanieTaskManager {
         val count = taskList.size
         taskList.clear()
         saveToPrefs()
-        return "🗑️ Sabhi $count tasks clear kar diye gaye hain!"
+        return "Sabhi $count tasks clear kar diye gaye hain."
     }
 }
 

@@ -247,6 +247,21 @@ class VANIEEnhanced:
                 'notifications_panel': r'\b(open notifications|notification panel|notification shade|notifications kholo)\b',
                 'take_screenshot': r'\b(take screenshot|screenshot|screen capture|screenshot lo)\b',
                 'lock_screen': r'\b(lock screen|lock phone|lock the phone|phone lock karo|screen lock)\b',
+                'go_home': r'^\s*(?:go home|home screen)\s*$',
+                'go_back': r'^\s*(?:go back|navigate back|back jao)\s*$',
+                'recents': r'\b(recent apps|app switcher)\b|^\s*recents\s*$',
+                'power_dialog': r'\b(power menu|power dialog)\b',
+                'scroll_down': r'\b(scroll down|niche scroll)\b',
+                'scroll_up': r'\b(scroll up|upar scroll)\b',
+                'read_screen': r'\b(read screen|screen padho|screen par kya hai)\b',
+                'media_play_pause': r'\b(pause music|pause song|play music|play song|resume music|gaana roko|gaana chalao|play pause)\b',
+                'media_next': r'\b(next song|next track|skip song|skip track|agla gaana)\b',
+                'media_previous': r'\b(previous song|previous track|last song|pichla gaana)\b',
+                'rotate_on': r'\b(auto rotate on|rotation on|rotate on)\b',
+                'rotate_off': r'\b(auto rotate off|rotation off|rotate off)\b',
+                'speaker_on': r'\b(speaker on|speakerphone on|loudspeaker on)\b',
+                'speaker_off': r'\b(speaker off|speakerphone off|loudspeaker off)\b',
+                'system_report': r'\b(system report|device report|device architecture|system architecture|automation status|control status|device status)\b',
                 'battery_status': r'\b(battery|charging|charge|battery kitni hai|battery percentage|बैटरी|चार्जिंग)\b',
                 'notification_read': r'\b(read notifications?|unread notifications?|unread messages?|kya notification|notifications? padho)\b',
                 'get_network_info': r'\b(network info|network status|sim info|operator|signal|internet status|4g|5g|wifi status)\b',
@@ -406,8 +421,53 @@ class VANIEEnhanced:
             response_text = "📸 Capturing screenshot..."
             action_tag = "TAKE_SCREENSHOT"
         elif intent == 'lock_screen':
-            response_text = "🔒 Locking screen..."
+            response_text = "Locking screen..."
             action_tag = "LOCK_SCREEN"
+        elif intent == 'go_home':
+            response_text = "Navigating to Home screen..."
+            action_tag = "GO_HOME"
+        elif intent == 'go_back':
+            response_text = "Navigating back..."
+            action_tag = "GO_BACK"
+        elif intent == 'recents':
+            response_text = "Opening recent apps..."
+            action_tag = "RECENTS"
+        elif intent == 'power_dialog':
+            response_text = "Opening power menu..."
+            action_tag = "POWER_DIALOG"
+        elif intent == 'scroll_down':
+            response_text = "Scrolling down..."
+            action_tag = "SCROLL_DOWN"
+        elif intent == 'scroll_up':
+            response_text = "Scrolling up..."
+            action_tag = "SCROLL_UP"
+        elif intent == 'read_screen':
+            response_text = "Reading screen content..."
+            action_tag = "READ_SCREEN"
+        elif intent == 'media_play_pause':
+            response_text = "Toggling media playback..."
+            action_tag = "MEDIA_PLAY_PAUSE"
+        elif intent == 'media_next':
+            response_text = "Skipping to next track..."
+            action_tag = "MEDIA_NEXT"
+        elif intent == 'media_previous':
+            response_text = "Switching to previous track..."
+            action_tag = "MEDIA_PREVIOUS"
+        elif intent == 'rotate_on':
+            response_text = "Enabling Auto-Rotate..."
+            action_tag = "ROTATE_ON"
+        elif intent == 'rotate_off':
+            response_text = "Disabling Auto-Rotate..."
+            action_tag = "ROTATE_OFF"
+        elif intent == 'speaker_on':
+            response_text = "Turning speakerphone ON..."
+            action_tag = "SPEAKER_ON"
+        elif intent == 'speaker_off':
+            response_text = "Turning speakerphone OFF..."
+            action_tag = "SPEAKER_OFF"
+        elif intent == 'system_report':
+            response_text = "Collecting device architecture and system control report..."
+            action_tag = "SYSTEM_REPORT"
         elif intent == 'battery_status':
             response_text = "🔋 Fetching live battery health and charging state..."
             action_tag = "GET_DETAILED_BATTERY"

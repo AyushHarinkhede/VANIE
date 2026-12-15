@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -13,6 +14,8 @@ import android.telephony.SmsManager
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import com.vanie.ai.accessibility.VanieAccessibilityService
+import com.vanie.ai.notification.VanieNotificationService
+import com.vanie.ai.receiver.VanieCallReceiver
 import java.net.URLEncoder
 
 data class ResolvedContact(
@@ -369,6 +372,64 @@ class VanieTelephonyController(private val context: Context) {
 
     fun sendWhatsAppMessage(contactNameOrNumber: String?, messageText: String?): String {
         return prepareWhatsAppDraft(contactNameOrNumber, messageText)
+    }
+
+    fun replyToRecentMessage(senderOrApp: String?, replyText: String?): String {
+        val body = replyText?.trim().orEmpty()
+        if (body.isBlank()) {
+            return "Please tell me what reply message to send."
+        }
+        val (ok, msg) = VanieNotificationService.replyToNotification(senderOrApp, body)
+        if (ok) return msg
+
+        // Fallback to SMS/WhatsApp draft if sender name matches a saved contact
+        if (!senderOrApp.isNullOrBlank()) {
+            val resolved = resolveContactPrecision(senderOrApp)
+            if (resolved is ContactResolutionResult.SingleMatch) {
+                return prepareWhatsAppDraft(resolved.contact.name, body)
+            }
+        }
+        return msg
+    }
+
+    fun rejectCallAndSendBusyReply(customReply: String?): String {
+        val callEnded = VanieCallReceiver().cutCall(appContext)
+        val callerNum = VanieCallReceiver.lastCallerNumber
+        val replyBody = customReply?.takeIf { it.isNotBlank() }
+            ?: "Sorry, I can't take your call right now. I'll call you back shortly."
+        if (callerNum.isNullOrBlank()) {
+            return if (callEnded) "Call disconnected. No caller number available for SMS reply."
+            else "No active ringing call found."
+        }
+        val smsStatus = sendSms(callerNum, replyBody)
+        return if (callEnded) {
+            "Call disconnected and sent reply: $smsStatus"
+        } else {
+            "Sent reply to last caller: $smsStatus"
+        }
+    }
+
+    fun setSpeakerphone(enabled: Boolean): String {
+        return try {
+            val am = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                ?: return "Audio service unavailable."
+            @Suppress("DEPRECATION")
+            am.isSpeakerphoneOn = enabled
+            if (enabled) "Speakerphone turned ON." else "Speakerphone turned OFF."
+        } catch (e: Exception) {
+            "Could not toggle speakerphone: ${e.message}"
+        }
+    }
+
+    fun setCallMicMute(muted: Boolean): String {
+        return try {
+            val am = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                ?: return "Audio service unavailable."
+            am.isMicrophoneMute = muted
+            if (muted) "Call microphone muted." else "Call microphone unmuted."
+        } catch (e: Exception) {
+            "Could not change mic mute: ${e.message}"
+        }
     }
 
     fun resolvePhoneNumber(number: String): String? {

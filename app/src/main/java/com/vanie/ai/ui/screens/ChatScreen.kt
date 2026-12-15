@@ -115,6 +115,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vanie.ai.api.ApiSettingsSnapshot
+import com.vanie.ai.control.AutomationSettingsSnapshot
 import com.vanie.ai.ui.components.VanieChatControlsSheet
 import com.vanie.ai.ui.components.VanieEmblemLogo
 import com.vanie.ai.ui.components.VanieNeuralGridBackground
@@ -239,6 +240,7 @@ fun ChatScreen(
     voicePartialText: String = "",
     userProfile: VanieUserProfile = VanieUserProfile(),
     apiSettings: ApiSettingsSnapshot = ApiSettingsSnapshot(),
+    automationSettings: AutomationSettingsSnapshot = AutomationSettingsSnapshot(),
     apiTestStatus: String? = null,
     onSendMessage: (String) -> Unit,
     onMicClick: () -> Unit = {},
@@ -248,7 +250,10 @@ fun ChatScreen(
     onToggleTts: (Boolean) -> Unit = {},
     onToggleTypingAnim: (Boolean) -> Unit = {},
     onSaveApiConfig: (ApiSettingsSnapshot) -> Unit = {},
-    onTestApiConnection: (ApiSettingsSnapshot) -> Unit = {}
+    onTestApiConnection: (ApiSettingsSnapshot) -> Unit = {},
+    onUpdateAutomation: (AutomationSettingsSnapshot) -> Unit = {},
+    onOpenSpecialPermission: (String) -> Unit = {},
+    onRequestSystemReport: () -> Unit = {}
 ) {
     var textState by remember { mutableStateOf("") }
     var showProfileSheet by remember { mutableStateOf(false) }
@@ -554,6 +559,7 @@ fun ChatScreen(
         VanieChatControlsSheet(
             profile = userProfile,
             apiSettings = apiSettings,
+            automationSettings = automationSettings,
             apiTestStatus = apiTestStatus,
             hasMessages = messages.isNotEmpty(),
             onDismiss = { showControlsSheet = false },
@@ -563,7 +569,10 @@ fun ChatScreen(
             onClearChat = { triggerAnimatedClear() },
             onExportChat = onExportChat,
             onSaveApiConfig = onSaveApiConfig,
-            onTestApiConnection = onTestApiConnection
+            onTestApiConnection = onTestApiConnection,
+            onUpdateAutomation = onUpdateAutomation,
+            onOpenSpecialPermission = onOpenSpecialPermission,
+            onRequestSystemReport = onRequestSystemReport
         )
     }
 }

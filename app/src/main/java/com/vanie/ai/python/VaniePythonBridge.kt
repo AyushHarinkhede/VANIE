@@ -79,6 +79,35 @@ class VaniePythonBridge(private val context: Context) {
                 "TAKE_SCREENSHOT" -> ActionCommand.TAKE_SCREENSHOT
                 "LOCK_SCREEN" -> ActionCommand.LOCK_SCREEN
                 "GO_HOME" -> ActionCommand.GO_HOME
+                "GO_BACK" -> ActionCommand.GO_BACK
+                "RECENTS" -> ActionCommand.RECENTS
+                "POWER_DIALOG" -> ActionCommand.POWER_DIALOG
+                "SCROLL_DOWN" -> ActionCommand.SCROLL_DOWN
+                "SCROLL_UP" -> ActionCommand.SCROLL_UP
+                "TAP_TEXT" -> ActionCommand.TAP_TEXT
+                "TYPE_TEXT" -> ActionCommand.TYPE_TEXT
+                "READ_SCREEN" -> ActionCommand.READ_SCREEN
+                "MEDIA_PLAY_PAUSE" -> ActionCommand.MEDIA_PLAY_PAUSE
+                "MEDIA_NEXT" -> ActionCommand.MEDIA_NEXT
+                "MEDIA_PREVIOUS" -> ActionCommand.MEDIA_PREVIOUS
+                "ROTATE_ON" -> ActionCommand.ROTATE_ON
+                "ROTATE_OFF" -> ActionCommand.ROTATE_OFF
+                "SPEAKER_ON" -> ActionCommand.SPEAKER_ON
+                "SPEAKER_OFF" -> ActionCommand.SPEAKER_OFF
+                "REPLY_NOTIFICATION" -> ActionCommand.REPLY_NOTIFICATION
+                "AUTO_ANSWER_ON" -> ActionCommand.AUTO_ANSWER_ON
+                "AUTO_ANSWER_OFF" -> ActionCommand.AUTO_ANSWER_OFF
+                "AUTO_REPLY_ON" -> ActionCommand.AUTO_REPLY_ON
+                "AUTO_REPLY_OFF" -> ActionCommand.AUTO_REPLY_OFF
+                "AUTO_READ_MSG_ON" -> ActionCommand.AUTO_READ_MSG_ON
+                "AUTO_READ_MSG_OFF" -> ActionCommand.AUTO_READ_MSG_OFF
+                "CALL_AUTO_REPLY_ON" -> ActionCommand.CALL_AUTO_REPLY_ON
+                "CALL_AUTO_REPLY_OFF" -> ActionCommand.CALL_AUTO_REPLY_OFF
+                "LOCAL_API_ON" -> ActionCommand.LOCAL_API_ON
+                "LOCAL_API_OFF" -> ActionCommand.LOCAL_API_OFF
+                "SYSTEM_REPORT" -> ActionCommand.SYSTEM_REPORT
+                "YOUTUBE_SEARCH" -> ActionCommand.YOUTUBE_SEARCH
+                "NAVIGATE_MAPS" -> ActionCommand.NAVIGATE_MAPS
                 "OPEN_CAMERA" -> ActionCommand.OPEN_CAMERA
                 "OPEN_GALLERY" -> ActionCommand.OPEN_GALLERY
                 "OPEN_SETTINGS" -> ActionCommand.OPEN_SETTINGS
@@ -124,6 +153,12 @@ class VaniePythonBridge(private val context: Context) {
                 val pyMessage = pyResult.callAttr("get", "message_body")?.toString()?.takeIf { it.isNotBlank() && it != "None" }
 
                 val actionCmd = mapActionTagToEnum(actionTag, intentStr, input)
+                if (actionCmd == ActionCommand.NONE) {
+                    val kotlinCheck = nlpFallbackEngine.processMessage(input)
+                    if (kotlinCheck.actionCommand != ActionCommand.NONE) {
+                        return@withContext kotlinCheck
+                    }
+                }
                 val targetName = pyTarget ?: extractTargetName(input)
                 val messageBody = pyMessage ?: extractMessageBody(input)
 

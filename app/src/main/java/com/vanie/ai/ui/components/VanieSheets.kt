@@ -23,12 +23,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.SettingsSuggest
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
@@ -61,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vanie.ai.api.ApiProvider
 import com.vanie.ai.api.ApiSettingsSnapshot
+import com.vanie.ai.control.AutomationSettingsSnapshot
 import com.vanie.ai.ui.theme.VanieAuroraRoyalBlue
 import com.vanie.ai.ui.theme.VanieGlassBorder
 import com.vanie.ai.ui.theme.VanieIndigoGlass
@@ -202,6 +206,7 @@ fun VanieUserProfileSheet(
 fun VanieChatControlsSheet(
     profile: VanieUserProfile,
     apiSettings: ApiSettingsSnapshot,
+    automationSettings: AutomationSettingsSnapshot = AutomationSettingsSnapshot(),
     apiTestStatus: String?,
     hasMessages: Boolean,
     onDismiss: () -> Unit,
@@ -211,7 +216,10 @@ fun VanieChatControlsSheet(
     onClearChat: () -> Unit,
     onExportChat: () -> Unit,
     onSaveApiConfig: (ApiSettingsSnapshot) -> Unit,
-    onTestApiConnection: (ApiSettingsSnapshot) -> Unit
+    onTestApiConnection: (ApiSettingsSnapshot) -> Unit,
+    onUpdateAutomation: (AutomationSettingsSnapshot) -> Unit = {},
+    onOpenSpecialPermission: (String) -> Unit = {},
+    onRequestSystemReport: () -> Unit = {}
 ) {
     var onlineAiEnabled by remember(apiSettings) { mutableStateOf(apiSettings.onlineAiEnabled) }
     var selectedProvider by remember(apiSettings) { mutableStateOf(ApiProvider.fromId(apiSettings.provider)) }
@@ -220,6 +228,7 @@ fun VanieChatControlsSheet(
     var baseUrlInput by remember(apiSettings) { mutableStateOf(apiSettings.customBaseUrl) }
     var showKey by remember { mutableStateOf(false) }
     var showApiEditor by remember { mutableStateOf(false) }
+    var showAutomationPanel by remember { mutableStateOf(false) }
 
     fun currentApiDraft(): ApiSettingsSnapshot {
         val resolvedKey = if (apiKeyInput.isNotBlank()) apiKeyInput.trim() else apiSettings.apiKey
@@ -525,6 +534,152 @@ fun VanieChatControlsSheet(
                             onClick = { onTestApiConnection(currentApiDraft()) }
                         )
                     }
+                }
+            }
+
+            // Autonomous Device Integration & System Control API Card
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Color.White.copy(alpha = 0.05f))
+                    .border(1.dp, VanieGlassBorder, RoundedCornerShape(20.dp))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showAutomationPanel = !showAutomationPanel },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.SettingsSuggest,
+                            contentDescription = null,
+                            tint = VaniePeriwinkleStart,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column {
+                            Text(
+                                text = "Device Automation & System API",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White
+                            )
+                            val activeCount = listOf(
+                                automationSettings.autoAnswerCalls,
+                                automationSettings.autoReplyMissedCalls,
+                                automationSettings.autoReplyMessages,
+                                automationSettings.autoReadMessages,
+                                automationSettings.localControlApiEnabled
+                            ).count { it }
+                            Text(
+                                text = if (activeCount == 0) "Hands-free calls, auto-reply & local API"
+                                else "$activeCount automation module(s) active",
+                                fontSize = 11.sp,
+                                color = VanieTextMuted
+                            )
+                        }
+                    }
+                    Text(
+                        text = if (showAutomationPanel) "Hide" else "Manage",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = VaniePeriwinkleStart
+                    )
+                }
+
+                if (showAutomationPanel) {
+                    ControlSwitchRow(
+                        icon = Icons.Rounded.Call,
+                        title = "Auto-Answer Calls",
+                        subtitle = "Pick up ringing calls after ${automationSettings.autoAnswerDelaySec}s on speakerphone",
+                        checked = automationSettings.autoAnswerCalls,
+                        onCheckedChange = {
+                            onUpdateAutomation(automationSettings.copy(autoAnswerCalls = it))
+                        }
+                    )
+
+                    ControlSwitchRow(
+                        icon = Icons.Rounded.Call,
+                        title = "Auto-Reply Missed Calls (SMS)",
+                        subtitle = "Send busy message automatically if a call is missed",
+                        checked = automationSettings.autoReplyMissedCalls,
+                        onCheckedChange = {
+                            onUpdateAutomation(automationSettings.copy(autoReplyMissedCalls = it))
+                        }
+                    )
+
+                    ControlSwitchRow(
+                        icon = Icons.Rounded.NotificationsActive,
+                        title = "Auto-Reply Incoming Messages",
+                        subtitle = "Reply via WhatsApp/Telegram/SMS notification RemoteInput",
+                        checked = automationSettings.autoReplyMessages,
+                        onCheckedChange = {
+                            onUpdateAutomation(automationSettings.copy(autoReplyMessages = it))
+                        }
+                    )
+
+                    ControlSwitchRow(
+                        icon = Icons.AutoMirrored.Rounded.VolumeUp,
+                        title = "Read Incoming Messages Aloud",
+                        subtitle = "Speak new message notifications automatically via TTS",
+                        checked = automationSettings.autoReadMessages,
+                        onCheckedChange = {
+                            onUpdateAutomation(automationSettings.copy(autoReadMessages = it))
+                        }
+                    )
+
+                    ControlSwitchRow(
+                        icon = Icons.Rounded.SettingsSuggest,
+                        title = "Local System Control HTTP API",
+                        subtitle = if (automationSettings.localControlApiEnabled) {
+                            "http://127.0.0.1:${automationSettings.localControlPort} (Token: ${automationSettings.localApiToken.take(6)}...)"
+                        } else {
+                            "Enable localhost JSON control API across any ABI"
+                        },
+                        checked = automationSettings.localControlApiEnabled,
+                        onCheckedChange = {
+                            onUpdateAutomation(automationSettings.copy(localControlApiEnabled = it))
+                        }
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ControlActionPill(
+                            modifier = Modifier.weight(1f),
+                            icon = Icons.Rounded.SettingsSuggest,
+                            label = "Accessibility",
+                            enabled = true,
+                            accent = VanieMicBlueStart,
+                            onClick = { onOpenSpecialPermission("accessibility") }
+                        )
+                        ControlActionPill(
+                            modifier = Modifier.weight(1f),
+                            icon = Icons.Rounded.NotificationsActive,
+                            label = "Notifications",
+                            enabled = true,
+                            accent = VanieNeonViolet,
+                            onClick = { onOpenSpecialPermission("notification_listener") }
+                        )
+                    }
+
+                    ControlActionPill(
+                        modifier = Modifier.fillMaxWidth(),
+                        icon = Icons.Rounded.AutoAwesome,
+                        label = "Run Device & Architecture Report",
+                        enabled = true,
+                        accent = VaniePeriwinkleStart,
+                        onClick = {
+                            onDismiss()
+                            onRequestSystemReport()
+                        }
+                    )
                 }
             }
 
