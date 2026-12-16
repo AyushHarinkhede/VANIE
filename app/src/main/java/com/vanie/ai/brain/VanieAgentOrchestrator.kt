@@ -3,6 +3,7 @@ package com.vanie.ai.brain
 import com.vanie.ai.api.ApiProvider
 import com.vanie.ai.api.ApiSettingsSnapshot
 import com.vanie.ai.api.ChatHistoryTurn
+import com.vanie.ai.api.PlannedActionStep
 import com.vanie.ai.api.ToolApiResult
 import com.vanie.ai.api.ToolerApiSuite
 import com.vanie.ai.api.VanieOnlineApiClient
@@ -28,6 +29,7 @@ enum class ApiRouteCategory {
     BARCODE_BOOK,
     DICTIONARY,
     RADIO,
+    TECH_NEWS,
     DEVICE_SPECS,
     OPEN_QUERY
 }
@@ -39,6 +41,7 @@ data class AgentResolution(
     val actionCommand: ActionCommand = ActionCommand.NONE,
     val targetName: String? = null,
     val messageBody: String? = null,
+    val plannedSteps: List<PlannedActionStep> = emptyList(),
     val sourceTag: String = "offline_npu",
     val apiUsed: String = "local_npu"
 )
@@ -233,7 +236,8 @@ class VanieAgentOrchestrator(
             ApiRouteCategory.DNS_WEB,
             ApiRouteCategory.BARCODE_BOOK,
             ApiRouteCategory.DICTIONARY,
-            ApiRouteCategory.RADIO
+            ApiRouteCategory.RADIO,
+            ApiRouteCategory.TECH_NEWS
         )
 
         // 6. Deterministic Local Reasoning (math, unit conversions, real time/date queries, entertainment)
@@ -311,6 +315,7 @@ class VanieAgentOrchestrator(
                                 actionCommand = VaniePythonBridge.resolveExactActionTag(aiRes.action),
                                 targetName = aiRes.targetName,
                                 messageBody = aiRes.messageBody,
+                                plannedSteps = aiRes.steps,
                                 sourceTag = "online_ai",
                                 apiUsed = "online_ai+${toolResult.apiId}"
                             )
@@ -361,7 +366,8 @@ class VanieAgentOrchestrator(
                 if (aiRes.success && aiRes.reply.isNotBlank()) {
                     val rawCmd = VaniePythonBridge.resolveExactActionTag(aiRes.action)
                     val cmd = if (analysis.isInformationalQuestion) ActionCommand.NONE else rawCmd
-                    if (settings.selfLearningEnabled && cmd == ActionCommand.NONE && analysis.queryKind != QueryKind.FOLLOW_UP) {
+                    val steps = if (analysis.isInformationalQuestion) emptyList() else aiRes.steps
+                    if (settings.selfLearningEnabled && cmd == ActionCommand.NONE && steps.isEmpty() && analysis.queryKind != QueryKind.FOLLOW_UP) {
                         learningEngine.learnSuccessfulAnswer(clean, aiRes.reply, "online_ai")
                     }
                     return AgentResolution(
@@ -371,6 +377,7 @@ class VanieAgentOrchestrator(
                         actionCommand = cmd,
                         targetName = aiRes.targetName,
                         messageBody = aiRes.messageBody,
+                        plannedSteps = steps,
                         sourceTag = "online_ai",
                         apiUsed = if (optionalGrounding.isNotBlank()) "online_ai+grounding" else "online_ai"
                     )
@@ -482,6 +489,7 @@ class VanieAgentOrchestrator(
             ApiRouteCategory.BARCODE_BOOK -> if (settings.toolerApisEnabled) toolerApis.lookupBarcodeOrIsbn(query) else null
             ApiRouteCategory.DICTIONARY -> if (settings.toolerApisEnabled) toolerApis.lookupDictionaryDefinition(query) else null
             ApiRouteCategory.RADIO -> if (settings.toolerApisEnabled) toolerApis.searchRadioStations(query) else null
+            ApiRouteCategory.TECH_NEWS -> if (settings.toolerApisEnabled) toolerApis.fetchTechHeadlines(query) else null
             ApiRouteCategory.DEVICE_SPECS, ApiRouteCategory.OPEN_QUERY, ApiRouteCategory.NONE -> null
         }
     }
@@ -604,6 +612,9 @@ class VanieAgentOrchestrator(
             }
             if (Regex("\\b(radio station|fm station|internet radio|live radio|radio channels?)\\b").containsMatchIn(lower)) {
                 return ApiRouteCategory.RADIO
+            }
+            if (Regex("\\b(tech news|trending tech|hacker news|latest tech headlines|tech headlines)\\b").containsMatchIn(lower)) {
+                return ApiRouteCategory.TECH_NEWS
             }
             if (Regex("\\b(specs|specification|processor|chipset|ram|antutu|snapdragon|dimensity)\\b").containsMatchIn(lower)) {
                 return ApiRouteCategory.DEVICE_SPECS

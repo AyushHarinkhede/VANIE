@@ -785,6 +785,43 @@ class ToolerApiSuite(
         )
     }
 
+    fun fetchTechHeadlines(query: String = ""): ToolApiResult {
+        val start = System.currentTimeMillis()
+        val cleanTopic = query.lowercase(Locale.US)
+            .replace(Regex("\\b(trending|latest|today|todays|today's|tech|technology|news|headlines|summarize|summary|from|top|batao|khabar)\\b"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        val url = if (cleanTopic.length >= 3) {
+            "https://hn.algolia.com/api/v1/search?query=${URLEncoder.encode(cleanTopic, "UTF-8")}&tags=story&hitsPerPage=5"
+        } else {
+            "https://hn.algolia.com/api/v1/search?tags=front_page&hitsPerPage=5"
+        }
+        val resp = transport.execute(url, "GET", jsonHeaders, null)
+        if (resp.statusCode in 200..299) {
+            val formatted = parseHackerNewsHeadlines(resp.body)
+            if (!formatted.isNullOrBlank()) {
+                return ToolApiResult(
+                    success = true,
+                    apiId = "tech_news",
+                    apiLabel = "HackerNews Live Feed",
+                    reply = formatted,
+                    sourceTag = "news_api",
+                    rawContextForLlm = formatted,
+                    latencyMs = System.currentTimeMillis() - start
+                )
+            }
+        }
+        return ToolApiResult(
+            success = false,
+            apiId = "tech_news",
+            apiLabel = "HackerNews Live Feed",
+            reply = "",
+            sourceTag = "news_api",
+            latencyMs = System.currentTimeMillis() - start,
+            error = "Could not fetch live tech headlines."
+        )
+    }
+
     companion object {
         private val gson = Gson()
         private val jsonHeaders = mapOf(
@@ -1253,6 +1290,27 @@ class ToolerApiSuite(
                     ?.trim()
                     ?: ""
                 label to desc
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+        fun parseHackerNewsHeadlines(jsonStr: String): String? {
+            return try {
+                val hits = JsonParser.parseString(jsonStr).asJsonObject
+                    .getAsJsonArray("hits") ?: return null
+                val lines = mutableListOf<String>()
+                for (el in hits) {
+                    val obj = el.asJsonObject
+                    val title = obj.get("title")?.takeIf { !it.isJsonNull }?.asString?.trim() ?: continue
+                    val points = obj.get("points")?.takeIf { !it.isJsonNull }?.asInt ?: 0
+                    if (title.isNotBlank()) {
+                        lines.add("• **$title** ($points pts)")
+                    }
+                    if (lines.size >= 5) break
+                }
+                if (lines.isEmpty()) null
+                else "**Trending Tech Headlines:**\n${lines.joinToString("\n")}"
             } catch (_: Exception) {
                 null
             }

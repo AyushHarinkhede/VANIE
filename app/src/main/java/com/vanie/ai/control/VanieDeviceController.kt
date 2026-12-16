@@ -1,8 +1,11 @@
 package com.vanie.ai.control
 
 import android.Manifest
+import android.app.ActivityManager
 import android.app.NotificationManager
 import android.bluetooth.BluetoothAdapter
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -16,8 +19,10 @@ import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.BatteryManager
 import android.os.Build
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.StatFs
 import android.os.SystemClock
 import android.provider.AlarmClock
 import android.provider.MediaStore
@@ -749,13 +754,115 @@ class VanieDeviceController(private val context: Context) {
                 val ok = VanieAccessibilityService.tapNodeByText(target)
                 ok to if (ok) "Tapped '$target'." else "Could not find '$target' on the current screen."
             }
-            "type_text" -> {
-                val text = argument?.trim().orEmpty()
-                if (text.isBlank()) return false to "Please specify text to type."
-                val ok = VanieAccessibilityService.typeTextOnScreen(text)
-                ok to if (ok) "Typed text into active input field." else "No editable input field found on the current screen."
+                "type_text" -> {
+                    val text = argument?.trim().orEmpty()
+                    if (text.isBlank()) return false to "Please specify text to type."
+                    val ok = VanieAccessibilityService.typeTextOnScreen(text)
+                    ok to if (ok) "Typed text into active input field." else "No editable input field found on the current screen."
+                }
+                "long_press_text" -> {
+                    val target = argument?.trim().orEmpty()
+                    if (target.isBlank()) return false to "Please specify which element to long-press."
+                    val ok = VanieAccessibilityService.tapNodeByText(target, longPress = true)
+                    ok to if (ok) "Long-pressed '$target'." else "Could not find '$target' on screen."
+                }
+                "scroll_to_tap" -> {
+                    val target = argument?.trim().orEmpty()
+                    if (target.isBlank()) return false to "Please specify which text to scroll to and tap."
+                    val ok = VanieAccessibilityService.scrollToTextAndTap(target)
+                    ok to if (ok) "Found and tapped '$target'." else "Could not locate '$target' after scrolling."
+                }
+                "swipe_left" -> VanieAccessibilityService.swipeDirection("left") to "Swiped left."
+                "swipe_right" -> VanieAccessibilityService.swipeDirection("right") to "Swiped right."
+                "split_screen" -> {
+                    val ok = VanieAccessibilityService.toggleSplitScreen()
+                    ok to if (ok) "Toggled split-screen mode." else "Split screen is unsupported or unavailable here."
+                }
+                else -> false to "Unknown accessibility action: $action"
             }
-            else -> false to "Unknown accessibility action: $action"
+        }
+
+    fun getStorageAndMemorySummary(): String {
+        return try {
+            val am = appContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            val memInfo = ActivityManager.MemoryInfo()
+            am?.getMemoryInfo(memInfo)
+            val ramAvail = memInfo.availMem / (1024L * 1024L)
+            val ramTotal = memInfo.totalMem / (1024L * 1024L)
+            val stat = StatFs(Environment.getDataDirectory().path)
+            val freeGb = stat.availableBytes / (1024.0 * 1024.0 * 1024.0)
+            val totalGb = stat.totalBytes / (1024.0 * 1024.0 * 1024.0)
+            "**Device Storage & Memory:**\n" +
+                "• RAM Available: **$ramAvail MB** / $ramTotal MB\n" +
+                "• Storage Free: **${String.format(java.util.Locale.US, "%.1f", freeGb)} GB** / ${String.format(java.util.Locale.US, "%.1f", totalGb)} GB"
+        } catch (e: Exception) {
+            "Could not read storage & memory info: ${e.message}"
+        }
+    }
+
+    fun getLaunchableAppsList(limit: Int = 40): List<Pair<String, String>> {
+        return try {
+            val pm = appContext.packageManager
+            val launcherIntent = Intent(Intent.ACTION_MAIN).apply {
+                addCategory(Intent.CATEGORY_LAUNCHER)
+            }
+            pm.queryIntentActivities(launcherIntent, 0)
+                .mapNotNull { info ->
+                    val label = info.loadLabel(pm)?.toString()?.trim().orEmpty()
+                    val pkg = info.activityInfo?.packageName?.trim().orEmpty()
+                    if (label.isNotBlank() && pkg.isNotBlank()) label to pkg else null
+                }
+                .distinctBy { it.second }
+                .sortedBy { it.first.lowercase() }
+                .take(limit)
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun openUrlOrSearch(rawUrlOrQuery: String, asWebSearch: Boolean): String {
+        val clean = rawUrlOrQuery.trim()
+        if (clean.isBlank()) return "Please specify a website or search query."
+        val targetUri = if (!asWebSearch && (clean.startsWith("http://") || clean.startsWith("https://") || clean.contains(".") && !clean.contains(" "))) {
+            val withScheme = if (clean.startsWith("http")) clean else "https://$clean"
+            Uri.parse(withScheme)
+        } else {
+            val encoded = java.net.URLEncoder.encode(clean, "UTF-8")
+            Uri.parse("https://www.google.com/search?q=$encoded")
+        }
+        return try {
+            val intent = Intent(Intent.ACTION_VIEW, targetUri).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            }
+            appContext.startActivity(intent)
+            if (asWebSearch) "Opened web search for '$clean'." else "Opening $targetUri..."
+        } catch (e: Exception) {
+            "Could not open browser: ${e.message}"
+        }
+    }
+
+    fun copyToClipboard(text: String): String {
+        val clean = text.trim()
+        if (clean.isBlank()) return "Please provide text to copy to clipboard."
+        return try {
+            val cb = appContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                ?: return "Clipboard unavailable."
+            cb.setPrimaryClip(ClipData.newPlainText("VANIE", clean))
+            "Copied to clipboard: \"${clean.take(60)}\""
+        } catch (e: Exception) {
+            "Could not copy to clipboard: ${e.message}"
+        }
+    }
+
+    fun readClipboard(): String {
+        return try {
+            val cb = appContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                ?: return "Clipboard unavailable."
+            val text = cb.primaryClip?.getItemAt(0)?.coerceToText(appContext)?.toString()?.trim()
+            if (text.isNullOrBlank()) "Clipboard is currently empty."
+            else "**Clipboard Content:**\n$text"
+        } catch (e: Exception) {
+            "Could not read clipboard: ${e.message}"
         }
     }
 

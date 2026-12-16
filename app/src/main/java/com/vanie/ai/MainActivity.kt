@@ -38,15 +38,21 @@ import com.vanie.ai.cloud.GoogleAuthResult
 import com.vanie.ai.cloud.VanieGoogleAuthManager
 import com.vanie.ai.cloud.VanieGoogleCloudSyncClient
 import com.vanie.ai.control.AutomationSettingsSnapshot
+import com.vanie.ai.control.DeviceControlStep
 import com.vanie.ai.control.VanieAlarmState
 import com.vanie.ai.control.VanieAutomationConfig
 import com.vanie.ai.control.VanieDeviceController
+import com.vanie.ai.control.VanieLiveControlRunner
 import com.vanie.ai.control.VanieLocalControlServer
 import com.vanie.ai.control.VanieStopwatch
 import com.vanie.ai.control.VanieSystemControlApi
 import com.vanie.ai.control.VanieTaskManager
 import com.vanie.ai.nlp.ActionCommand
+import com.vanie.ai.nlp.VanieNlpEngine
+import com.vanie.ai.nlp.VanieQueryUnderstanding
+import com.vanie.ai.notification.VanieNotificationService
 import com.vanie.ai.python.VaniePythonBridge
+import com.vanie.ai.receiver.VanieCallReceiver
 import com.vanie.ai.service.VanieVoiceService
 import com.vanie.ai.telephony.VanieTelephonyController
 import com.vanie.ai.ui.screens.ChatMessage
@@ -72,6 +78,7 @@ import java.util.Locale
 class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     private lateinit var pythonBridge: VaniePythonBridge
+    private val offlineNlpEngine by lazy { VanieNlpEngine(this) }
     private lateinit var deviceController: VanieDeviceController
     private lateinit var telephonyController: VanieTelephonyController
     private lateinit var automationConfig: VanieAutomationConfig
@@ -198,6 +205,21 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
     }
 
+    private val bgControlPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        val micGranted = results[Manifest.permission.RECORD_AUDIO] == true ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (micGranted) {
+            VanieVoiceService.setVoiceEnabled(this, true)
+            Toast.makeText(this, "Background Live Voice Control active", Toast.LENGTH_SHORT).show()
+        } else {
+            automationConfig.update { it.copy(bgVoiceControlEnabled = false) }
+            automationSettingsState.value = automationConfig.load()
+            Toast.makeText(this, "Microphone permission is required for BG Live Voice Control", Toast.LENGTH_LONG).show()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -309,6 +331,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         if (loadedAuto.localControlApiEnabled) {
             localControlServer.start(loadedAuto.localControlPort)
         }
+        if (loadedAuto.bgVoiceControlEnabled &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        ) {
+            VanieVoiceService.setVoiceEnabled(this, true)
+        }
         if (mergedProfile.name != "Friend" ||
             mergedProfile.city.isNotBlank() ||
             mergedProfile.bio.isNotBlank() ||
@@ -372,11 +399,65 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 }
                 val hasInternet = onlineApiClient.isNetworkAvailable()
                 val historyCopy = synchronized(aiChatHistory) { aiChatHistory.toList() }
+                val callPhase = VanieCallReceiver.currentCallPhase
+                val callInfoPart = if (callPhase != com.vanie.ai.receiver.CallPhase.IDLE) {
+                    "Call ${callPhase.name} (${VanieCallReceiver.lastCallerName ?: "Unknown"})"
+                } else {
+                    "Call IDLE"
+                }
+                val unreadCount = VanieNotificationService.getRecentMessagesSnapshot(20).size
                 val deviceCtx = "Battery ${deviceController.getBatteryPercentage()}%, " +
                     "Audio ${deviceController.getRingerModeName()}, " +
                     "Brightness ${deviceController.getScreenBrightnessPercent()}%, " +
                     "Volume ${deviceController.getVolumePercent()}%, " +
-                    "Torch ${if (deviceController.isTorchEnabled()) "ON" else "OFF"}"
+                    "Torch ${if (deviceController.isTorchEnabled()) "ON" else "OFF"}, " +
+                    "$callInfoPart, TrackedMessages $unreadCount, " +
+                    "BGVoice ${if (VanieVoiceService.isServiceRunning) "ON" else "OFF"}"
+
+                // 1. Check multi-step compound device command first (instant offline step-by-step control)
+                val quickAnalysis = VanieQueryUnderstanding.analyze(
+                    rawQuery = query,
+                    history = historyCopy,
+                    userName = userProfileState.value.name,
+                    userCity = userProfileState.value.city
+                )
+                val compoundSteps = if (!quickAnalysis.isInformationalQuestion) {
+                    VanieLiveControlRunner.buildCompoundPlan(query) { seg -> offlineNlpEngine.processMessage(seg) }
+                } else null
+
+                if (compoundSteps != null) {
+                    val stepReport = systemControlApi.executeStepPlan(compoundSteps)
+                    val cleanStepReply = VanieResponseFormatter.sanitizeResponse(stepReport).ifBlank { "Steps completed." }
+                    withContext(Dispatchers.Main) {
+                        syncAutomationState()
+                        synchronized(aiChatHistory) {
+                            aiChatHistory.add(ChatHistoryTurn("user", query))
+                            aiChatHistory.add(ChatHistoryTurn("assistant", cleanStepReply))
+                            while (aiChatHistory.size > 12) aiChatHistory.removeAt(0)
+                        }
+                        isThinkingState.value = false
+                        chatMessages.add(
+                            ChatMessage(
+                                sender = "vanie",
+                                text = cleanStepReply,
+                                timestamp = currentTimeLabel(),
+                                animateTyping = userProfileState.value.typingAnimationEnabled
+                            )
+                        )
+                        VanieChatStorage.saveMessages(this@MainActivity, chatMessages)
+                        VanieHaptics.performDoubleTick(this@MainActivity)
+                        if (userProfileState.value.isGoogleLinked) scheduleCloudBackupUpload()
+                        if (userProfileState.value.ttsEnabled && isTtsReady) {
+                            VanieTtsUtils.speakExpressive(
+                                tts = textToSpeech,
+                                text = "Completed ${compoundSteps.size} live steps.",
+                                utteranceId = "VANIE_CHAT_REPLY",
+                                speechSpeed = userProfileState.value.speechRate
+                            )
+                        }
+                    }
+                    return@launch
+                }
 
                 val hasPending = VanieAlarmState.isWaitingForAmPm || telephonyController.hasPendingDraft()
                 val resolution = agentOrchestrator.processQuery(
@@ -392,15 +473,27 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
                 var finalResponse = resolution.responseText
 
+                if (resolution.plannedSteps.isNotEmpty()) {
+                    val aiSteps = resolution.plannedSteps.map {
+                        DeviceControlStep(it.action, it.target, it.message, it.delayAfterMs)
+                    }
+                    val stepReport = systemControlApi.executeStepPlan(aiSteps)
+                    finalResponse = listOf(resolution.responseText, stepReport)
+                        .filter { it.isNotBlank() }
+                        .joinToString("\n\n")
+                }
+
                 withContext(Dispatchers.Main) {
                     try {
-                        val actionFeedback = executeAction(
-                            resolution.actionCommand,
-                            resolution.targetName,
-                            resolution.messageBody
-                        )
-                        if (!actionFeedback.isNullOrBlank()) {
-                            finalResponse = actionFeedback
+                        if (resolution.plannedSteps.isEmpty()) {
+                            val actionFeedback = executeAction(
+                                resolution.actionCommand,
+                                resolution.targetName,
+                                resolution.messageBody
+                            )
+                            if (!actionFeedback.isNullOrBlank()) {
+                                finalResponse = actionFeedback
+                            }
                         }
                         syncAutomationState()
                     } catch (e: Exception) {
@@ -433,7 +526,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                         scheduleCloudBackupUpload()
                     }
 
-                    if (userProfileState.value.ttsEnabled && isTtsReady) {
+                    val quietMuteAction = resolution.actionCommand == ActionCommand.MUTE_CALL &&
+                        VanieCallReceiver.currentCallPhase == com.vanie.ai.receiver.CallPhase.RINGING
+                    if (userProfileState.value.ttsEnabled && isTtsReady && !quietMuteAction) {
                         VanieTtsUtils.speakExpressive(
                             tts = textToSpeech,
                             text = finalResponse,
@@ -934,9 +1029,38 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     }
 
     private fun updateAutomationSettings(snapshot: AutomationSettingsSnapshot) {
+        val prev = automationConfig.load()
         automationConfig.save(snapshot)
         syncAutomationState()
+        if (snapshot.bgVoiceControlEnabled && !prev.bgVoiceControlEnabled) {
+            requestBgControlPermissionsAndStart()
+        } else if (!snapshot.bgVoiceControlEnabled && prev.bgVoiceControlEnabled) {
+            VanieVoiceService.setVoiceEnabled(this, false)
+        }
         Toast.makeText(this, "Automation settings updated", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun requestBgControlPermissionsAndStart() {
+        val required = mutableListOf(
+            Manifest.permission.RECORD_AUDIO,
+            Manifest.permission.READ_PHONE_STATE,
+            Manifest.permission.READ_CALL_LOG,
+            Manifest.permission.READ_CONTACTS
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            required.add(Manifest.permission.ANSWER_PHONE_CALLS)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            required.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        val missing = required.filter {
+            ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
+        }
+        if (missing.isEmpty()) {
+            VanieVoiceService.setVoiceEnabled(this, true)
+        } else {
+            bgControlPermissionLauncher.launch(missing.toTypedArray())
+        }
     }
 
     private fun syncAutomationState() {
@@ -946,6 +1070,12 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             localControlServer.start(latest.localControlPort)
         } else if (!latest.localControlApiEnabled && localControlServer.isRunning()) {
             localControlServer.stop()
+        }
+        if (latest.bgVoiceControlEnabled &&
+            !VanieVoiceService.isServiceRunning &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        ) {
+            VanieVoiceService.setVoiceEnabled(this, true)
         }
     }
 

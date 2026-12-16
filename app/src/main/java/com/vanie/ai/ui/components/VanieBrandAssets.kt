@@ -607,8 +607,8 @@ fun VanieNeuralGridBackground(modifier: Modifier = Modifier) {
 
 /**
  * Isolated dark-blurred frosted liquid caustic backdrop layer.
- * Applies RenderEffect blur strictly to the internal gradient/glow canvas so foreground
- * text and controls inside the container remain razor-sharp.
+ * Applies RenderEffect blur to the internal translucent gradient & caustic glow layers
+ * while keeping crisp specular refraction highlights and foreground text razor-sharp.
  */
 @Composable
 fun BoxScope.DarkBlurredGlassLayer(
@@ -618,20 +618,36 @@ fun BoxScope.DarkBlurredGlassLayer(
     glowSecondaryTint: Color = VanieAuroraRoyalBlue.copy(alpha = 0.14f),
     glowCenterFraction: Offset = Offset(0.20f, 0.18f),
     blurRadius: Dp = 18.dp,
-    showTopSheen: Boolean = true
+    showTopSheen: Boolean = true,
+    liquidFrostAlpha: Float = 0.0f,
+    shimmerSweepProgress: Float = -1f
 ) {
+    // 1. Blurred frosted liquid depth + caustic plasma orbs
     Box(
         modifier = Modifier
             .matchParentSize()
             .zIndex(-1f)
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(topTint, bottomTint)
-                )
-            )
             .blur(blurRadius, edgeTreatment = BlurredEdgeTreatment.Rectangle)
             .drawWithCache {
                 onDrawBehind {
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(topTint, bottomTint)
+                        )
+                    )
+                    if (liquidFrostAlpha > 0f) {
+                        drawRect(
+                            brush = Brush.linearGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = liquidFrostAlpha),
+                                    Color.White.copy(alpha = liquidFrostAlpha * 0.35f),
+                                    Color.White.copy(alpha = liquidFrostAlpha * 0.65f)
+                                ),
+                                start = Offset.Zero,
+                                end = Offset(size.width, size.height)
+                            )
+                        )
+                    }
                     val cx = size.width * glowCenterFraction.x
                     val cy = size.height * glowCenterFraction.y
                     drawCircle(
@@ -642,20 +658,31 @@ fun BoxScope.DarkBlurredGlassLayer(
                                 Color.Transparent
                             ),
                             center = Offset(cx, cy),
-                            radius = size.maxDimension * 0.92f
+                            radius = size.maxDimension * 0.96f
                         ),
-                        radius = size.maxDimension * 0.92f,
+                        radius = size.maxDimension * 0.96f,
                         center = Offset(cx, cy)
                     )
+                }
+            }
+    )
+
+    // 2. Crisp unblurred specular liquid meniscus + optional arrival glass sheen
+    Box(
+        modifier = Modifier
+            .matchParentSize()
+            .zIndex(-0.5f)
+            .drawWithCache {
+                onDrawBehind {
                     if (showTopSheen) {
                         drawRect(
                             brush = Brush.verticalGradient(
                                 colors = listOf(
-                                    Color.White.copy(alpha = 0.11f),
-                                    Color.White.copy(alpha = 0.02f),
+                                    Color.White.copy(alpha = 0.14f),
+                                    Color.White.copy(alpha = 0.03f),
                                     Color.Transparent
                                 ),
-                                endY = (size.height * 0.34f).coerceAtMost(28.dp.toPx())
+                                endY = (size.height * 0.38f).coerceAtMost(32.dp.toPx())
                             )
                         )
                     }
@@ -663,12 +690,27 @@ fun BoxScope.DarkBlurredGlassLayer(
                         brush = Brush.verticalGradient(
                             colors = listOf(
                                 Color.Transparent,
-                                Color.Black.copy(alpha = 0.24f)
+                                Color.Black.copy(alpha = 0.22f)
                             ),
                             startY = size.height * 0.62f,
                             endY = size.height
                         )
                     )
+                    if (shimmerSweepProgress in 0f..1f) {
+                        val bandWidth = size.width * 0.52f
+                        val startX = -bandWidth + (size.width + bandWidth * 2f) * shimmerSweepProgress
+                        drawRect(
+                            brush = Brush.linearGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    Color.White.copy(alpha = 0.13f),
+                                    Color.Transparent
+                                ),
+                                start = Offset(startX, 0f),
+                                end = Offset(startX + bandWidth, size.height)
+                            )
+                        )
+                    }
                 }
             }
     )

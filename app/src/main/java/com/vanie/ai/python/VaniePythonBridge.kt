@@ -52,10 +52,15 @@ class VaniePythonBridge(private val context: Context) {
                 "MODE_VIBRATE" -> ActionCommand.MODE_VIBRATE
                 "MODE_RING" -> ActionCommand.MODE_RING
                 "MAKE_CALL", "CALL_CONTACT" -> ActionCommand.MAKE_CALL
+                "CALLER_INFO" -> ActionCommand.CALLER_INFO
+                "MUTE_CALL" -> ActionCommand.MUTE_CALL
+                "UNMUTE_CALL" -> ActionCommand.UNMUTE_CALL
                 "SEND_SMS" -> ActionCommand.SEND_SMS
                 "SEND_WHATSAPP" -> ActionCommand.SEND_WHATSAPP
                 "ANSWER_CALL" -> ActionCommand.ANSWER_CALL
                 "REJECT_CALL" -> ActionCommand.REJECT_CALL
+                "MESSAGE_SENDER_INFO" -> ActionCommand.MESSAGE_SENDER_INFO
+                "DISMISS_NOTIFICATIONS" -> ActionCommand.DISMISS_NOTIFICATIONS
                 "BRIGHTNESS", "SET_BRIGHTNESS" -> ActionCommand.BRIGHTNESS
                 "SET_VOLUME" -> ActionCommand.SET_VOLUME
                 "VOLUME_UP" -> ActionCommand.VOLUME_UP
@@ -82,11 +87,17 @@ class VaniePythonBridge(private val context: Context) {
                 "GO_BACK" -> ActionCommand.GO_BACK
                 "RECENTS" -> ActionCommand.RECENTS
                 "POWER_DIALOG" -> ActionCommand.POWER_DIALOG
+                "SPLIT_SCREEN" -> ActionCommand.SPLIT_SCREEN
                 "SCROLL_DOWN" -> ActionCommand.SCROLL_DOWN
                 "SCROLL_UP" -> ActionCommand.SCROLL_UP
+                "SWIPE_LEFT" -> ActionCommand.SWIPE_LEFT
+                "SWIPE_RIGHT" -> ActionCommand.SWIPE_RIGHT
                 "TAP_TEXT" -> ActionCommand.TAP_TEXT
+                "LONG_PRESS_TEXT" -> ActionCommand.LONG_PRESS_TEXT
+                "SCROLL_TO_TAP" -> ActionCommand.SCROLL_TO_TAP
                 "TYPE_TEXT" -> ActionCommand.TYPE_TEXT
                 "READ_SCREEN" -> ActionCommand.READ_SCREEN
+                "WAIT_MS" -> ActionCommand.WAIT_MS
                 "MEDIA_PLAY_PAUSE" -> ActionCommand.MEDIA_PLAY_PAUSE
                 "MEDIA_NEXT" -> ActionCommand.MEDIA_NEXT
                 "MEDIA_PREVIOUS" -> ActionCommand.MEDIA_PREVIOUS
@@ -103,9 +114,21 @@ class VaniePythonBridge(private val context: Context) {
                 "AUTO_READ_MSG_OFF" -> ActionCommand.AUTO_READ_MSG_OFF
                 "CALL_AUTO_REPLY_ON" -> ActionCommand.CALL_AUTO_REPLY_ON
                 "CALL_AUTO_REPLY_OFF" -> ActionCommand.CALL_AUTO_REPLY_OFF
+                "BG_VOICE_ON" -> ActionCommand.BG_VOICE_ON
+                "BG_VOICE_OFF" -> ActionCommand.BG_VOICE_OFF
                 "LOCAL_API_ON" -> ActionCommand.LOCAL_API_ON
                 "LOCAL_API_OFF" -> ActionCommand.LOCAL_API_OFF
                 "SYSTEM_REPORT" -> ActionCommand.SYSTEM_REPORT
+                "STORAGE_INFO" -> ActionCommand.STORAGE_INFO
+                "LIST_INSTALLED_APPS" -> ActionCommand.LIST_INSTALLED_APPS
+                "OPEN_URL" -> ActionCommand.OPEN_URL
+                "WEB_SEARCH" -> ActionCommand.WEB_SEARCH
+                "CLIPBOARD_COPY" -> ActionCommand.CLIPBOARD_COPY
+                "CLIPBOARD_READ" -> ActionCommand.CLIPBOARD_READ
+                "DEVICE_MODE_FOCUS" -> ActionCommand.DEVICE_MODE_FOCUS
+                "DEVICE_MODE_SLEEP" -> ActionCommand.DEVICE_MODE_SLEEP
+                "DEVICE_MODE_DRIVING" -> ActionCommand.DEVICE_MODE_DRIVING
+                "DEVICE_MODE_MEETING" -> ActionCommand.DEVICE_MODE_MEETING
                 "YOUTUBE_SEARCH" -> ActionCommand.YOUTUBE_SEARCH
                 "NAVIGATE_MAPS" -> ActionCommand.NAVIGATE_MAPS
                 "OPEN_CAMERA" -> ActionCommand.OPEN_CAMERA
@@ -215,6 +238,11 @@ class VaniePythonBridge(private val context: Context) {
             lower.contains("ring mode") || lower.contains("normal mode") || lower.contains("रिंगर ऑन") -> ActionCommand.MODE_RING
             lower.contains("volume up") || lower.contains("increase volume") || lower.contains("volume badhao") -> ActionCommand.VOLUME_UP
             lower.contains("volume down") || lower.contains("decrease volume") || lower.contains("volume kam") -> ActionCommand.VOLUME_DOWN
+            lower.contains("kiska call") || lower.contains("whose call") || lower.contains("who is calling") || lower.contains("caller name") -> ActionCommand.CALLER_INFO
+            lower.contains("unmute call") || lower.contains("unmute mic") -> ActionCommand.UNMUTE_CALL
+            lower.contains("mute call") || lower.contains("silence call") || lower.contains("silence ringer") -> ActionCommand.MUTE_CALL
+            lower.contains("kiska message") || lower.contains("whose message") || lower.contains("who messaged") -> ActionCommand.MESSAGE_SENDER_INFO
+            lower.contains("dismiss notification") || lower.contains("clear notification") -> ActionCommand.DISMISS_NOTIFICATIONS
             lower.contains("mute") -> ActionCommand.VOLUME_MUTE
             lower.contains("network type") || lower.contains("sim info") || lower.contains("operator") -> ActionCommand.GET_NETWORK_INFO
             lower.contains("battery percentage") || lower.contains("kitni charge") || lower.contains("power status") -> ActionCommand.GET_DETAILED_BATTERY
@@ -223,8 +251,8 @@ class VaniePythonBridge(private val context: Context) {
             lower.contains("call ") || lower.contains("dial ") || lower.contains("कॉल करो") || lower.contains("फोन करो") || intentStr == "make_call" -> ActionCommand.MAKE_CALL
             lower.contains("text ") || lower.contains("sms ") || lower.contains("send text") || lower.contains("मैसेज करो") || intentStr == "send_sms" -> ActionCommand.SEND_SMS
             lower.contains("whatsapp ") || lower.contains("send whatsapp") || lower.contains("व्हाट्सएप करो") || intentStr == "send_whatsapp" -> ActionCommand.SEND_WHATSAPP
-            lower.contains("pickup call") || lower.contains("answer call") || lower.contains("कॉल उठाओ") || intentStr == "answer_call" -> ActionCommand.ANSWER_CALL
-            lower.contains("cut call") || lower.contains("hangup") || lower.contains("reject call") || lower.contains("कॉल काटो") || intentStr == "reject_call" -> ActionCommand.REJECT_CALL
+            lower.contains("pickup call") || lower.contains("pick call") || lower.contains("answer call") || lower.contains("कॉल उठाओ") || intentStr == "answer_call" -> ActionCommand.ANSWER_CALL
+            lower.contains("cut call") || lower.contains("disconnect call") || lower.contains("hangup") || lower.contains("reject call") || lower.contains("कॉल काटो") || intentStr == "reject_call" -> ActionCommand.REJECT_CALL
             lower.contains("brightness") || lower.contains("screen light") || lower.contains("ब्राइटनेस") -> ActionCommand.BRIGHTNESS
             lower.contains("alarm") || lower.contains("अलार्म") -> ActionCommand.SET_ALARM
             lower.contains("timer") -> ActionCommand.SET_TIMER

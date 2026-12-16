@@ -520,6 +520,14 @@ class VanieSelfLearningEngine(private val store: LearningStore) {
             lower.contains("brightness") -> ActionCommand.BRIGHTNESS
             lower.contains("volume up") -> ActionCommand.VOLUME_UP
             lower.contains("volume down") -> ActionCommand.VOLUME_DOWN
+            lower.contains("focus mode") -> ActionCommand.DEVICE_MODE_FOCUS
+            lower.contains("sleep mode") || lower.contains("night mode") -> ActionCommand.DEVICE_MODE_SLEEP
+            lower.contains("driving mode") -> ActionCommand.DEVICE_MODE_DRIVING
+            lower.contains("meeting mode") -> ActionCommand.DEVICE_MODE_MEETING
+            lower.contains("mute call") -> ActionCommand.MUTE_CALL
+            lower.contains("unmute call") -> ActionCommand.UNMUTE_CALL
+            lower.contains("background voice") || lower.contains("bg voice") ->
+                if (isOff) ActionCommand.BG_VOICE_OFF else ActionCommand.BG_VOICE_ON
             lower.contains("mute") -> ActionCommand.VOLUME_MUTE
             lower.contains("volume") -> ActionCommand.SET_VOLUME
             lower.contains("wifi") ->

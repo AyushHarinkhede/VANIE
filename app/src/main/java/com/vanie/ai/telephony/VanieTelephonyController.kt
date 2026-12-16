@@ -15,6 +15,7 @@ import android.widget.Toast
 import androidx.core.content.ContextCompat
 import com.vanie.ai.accessibility.VanieAccessibilityService
 import com.vanie.ai.notification.VanieNotificationService
+import com.vanie.ai.receiver.CallPhase
 import com.vanie.ai.receiver.VanieCallReceiver
 import java.net.URLEncoder
 
@@ -422,15 +423,34 @@ class VanieTelephonyController(private val context: Context) {
     }
 
     fun setCallMicMute(muted: Boolean): String {
-        return try {
-            val am = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-                ?: return "Audio service unavailable."
-            am.isMicrophoneMute = muted
+        val ok = VanieCallReceiver().muteActiveCallMic(appContext, muted)
+        return if (ok) {
             if (muted) "Call microphone muted." else "Call microphone unmuted."
-        } catch (e: Exception) {
-            "Could not change mic mute: ${e.message}"
+        } else {
+            "Could not change call mic mute state."
         }
     }
+
+    fun muteOrSilenceCurrentCall(): String {
+        val receiver = VanieCallReceiver()
+        return when (VanieCallReceiver.currentCallPhase) {
+            CallPhase.RINGING -> {
+                if (receiver.silenceCallRinger(appContext)) "Incoming call ringer muted."
+                else "Silenced call alerts."
+            }
+            CallPhase.OFFHOOK -> setCallMicMute(true)
+            CallPhase.IDLE -> {
+                val ok = receiver.muteActiveCallMic(appContext, true)
+                if (ok) "Microphone muted." else "No active call found to mute."
+            }
+        }
+    }
+
+    fun unmuteCurrentCall(): String {
+        return setCallMicMute(false)
+    }
+
+    fun getCallerInfo(): String = VanieCallReceiver.getCallerInfoSummary()
 
     fun resolvePhoneNumber(number: String): String? {
         try {

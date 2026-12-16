@@ -39,6 +39,9 @@ enum class ActionCommand {
     MODE_VIBRATE,
     MODE_RING,
     MAKE_CALL,
+    CALLER_INFO,
+    MUTE_CALL,
+    UNMUTE_CALL,
     SEND_SMS,
     SEND_WHATSAPP,
     SEND_WHATSAPP_CALL,
@@ -53,6 +56,8 @@ enum class ActionCommand {
     GET_NETWORK_INFO,
     LOCATION_INFO,
     NOTIFICATION_READ,
+    MESSAGE_SENDER_INFO,
+    DISMISS_NOTIFICATIONS,
     LAUNCH_APP,
     VOLUME_UP,
     VOLUME_DOWN,
@@ -82,11 +87,17 @@ enum class ActionCommand {
     GO_BACK,
     RECENTS,
     POWER_DIALOG,
+    SPLIT_SCREEN,
     SCROLL_DOWN,
     SCROLL_UP,
+    SWIPE_LEFT,
+    SWIPE_RIGHT,
     TAP_TEXT,
+    LONG_PRESS_TEXT,
+    SCROLL_TO_TAP,
     TYPE_TEXT,
     READ_SCREEN,
+    WAIT_MS,
     MEDIA_PLAY_PAUSE,
     MEDIA_NEXT,
     MEDIA_PREVIOUS,
@@ -103,9 +114,21 @@ enum class ActionCommand {
     AUTO_READ_MSG_OFF,
     CALL_AUTO_REPLY_ON,
     CALL_AUTO_REPLY_OFF,
+    BG_VOICE_ON,
+    BG_VOICE_OFF,
     LOCAL_API_ON,
     LOCAL_API_OFF,
     SYSTEM_REPORT,
+    STORAGE_INFO,
+    LIST_INSTALLED_APPS,
+    OPEN_URL,
+    WEB_SEARCH,
+    CLIPBOARD_COPY,
+    CLIPBOARD_READ,
+    DEVICE_MODE_FOCUS,
+    DEVICE_MODE_SLEEP,
+    DEVICE_MODE_DRIVING,
+    DEVICE_MODE_MEETING,
     YOUTUBE_SEARCH,
     NAVIGATE_MAPS
 }
@@ -287,11 +310,43 @@ class VanieNlpEngine(private val context: Context) {
             lower == "go back" || lower == "back jao" || lower == "navigate back" -> bestIntent = "go_back"
             lower.contains("recent apps") || lower == "recents" || lower.contains("app switcher") -> bestIntent = "recents"
             lower.contains("power menu") || lower.contains("power dialog") -> bestIntent = "power_dialog"
+            lower.contains("split screen") || lower.contains("split window") -> bestIntent = "split_screen"
             lower.contains("scroll down") || lower.contains("niche scroll") -> bestIntent = "scroll_down"
             lower.contains("scroll up") || lower.contains("upar scroll") -> bestIntent = "scroll_up"
+            lower.contains("swipe left") || lower.contains("left swipe") -> bestIntent = "swipe_left"
+            lower.contains("swipe right") || lower.contains("right swipe") -> bestIntent = "swipe_right"
             lower.contains("read screen") || lower.contains("screen padho") || lower.contains("screen par kya hai") -> bestIntent = "read_screen"
+            !isQuestion && (lower.startsWith("scroll to ") || lower.contains("scroll and tap ")) -> bestIntent = "scroll_to_tap"
+            !isQuestion && (lower.startsWith("long press ") || lower.startsWith("hold ")) -> bestIntent = "long_press_text"
             !isQuestion && (lower.startsWith("tap ") || lower.startsWith("click ") || lower.startsWith("press ")) -> bestIntent = "tap_text"
             !isQuestion && (lower.startsWith("type ") || lower.startsWith("enter text ")) -> bestIntent = "type_text"
+
+            // Smart Multi-Step Device Routines
+            !isQuestion && Regex("\\b(focus mode|study mode|deep work mode)\\b").containsMatchIn(lower) -> bestIntent = "device_mode_focus"
+            !isQuestion && Regex("\\b(sleep mode|night mode|bedtime mode)\\b").containsMatchIn(lower) -> bestIntent = "device_mode_sleep"
+            !isQuestion && Regex("\\b(driving mode|car mode|drive mode)\\b").containsMatchIn(lower) -> bestIntent = "device_mode_driving"
+            !isQuestion && Regex("\\b(meeting mode|office mode|class mode)\\b").containsMatchIn(lower) -> bestIntent = "device_mode_meeting"
+
+            // Background Live Voice Control & System Utilities
+            !isQuestion && Regex("\\b(background voice|bg voice|background control|always on voice|bg listening|background listening).*\\b(on|enable|start|chalu)\\b").containsMatchIn(lower) -> bestIntent = "bg_voice_on"
+            !isQuestion && Regex("\\b(background voice|bg voice|background control|always on voice|bg listening|background listening).*\\b(off|disable|stop|band)\\b").containsMatchIn(lower) -> bestIntent = "bg_voice_off"
+            Regex("\\b(storage info|storage status|free space|free storage|ram info|memory info|kitni space|kitna storage)\\b").containsMatchIn(lower) -> bestIntent = "storage_info"
+            Regex("\\b(installed apps|list apps|show apps|all apps|kaunse apps)\\b").containsMatchIn(lower) -> bestIntent = "list_installed_apps"
+            Regex("\\b(read clipboard|clipboard content|what is copied|clipboard me kya)\\b").containsMatchIn(lower) -> bestIntent = "clipboard_read"
+            !isQuestion && (lower.startsWith("copy ") || lower.startsWith("copy to clipboard ")) -> bestIntent = "clipboard_copy"
+            !isQuestion && (lower.startsWith("open url ") || lower.startsWith("open website ") || lower.startsWith("browse ")) -> bestIntent = "open_url"
+            !isQuestion && (lower.startsWith("search web ") || lower.startsWith("google search ")) -> bestIntent = "web_search"
+
+            // Live Call Identity & Call Controls (must precede generic mute/make_call)
+            Regex("\\b(kiska call|kon call|kaun call|whose call|who is calling|who'?s calling|caller name|caller info|kiska phone hai|kiska phone aa)\\b").containsMatchIn(lower) -> bestIntent = "caller_info"
+            Regex("\\b(unmute call|unmute mic|mic unmute|unmute microphone)\\b").containsMatchIn(lower) -> bestIntent = "unmute_call"
+            Regex("\\b(mute call|call mute|silence call|silence ringer|mute ringer|mute mic|call mic mute)\\b").containsMatchIn(lower) -> bestIntent = "mute_call"
+            Regex("\\b(answer call|pick call|pickup call|pick up call|receive call|call uthao|uthao call)\\b").containsMatchIn(lower) -> bestIntent = "answer_call"
+            Regex("\\b(cut call|disconnect call|reject call|end call|hang up|hangup|call kato|call kaato|phone kato|call band)\\b").containsMatchIn(lower) -> bestIntent = "reject_call"
+
+            // Live Message / Notification Identity, Read, Dismiss & Reply
+            Regex("\\b(kiska message|kon message|kaun message|whose message|who messaged|who texted|any new message|kiska msg)\\b").containsMatchIn(lower) -> bestIntent = "message_sender_info"
+            Regex("\\b(dismiss notification|clear notification|clear all notification|dismiss all notification|notification hatao)\\b").containsMatchIn(lower) -> bestIntent = "dismiss_notifications"
 
             // Media, Rotation & Speakerphone
             !isQuestion && Regex("\\b(pause music|pause song|play music|play song|resume music|gaana roko|gaana chalao|play pause)\\b").containsMatchIn(lower) -> bestIntent = "media_play_pause"
@@ -365,9 +420,9 @@ class VanieNlpEngine(private val context: Context) {
             lower.contains("battery percentage") || lower.contains("charge percent") || lower.contains("kitni charge") ||
             lower.contains("battery status") || lower.contains("battery info") || lower.contains("power status") -> bestIntent = "get_detailed_battery"
 
-            // Answer / Reject Incoming Calls
-            lower.contains("answer call") || lower.contains("pickup call") || lower.contains("call uthao") -> bestIntent = "answer_call"
-            lower.contains("cut call") || lower.contains("reject call") || lower.contains("end call") || lower.contains("call kato") -> bestIntent = "reject_call"
+            // Answer / Reject Incoming Calls (covered above as well)
+            lower.contains("answer call") || lower.contains("pickup call") || lower.contains("pick call") || lower.contains("call uthao") -> bestIntent = "answer_call"
+            lower.contains("cut call") || lower.contains("disconnect call") || lower.contains("reject call") || lower.contains("end call") || lower.contains("call kato") -> bestIntent = "reject_call"
 
             // WhatsApp Voice Call vs Normal Cellular Call
             !isQuestion && (lower.contains("whatsapp call") || lower.contains("call on whatsapp") || lower.contains("whatsapp se call") ||
@@ -384,7 +439,7 @@ class VanieNlpEngine(private val context: Context) {
 
             // Status & Info
             !isQuestion && (lower.contains("battery") || lower.contains("kitni battery")) -> bestIntent = "battery"
-            lower.contains("unread notification") || lower.contains("read notification") || lower.contains("read message") -> bestIntent = "notification_read"
+            lower.contains("unread notification") || lower.contains("read notification") || lower.contains("read message") || lower.contains("message padho") -> bestIntent = "notification_read"
 
             // AM / PM Confirmation State
             VanieAlarmState.isWaitingForAmPm && (Regex("\\b(am|subah|morning)\\b").containsMatchIn(lower)) -> bestIntent = "confirm_alarm_am"
@@ -472,6 +527,10 @@ class VanieNlpEngine(private val context: Context) {
                 actionCommand = ActionCommand.POWER_DIALOG
                 responseText = "Opening power menu..."
             }
+            "split_screen" -> {
+                actionCommand = ActionCommand.SPLIT_SCREEN
+                responseText = "Toggling split-screen..."
+            }
             "scroll_down" -> {
                 actionCommand = ActionCommand.SCROLL_DOWN
                 responseText = "Scrolling down..."
@@ -480,9 +539,100 @@ class VanieNlpEngine(private val context: Context) {
                 actionCommand = ActionCommand.SCROLL_UP
                 responseText = "Scrolling up..."
             }
+            "swipe_left" -> {
+                actionCommand = ActionCommand.SWIPE_LEFT
+                responseText = "Swiping left..."
+            }
+            "swipe_right" -> {
+                actionCommand = ActionCommand.SWIPE_RIGHT
+                responseText = "Swiping right..."
+            }
+            "scroll_to_tap" -> {
+                actionCommand = ActionCommand.SCROLL_TO_TAP
+                targetName = cleanInput.replace(Regex("(?i)^(?:scroll to|scroll and tap)\\s+"), "").trim()
+                responseText = "Scrolling to tap ${targetName.ifBlank { "element" }}..."
+            }
+            "long_press_text" -> {
+                actionCommand = ActionCommand.LONG_PRESS_TEXT
+                targetName = cleanInput.replace(Regex("(?i)^(?:long press|hold)\\s+(?:on\\s+)?"), "").trim()
+                responseText = "Long pressing ${targetName.ifBlank { "element" }}..."
+            }
             "read_screen" -> {
                 actionCommand = ActionCommand.READ_SCREEN
                 responseText = "Reading screen content..."
+            }
+            "device_mode_focus" -> {
+                actionCommand = ActionCommand.DEVICE_MODE_FOCUS
+                responseText = "Activating Focus Mode..."
+            }
+            "device_mode_sleep" -> {
+                actionCommand = ActionCommand.DEVICE_MODE_SLEEP
+                responseText = "Activating Sleep Mode..."
+            }
+            "device_mode_driving" -> {
+                actionCommand = ActionCommand.DEVICE_MODE_DRIVING
+                responseText = "Activating Driving Mode..."
+            }
+            "device_mode_meeting" -> {
+                actionCommand = ActionCommand.DEVICE_MODE_MEETING
+                responseText = "Activating Meeting Mode..."
+            }
+            "bg_voice_on" -> {
+                actionCommand = ActionCommand.BG_VOICE_ON
+                responseText = "Enabling Background Live Voice Control..."
+            }
+            "bg_voice_off" -> {
+                actionCommand = ActionCommand.BG_VOICE_OFF
+                responseText = "Disabling Background Live Voice Control..."
+            }
+            "storage_info" -> {
+                actionCommand = ActionCommand.STORAGE_INFO
+                responseText = "Checking storage and RAM..."
+            }
+            "list_installed_apps" -> {
+                actionCommand = ActionCommand.LIST_INSTALLED_APPS
+                responseText = "Listing installed apps..."
+            }
+            "clipboard_read" -> {
+                actionCommand = ActionCommand.CLIPBOARD_READ
+                responseText = "Reading clipboard..."
+            }
+            "clipboard_copy" -> {
+                actionCommand = ActionCommand.CLIPBOARD_COPY
+                messageBody = cleanInput.replace(Regex("(?i)^(?:copy to clipboard|copy)\\s+"), "").trim()
+                targetName = messageBody
+                responseText = "Copying to clipboard..."
+            }
+            "open_url" -> {
+                actionCommand = ActionCommand.OPEN_URL
+                targetName = cleanInput.replace(Regex("(?i)^(?:open url|open website|browse)\\s+"), "").trim()
+                responseText = "Opening link..."
+            }
+            "web_search" -> {
+                actionCommand = ActionCommand.WEB_SEARCH
+                targetName = cleanInput.replace(Regex("(?i)^(?:search web|google search)\\s+"), "").trim()
+                responseText = "Opening web search..."
+            }
+            "caller_info" -> {
+                actionCommand = ActionCommand.CALLER_INFO
+                responseText = "Checking caller info..."
+            }
+            "mute_call" -> {
+                actionCommand = ActionCommand.MUTE_CALL
+                responseText = "Muting call..."
+            }
+            "unmute_call" -> {
+                actionCommand = ActionCommand.UNMUTE_CALL
+                responseText = "Unmuting call..."
+            }
+            "message_sender_info" -> {
+                actionCommand = ActionCommand.MESSAGE_SENDER_INFO
+                responseText = "Checking recent message senders..."
+            }
+            "dismiss_notifications" -> {
+                actionCommand = ActionCommand.DISMISS_NOTIFICATIONS
+                targetName = "all"
+                responseText = "Clearing notifications..."
             }
             "tap_text" -> {
                 actionCommand = ActionCommand.TAP_TEXT
@@ -677,6 +827,8 @@ class VanieNlpEngine(private val context: Context) {
             }
             "notification_read" -> {
                 actionCommand = ActionCommand.NOTIFICATION_READ
+                val fromMatch = Regex("(?i)(?:from|of|by)\\s+([a-zA-Z0-9\\s]+)$").find(cleanInput)
+                targetName = fromMatch?.groupValues?.get(1)?.trim()
                 responseText = "Reading unread notifications..."
             }
             "brightness" -> {

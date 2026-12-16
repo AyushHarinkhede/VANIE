@@ -3,11 +3,13 @@ package com.vanie.ai.ui.screens
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.os.SystemClock
 import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.MutableTransitionState
@@ -62,7 +64,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -93,17 +94,22 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -111,33 +117,42 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vanie.ai.api.ApiSettingsSnapshot
 import com.vanie.ai.control.AutomationSettingsSnapshot
+import com.vanie.ai.control.VanieLiveControlBus
 import com.vanie.ai.ui.components.DarkBlurredGlassLayer
 import com.vanie.ai.ui.components.LiquidGlassConfirmationDialog
 import com.vanie.ai.ui.components.LiquidGlassContainer
@@ -569,39 +584,39 @@ fun ChatScreen(
                             visibleState.targetState = !isClearingChat
                         }
 
-                        val cornerOrigin = if (isUser) TransformOrigin(1f, 1f) else TransformOrigin(0f, 1f)
+                        val cornerOrigin = if (isUser) TransformOrigin(0.95f, 1f) else TransformOrigin(0.05f, 1f)
 
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .animateItemPlacement(
                                     spring(
-                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                        dampingRatio = Spring.DampingRatioLowBouncy,
                                         stiffness = Spring.StiffnessMediumLow
                                     )
                                 )
                         ) {
                             AnimatedVisibility(
                                 visibleState = visibleState,
-                                enter = fadeIn(tween(220)) +
+                                enter = fadeIn(tween(if (isUser) 240 else 280, easing = FastOutSlowInEasing)) +
                                     scaleIn(
-                                        initialScale = 0.82f,
+                                        initialScale = if (isUser) 0.85f else 0.87f,
                                         transformOrigin = cornerOrigin,
                                         animationSpec = spring(
-                                            dampingRatio = 0.74f,
-                                            stiffness = 420f
+                                            dampingRatio = if (isUser) 0.72f else 0.76f,
+                                            stiffness = if (isUser) 360f else 310f
                                         )
                                     ) +
                                     slideInVertically(
-                                        initialOffsetY = { it / 4 },
+                                        initialOffsetY = { (it * if (isUser) 0.42f else 0.34f).toInt().coerceAtLeast(18) },
                                         animationSpec = spring(
                                             dampingRatio = 0.80f,
-                                            stiffness = 380f
+                                            stiffness = 330f
                                         )
                                     ),
                                 exit = fadeOut(tween(180)) +
                                     scaleOut(
-                                        targetScale = 0.80f,
+                                        targetScale = 0.82f,
                                         transformOrigin = cornerOrigin,
                                         animationSpec = tween(200, easing = FastOutSlowInEasing)
                                     ) +
@@ -612,11 +627,13 @@ fun ChatScreen(
                                 if (isUser) {
                                     UserLiquidBubble(
                                         message = msg,
+                                        isFreshMessage = !isAlreadySeen,
                                         onLongPress = { copyToClipboard(msg.text) }
                                     )
                                 } else {
                                     VanieLiquidBubble(
                                         message = msg,
+                                        isFreshMessage = !isAlreadySeen,
                                         hasAnimated = !msg.animateTyping ||
                                             !userProfile.typingAnimationEnabled ||
                                             animatedMessageIds.containsKey(msg.id),
@@ -661,6 +678,7 @@ fun ChatScreen(
                 showInlineGreeting = hasChatContent,
                 hasMessages = messages.isNotEmpty(),
                 hasUpdateBadge = updateState.updateAvailable || updateState.readyToInstall,
+                bgVoiceActive = automationSettings.bgVoiceControlEnabled,
                 onProfileClick = {
                     VanieHaptics.performClick(context)
                     showProfileSheet = true
@@ -804,6 +822,7 @@ private fun VanieTopControlBar(
     showInlineGreeting: Boolean,
     hasMessages: Boolean,
     hasUpdateBadge: Boolean,
+    bgVoiceActive: Boolean = false,
     onProfileClick: () -> Unit,
     onNewChat: () -> Unit,
     onRequestClearChat: () -> Unit,
@@ -853,12 +872,25 @@ private fun VanieTopControlBar(
 
                 Column {
                     if (showInlineGreeting) {
-                        Text(
-                            text = greeting.trimEnd(','),
-                            fontSize = 10.sp,
-                            color = Color.White.copy(alpha = 0.68f),
-                            maxLines = 1
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Text(
+                                text = greeting.trimEnd(','),
+                                fontSize = 10.sp,
+                                color = Color.White.copy(alpha = 0.68f),
+                                maxLines = 1
+                            )
+                            if (bgVoiceActive) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF34D399))
+                                )
+                            }
+                        }
                         Text(
                             text = userName,
                             fontSize = 15.sp,
@@ -868,18 +900,31 @@ private fun VanieTopControlBar(
                             overflow = TextOverflow.Ellipsis
                         )
                     } else {
-                        Text(
-                            text = "VANIE",
-                            fontSize = 17.sp,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 2.6.sp,
-                            style = TextStyle(
-                                brush = Brush.horizontalGradient(
-                                    colors = listOf(Color.White, VanieSoftLavender)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "VANIE",
+                                fontSize = 17.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 2.6.sp,
+                                style = TextStyle(
+                                    brush = Brush.horizontalGradient(
+                                        colors = listOf(Color.White, VanieSoftLavender)
+                                    )
                                 )
                             )
-                        )
+                            if (bgVoiceActive) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF34D399))
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -1049,13 +1094,14 @@ private fun GlassStarterCard(
 }
 
 /**
- * VANIE Liquid Glass Message Bubble with word-by-word progressive reveal animation
- * and directional bottom-left pointer corner.
+ * VANIE Liquid Glass Message Bubble with smooth frontier-fade word reveal animation,
+ * frosted translucent liquid glass depth (preserving exact shape & color), and liquid sheen.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun VanieLiquidBubble(
     message: ChatMessage,
+    isFreshMessage: Boolean = false,
     hasAnimated: Boolean,
     onAnimationComplete: () -> Unit,
     onLongPress: () -> Unit
@@ -1069,24 +1115,36 @@ private fun VanieLiquidBubble(
         )
     }
 
-    val wordEndIndices = remember(formattedAnnotated.text) {
+    val wordRanges = remember(formattedAnnotated.text) {
         val raw = formattedAnnotated.text
-        val ends = mutableListOf<Int>()
+        val ranges = mutableListOf<IntRange>()
         var i = 0
         while (i < raw.length) {
+            val start = i
             while (i < raw.length && !raw[i].isWhitespace()) i++
             while (i < raw.length && raw[i].isWhitespace()) i++
-            if (i > 0) ends.add(i)
+            if (i > start) ranges.add(start until i)
         }
-        if (ends.isEmpty() && raw.isNotEmpty()) ends.add(raw.length)
-        ends
+        if (ranges.isEmpty() && raw.isNotEmpty()) ranges.add(0 until raw.length)
+        ranges
     }
 
-    var visibleCount by remember(message.id) {
-        mutableStateOf(if (hasAnimated) formattedAnnotated.length else 0)
+    var revealedWordCount by remember(message.id) {
+        mutableIntStateOf(if (hasAnimated) wordRanges.size else 0)
     }
+    val wordRevealTimes = remember(message.id) { mutableStateMapOf<Int, Long>() }
+    var streamFrameNowMs by remember(message.id) { mutableLongStateOf(0L) }
     var isTypingFinished by remember(message.id) {
         mutableStateOf(hasAnimated)
+    }
+
+    val sheenProgress = remember(message.id) { Animatable(if (isFreshMessage) 0f else -1f) }
+    LaunchedEffect(message.id, isFreshMessage) {
+        if (isFreshMessage) {
+            sheenProgress.snapTo(0f)
+            sheenProgress.animateTo(1f, tween(680, easing = FastOutSlowInEasing))
+            sheenProgress.snapTo(-1f)
+        }
     }
 
     val infiniteTransition = rememberInfiniteTransition(label = "streamCursor")
@@ -1098,21 +1156,37 @@ private fun VanieLiquidBubble(
     )
 
     LaunchedEffect(message.id, formattedAnnotated.text, hasAnimated) {
-        val totalLen = formattedAnnotated.length
-        if (!hasAnimated && totalLen > 0) {
-            val wordsPerStep = if (wordEndIndices.size > 55) 2 else 1
-            var wordIdx = 0
-            while (wordIdx < wordEndIndices.size) {
-                visibleCount = wordEndIndices[wordIdx]
-                delay(24L)
-                wordIdx += wordsPerStep
+        if (!hasAnimated && wordRanges.isNotEmpty()) {
+            val wordsPerStep = if (wordRanges.size > 65) 2 else 1
+            val stepDelay = if (wordRanges.size > 65) 20L else 28L
+            var idx = 0
+            while (idx < wordRanges.size) {
+                val now = SystemClock.uptimeMillis()
+                val nextCount = (idx + wordsPerStep).coerceAtMost(wordRanges.size)
+                for (w in idx until nextCount) {
+                    wordRevealTimes[w] = now
+                }
+                revealedWordCount = nextCount
+                delay(stepDelay)
+                idx = nextCount
             }
-            visibleCount = totalLen
+            delay(175L)
             isTypingFinished = true
+            wordRevealTimes.clear()
             onAnimationComplete()
         } else {
-            visibleCount = totalLen
+            revealedWordCount = wordRanges.size
             isTypingFinished = true
+        }
+    }
+
+    LaunchedEffect(message.id, isTypingFinished) {
+        if (!isTypingFinished) {
+            while (!isTypingFinished) {
+                withFrameNanos {
+                    streamFrameNowMs = SystemClock.uptimeMillis()
+                }
+            }
         }
     }
 
@@ -1126,13 +1200,19 @@ private fun VanieLiquidBubble(
             modifier = Modifier
                 .widthIn(min = 76.dp, max = 324.dp)
                 .clip(bubbleShape)
+                .animateContentSize(
+                    animationSpec = spring(
+                        dampingRatio = 0.84f,
+                        stiffness = 340f
+                    )
+                )
                 .border(
                     width = 1.dp,
                     brush = Brush.linearGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = 0.28f),
-                            VanieAiBorderGlow.copy(alpha = 0.44f),
-                            Color.White.copy(alpha = 0.10f)
+                            Color.White.copy(alpha = 0.34f),
+                            VanieAiBorderGlow.copy(alpha = 0.46f),
+                            Color.White.copy(alpha = 0.12f)
                         )
                     ),
                     shape = bubbleShape
@@ -1145,17 +1225,55 @@ private fun VanieLiquidBubble(
                 )
         ) {
             DarkBlurredGlassLayer(
-                topTint = VanieAiGlassTop.copy(alpha = 0.84f),
-                bottomTint = VanieAiGlassBottom.copy(alpha = 0.92f),
-                glowTint = VanieNeonViolet.copy(alpha = 0.18f),
+                topTint = VanieAiGlassTop.copy(alpha = 0.68f),
+                bottomTint = VanieAiGlassBottom.copy(alpha = 0.80f),
+                glowTint = VanieNeonViolet.copy(alpha = 0.22f),
+                glowSecondaryTint = VaniePeriwinkleStart.copy(alpha = 0.12f),
                 glowCenterFraction = Offset(0.22f, 0.24f),
-                blurRadius = 16.dp
+                blurRadius = 22.dp,
+                liquidFrostAlpha = 0.045f,
+                shimmerSweepProgress = sheenProgress.value
             )
             val renderedText: AnnotatedString = if (!isTypingFinished) {
-                val safeEnd = visibleCount.coerceIn(0, formattedAnnotated.length)
+                val safeCount = revealedWordCount.coerceIn(0, wordRanges.size)
+                val now = streamFrameNowMs.takeIf { it > 0L } ?: SystemClock.uptimeMillis()
                 buildAnnotatedString {
-                    append(formattedAnnotated.subSequence(0, safeEnd))
-                    pushStyle(SpanStyle(color = VanieLavenderBeam.copy(alpha = cursorAlpha)))
+                    for (wIdx in 0 until safeCount) {
+                        val range = wordRanges[wIdx]
+                        val bornAt = wordRevealTimes[wIdx] ?: 0L
+                        val rawP = ((now - bornAt) / 165f).coerceIn(0f, 1f)
+                        val eased = 1f - (1f - rawP) * (1f - rawP)
+                        val slice = formattedAnnotated.subSequence(range.first, range.last + 1)
+                        if (eased < 0.99f) {
+                            val wordTint = lerp(
+                                VanieLavenderBeam.copy(alpha = 0.14f + 0.86f * eased),
+                                VanieTextPrimary,
+                                eased
+                            )
+                            pushStyle(
+                                SpanStyle(
+                                    color = wordTint,
+                                    shadow = Shadow(
+                                        color = VanieNeonViolet.copy(alpha = (1f - eased) * 0.45f),
+                                        blurRadius = (1f - eased) * 10f
+                                    )
+                                )
+                            )
+                            append(slice)
+                            pop()
+                        } else {
+                            append(slice)
+                        }
+                    }
+                    pushStyle(
+                        SpanStyle(
+                            color = VanieLavenderBeam.copy(alpha = cursorAlpha),
+                            shadow = Shadow(
+                                color = VanieNeonViolet.copy(alpha = 0.65f * cursorAlpha),
+                                blurRadius = 8f
+                            )
+                        )
+                    )
                     append(" ●")
                     pop()
                 }
@@ -1174,16 +1292,25 @@ private fun VanieLiquidBubble(
 }
 
 /**
- * User Liquid Glass Message Bubble with distinct royal sapphire-indigo surface
- * and directional bottom-right pointer corner.
+ * User Liquid Glass Message Bubble with distinct royal sapphire-indigo surface,
+ * subtle frosted blur depth (preserving exact shape & color), arrival sheen, and tail pointer.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun UserLiquidBubble(
     message: ChatMessage,
+    isFreshMessage: Boolean = false,
     onLongPress: () -> Unit
 ) {
     val bubbleShape = remember { LiquidChatBubbleShape(isUser = true) }
+    val sheenProgress = remember(message.id) { Animatable(if (isFreshMessage) 0f else -1f) }
+    LaunchedEffect(message.id, isFreshMessage) {
+        if (isFreshMessage) {
+            sheenProgress.snapTo(0f)
+            sheenProgress.animateTo(1f, tween(560, easing = FastOutSlowInEasing))
+            sheenProgress.snapTo(-1f)
+        }
+    }
 
     Box(
         modifier = Modifier.fillMaxWidth(),
@@ -1197,9 +1324,9 @@ private fun UserLiquidBubble(
                     width = 1.dp,
                     brush = Brush.linearGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = 0.32f),
-                            VanieUserBorderGlow.copy(alpha = 0.54f),
-                            Color.White.copy(alpha = 0.14f)
+                            Color.White.copy(alpha = 0.36f),
+                            VanieUserBorderGlow.copy(alpha = 0.56f),
+                            Color.White.copy(alpha = 0.16f)
                         )
                     ),
                     shape = bubbleShape
@@ -1212,12 +1339,14 @@ private fun UserLiquidBubble(
                 )
         ) {
             DarkBlurredGlassLayer(
-                topTint = VanieUserGlassTop.copy(alpha = 0.80f),
-                bottomTint = VanieUserGlassBottom.copy(alpha = 0.90f),
-                glowTint = VaniePeriwinkleStart.copy(alpha = 0.24f),
-                glowSecondaryTint = VanieMicBlueStart.copy(alpha = 0.12f),
+                topTint = VanieUserGlassTop.copy(alpha = 0.66f),
+                bottomTint = VanieUserGlassBottom.copy(alpha = 0.78f),
+                glowTint = VaniePeriwinkleStart.copy(alpha = 0.26f),
+                glowSecondaryTint = VanieMicBlueStart.copy(alpha = 0.14f),
                 glowCenterFraction = Offset(0.80f, 0.25f),
-                blurRadius = 16.dp
+                blurRadius = 22.dp,
+                liquidFrostAlpha = 0.05f,
+                shimmerSweepProgress = sheenProgress.value
             )
             Text(
                 text = message.text,
@@ -1235,6 +1364,7 @@ private fun UserLiquidBubble(
  */
 @Composable
 private fun ThinkingLiquidBubble() {
+    val liveProgress by VanieLiveControlBus.progress.collectAsState()
     val infiniteTransition = rememberInfiniteTransition(label = "thinkingMotion")
     val wavePhase by infiniteTransition.animateFloat(
         initialValue = 0f,
@@ -1251,6 +1381,12 @@ private fun ThinkingLiquidBubble() {
         animationSpec = infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "thinkingLabelAlpha"
     )
+    val shimmerSweep by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1900, easing = FastOutSlowInEasing), RepeatMode.Restart),
+        label = "thinkingShimmer"
+    )
 
     val bubbleShape = remember { LiquidChatBubbleShape(isUser = false) }
 
@@ -1265,29 +1401,38 @@ private fun ThinkingLiquidBubble() {
                     width = 1.dp,
                     brush = Brush.linearGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = 0.28f),
-                            VanieAiBorderGlow.copy(alpha = 0.44f)
+                            Color.White.copy(alpha = 0.32f),
+                            VanieAiBorderGlow.copy(alpha = 0.46f)
                         )
                     ),
                     shape = bubbleShape
                 )
         ) {
             DarkBlurredGlassLayer(
-                topTint = VanieAiGlassTop.copy(alpha = 0.84f),
-                bottomTint = VanieAiGlassBottom.copy(alpha = 0.92f),
-                glowTint = VanieNeonViolet.copy(alpha = 0.16f),
-                blurRadius = 15.dp
+                topTint = VanieAiGlassTop.copy(alpha = 0.68f),
+                bottomTint = VanieAiGlassBottom.copy(alpha = 0.80f),
+                glowTint = VanieNeonViolet.copy(alpha = 0.20f),
+                blurRadius = 22.dp,
+                liquidFrostAlpha = 0.045f,
+                shimmerSweepProgress = shimmerSweep
             )
             Row(
                 modifier = Modifier.padding(start = 22.dp, end = 18.dp, top = 13.dp, bottom = 13.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
+                val statusLabel = if (liveProgress.active && liveProgress.totalSteps > 0) {
+                    "Step ${liveProgress.stepIndex}/${liveProgress.totalSteps}: ${liveProgress.currentLabel}"
+                } else {
+                    "VANIE is thinking"
+                }
                 Text(
-                    text = "VANIE is thinking",
+                    text = statusLabel,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
-                    color = VanieSoftLavender.copy(alpha = labelAlpha)
+                    color = VanieSoftLavender.copy(alpha = labelAlpha),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.width(2.dp))
                 for (idx in 0 until 4) {
@@ -1336,11 +1481,25 @@ private fun buildCapitalAccentedText(
     }
 }
 
+private data class VanishingTokenGhost(
+    val id: Long,
+    val text: String,
+    val xPx: Float,
+    val yPx: Float,
+    val startedAtMs: Long
+)
+
+private data class WordBloomHighlight(
+    val id: Long,
+    val rect: Rect,
+    val startedAtMs: Long
+)
+
 /**
  * Floating Liquid-Glass Bottom Input Bar:
- * - Expands cleanly in place when voice listening or VANIE speaking is active
+ * - Clean single-capsule layout (no floating chip strip above the bar)
+ * - Smooth inline word appear & disappear animations directly inside the Ask VANIE input field
  * - Real-time Sound-dB multi-harmonic waveform + distinct live VANIE speaking waveform
- * - Live streaming partial text with pause/full-stop punctuation inside the bar
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -1361,6 +1520,16 @@ private fun VanieBottomInputBar(
     val voiceWaveActive = isVoiceListening || isVanieSpeaking
     var isKeystrokePulse by remember { mutableStateOf(false) }
 
+    val density = LocalDensity.current
+    val charSpawnTimes = remember { mutableStateMapOf<Int, Long>() }
+    val vanishingGhosts = remember { mutableStateListOf<VanishingTokenGhost>() }
+    val wordBlooms = remember { mutableStateListOf<WordBloomHighlight>() }
+    var previousValue by remember { mutableStateOf(value) }
+    var lastTextLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    var pendingWordBloomRange by remember { mutableStateOf<IntRange?>(null) }
+    var nextFxId by remember { mutableLongStateOf(1L) }
+    var animNowMs by remember { mutableLongStateOf(0L) }
+
     LaunchedEffect(value) {
         if (value.isNotEmpty()) {
             isKeystrokePulse = true
@@ -1369,11 +1538,156 @@ private fun VanieBottomInputBar(
         }
     }
 
-    val typedWords = remember(value) {
-        value.trim()
-            .split(Regex("\\s+"))
-            .filter { it.isNotBlank() }
-            .takeLast(6)
+    // Track exact inline word/character appear and disappear transitions inside the input field
+    LaunchedEffect(value) {
+        val oldVal = previousValue
+        if (oldVal == value) return@LaunchedEffect
+        val now = SystemClock.uptimeMillis()
+        val prevLayout = lastTextLayout
+
+        var prefix = 0
+        val minLen = minOf(oldVal.length, value.length)
+        while (prefix < minLen && oldVal[prefix] == value[prefix]) {
+            prefix++
+        }
+        var oldEnd = oldVal.length
+        var newEnd = value.length
+        while (oldEnd > prefix && newEnd > prefix && oldVal[oldEnd - 1] == value[newEnd - 1]) {
+            oldEnd--
+            newEnd--
+        }
+
+        val removedCount = oldEnd - prefix
+        val addedCount = newEnd - prefix
+
+        // Shift existing character birth times cleanly across edits
+        val delta = addedCount - removedCount
+        if (charSpawnTimes.isNotEmpty()) {
+            val shifted = mutableMapOf<Int, Long>()
+            for ((idx, t) in charSpawnTimes) {
+                when {
+                    idx < prefix -> shifted[idx] = t
+                    idx >= oldEnd -> {
+                        val nextIdx = idx + delta
+                        if (nextIdx in 0 until value.length) shifted[nextIdx] = t
+                    }
+                }
+            }
+            charSpawnTimes.clear()
+            charSpawnTimes.putAll(shifted)
+        }
+
+        // Capture disappearing characters/words at exact layout coordinates inside the input bar
+        if (removedCount > 0 && prevLayout != null) {
+            val removedText = oldVal.substring(prefix, oldEnd)
+            val isFullClearOrBulk = removedCount > 2 || value.isEmpty()
+            if (isFullClearOrBulk) {
+                // Split into word tokens so entire sentences dissolve gracefully word-by-word
+                val wordRegex = Regex("\\S+")
+                val matches = wordRegex.findAll(removedText).toList().takeLast(7)
+                for (m in matches) {
+                    val globalStart = (prefix + m.range.first).coerceIn(0, (oldVal.length - 1).coerceAtLeast(0))
+                    val box = runCatching { prevLayout.getBoundingBox(globalStart) }.getOrNull()
+                    if (box != null) {
+                        vanishingGhosts.add(
+                            VanishingTokenGhost(
+                                id = nextFxId++,
+                                text = m.value,
+                                xPx = box.left,
+                                yPx = box.top,
+                                startedAtMs = now
+                            )
+                        )
+                    }
+                }
+            } else {
+                val safeCharIdx = prefix.coerceIn(0, (oldVal.length - 1).coerceAtLeast(0))
+                val box = runCatching { prevLayout.getBoundingBox(safeCharIdx) }.getOrNull()
+                if (box != null && removedText.isNotBlank()) {
+                    vanishingGhosts.add(
+                        VanishingTokenGhost(
+                            id = nextFxId++,
+                            text = removedText,
+                            xPx = box.left,
+                            yPx = box.top,
+                            startedAtMs = now
+                        )
+                    )
+                }
+            }
+            while (vanishingGhosts.size > 12) {
+                vanishingGhosts.removeAt(0)
+            }
+        }
+
+        // Mark appearing characters/words for soft luminous bloom inside the input bar
+        if (addedCount > 0) {
+            for (idx in prefix until newEnd) {
+                charSpawnTimes[idx] = now
+            }
+            // Also detect word completion or fresh word entry for subtle inline shimmer
+            val wordStart = (0 until prefix).reversed().firstOrNull { value[it].isWhitespace() }?.plus(1) ?: 0
+            val wordEnd = (newEnd until value.length).firstOrNull { value[it].isWhitespace() } ?: newEnd
+            if (wordEnd > wordStart && !value.substring(wordStart, wordEnd).isBlank()) {
+                pendingWordBloomRange = wordStart until wordEnd
+            }
+        }
+
+        animNowMs = now
+        previousValue = value
+    }
+
+    val hasActiveInlineFx = charSpawnTimes.isNotEmpty() || vanishingGhosts.isNotEmpty() || wordBlooms.isNotEmpty()
+    LaunchedEffect(hasActiveInlineFx) {
+        if (!hasActiveInlineFx) return@LaunchedEffect
+        while (charSpawnTimes.isNotEmpty() || vanishingGhosts.isNotEmpty() || wordBlooms.isNotEmpty()) {
+            withFrameNanos {
+                val now = SystemClock.uptimeMillis()
+                animNowMs = now
+                charSpawnTimes.entries.removeAll { now - it.value >= 240L }
+                vanishingGhosts.removeAll { now - it.startedAtMs >= 230L }
+                wordBlooms.removeAll { now - it.startedAtMs >= 260L }
+            }
+        }
+    }
+
+    val activeAnimFrameKey = if (charSpawnTimes.isEmpty()) 0L else animNowMs
+    val inlineWordVisualTransformation = remember(value, activeAnimFrameKey) {
+        VisualTransformation { text ->
+            if (charSpawnTimes.isEmpty()) {
+                TransformedText(text, OffsetMapping.Identity)
+            } else {
+                val now = animNowMs.takeIf { it > 0L } ?: SystemClock.uptimeMillis()
+                val styled = buildAnnotatedString {
+                    append(text.text)
+                    for ((idx, bornAt) in charSpawnTimes) {
+                        if (idx in 0 until text.length) {
+                            val rawP = ((now - bornAt) / 240f).coerceIn(0f, 1f)
+                            val eased = 1f - (1f - rawP) * (1f - rawP) * (1f - rawP)
+                            val charColor = lerp(
+                                VanieLavenderBeam.copy(alpha = 0.10f + 0.90f * eased),
+                                Color.White,
+                                eased
+                            )
+                            addStyle(
+                                style = SpanStyle(
+                                    color = charColor,
+                                    shadow = if (eased < 0.95f) {
+                                        Shadow(
+                                            color = VaniePeriwinkleStart.copy(alpha = (1f - eased) * 0.72f),
+                                            blurRadius = (1f - eased) * 14f
+                                        )
+                                    } else null
+                                ),
+                                start = idx,
+                                end = idx + 1
+                            )
+                        }
+                    }
+                }
+                TransformedText(styled, OffsetMapping.Identity)
+            }
+        }
     }
 
     val borderColor by animateColorAsState(
@@ -1407,6 +1721,12 @@ private fun VanieBottomInputBar(
         animationSpec = infiniteRepeatable(tween(1300, easing = FastOutSlowInEasing), RepeatMode.Restart),
         label = "sonarProgress"
     )
+    val idlePromptBreath by voiceTransition.animateFloat(
+        initialValue = 0.62f,
+        targetValue = 0.94f,
+        animationSpec = infiniteRepeatable(tween(1800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "askVanieBreath"
+    )
 
     val capsuleShape = RoundedCornerShape(cornerRadius)
 
@@ -1423,65 +1743,9 @@ private fun VanieBottomInputBar(
                 )
             )
             .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
-        // Animated Live Typing Words Appear / Disappear Strip
-        AnimatedVisibility(
-            visible = isTyping && !isVoiceListening,
-            enter = fadeIn(tween(180)) + expandVertically() + scaleIn(
-                initialScale = 0.92f,
-                transformOrigin = TransformOrigin(0f, 1f),
-                animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f)
-            ),
-            exit = fadeOut(tween(150)) + shrinkVertically() + scaleOut(
-                targetScale = 0.92f,
-                transformOrigin = TransformOrigin(0f, 1f)
-            )
-        ) {
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                contentPadding = PaddingValues(horizontal = 4.dp)
-            ) {
-                itemsIndexed(
-                    items = typedWords,
-                    key = { idx, word -> "${idx}_${word.lowercase()}" }
-                ) { idx, word ->
-                    val wordVis = remember("${idx}_${word.lowercase()}") {
-                        MutableTransitionState(false).apply { targetState = true }
-                    }
-                    AnimatedVisibility(
-                        visibleState = wordVis,
-                        enter = fadeIn(tween(180)) + scaleIn(
-                            initialScale = 0.68f,
-                            animationSpec = spring(dampingRatio = 0.65f, stiffness = 460f)
-                        ),
-                        exit = fadeOut(tween(130)) + scaleOut(targetScale = 0.68f),
-                        modifier = Modifier.animateItemPlacement(
-                            spring(dampingRatio = 0.80f, stiffness = 420f)
-                        )
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(Color.White.copy(alpha = 0.08f))
-                                .border(0.8.dp, VaniePeriwinkleStart.copy(alpha = 0.36f), RoundedCornerShape(999.dp))
-                                .padding(horizontal = 10.dp, vertical = 4.dp)
-                        ) {
-                            Text(
-                                text = word,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = VanieSoftLavender,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Single Expanding Dark-Blurred Liquid Glass Capsule (no extra bar stacked above!)
+        // Single Expanding Dark-Blurred Liquid Glass Capsule (clean, no extra strip above!)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1504,14 +1768,15 @@ private fun VanieBottomInputBar(
                 )
         ) {
             DarkBlurredGlassLayer(
-                topTint = Color(0xFF0C1022).copy(alpha = 0.86f),
-                bottomTint = VanieInputSurface.copy(alpha = 0.95f),
+                topTint = Color(0xFF0C1022).copy(alpha = 0.74f),
+                bottomTint = VanieInputSurface.copy(alpha = 0.86f),
                 glowTint = when {
-                    isVoiceListening -> Color(0xFF7C1D42).copy(alpha = 0.22f)
-                    isVanieSpeaking -> Color(0xFF0F3D5E).copy(alpha = 0.20f)
-                    else -> VaniePeriwinkleStart.copy(alpha = 0.14f)
+                    isVoiceListening -> Color(0xFF7C1D42).copy(alpha = 0.24f)
+                    isVanieSpeaking -> Color(0xFF0F3D5E).copy(alpha = 0.22f)
+                    else -> VaniePeriwinkleStart.copy(alpha = 0.16f)
                 },
-                blurRadius = 16.dp
+                blurRadius = 20.dp,
+                liquidFrostAlpha = 0.04f
             )
 
             Column(modifier = Modifier.fillMaxWidth()) {
@@ -1611,7 +1876,56 @@ private fun VanieBottomInputBar(
                             .padding(vertical = 8.dp),
                         contentAlignment = Alignment.CenterStart
                     ) {
-                        if (value.isEmpty()) {
+                        // Subtle inline word-arrival liquid shimmer layer inside the Ask VANIE box
+                        if (wordBlooms.isNotEmpty()) {
+                            val now = animNowMs.takeIf { it > 0L } ?: SystemClock.uptimeMillis()
+                            Canvas(modifier = Modifier.matchParentSize()) {
+                                for (bloom in wordBlooms) {
+                                    val p = ((now - bloom.startedAtMs) / 260f).coerceIn(0f, 1f)
+                                    val alpha = (1f - p) * 0.22f
+                                    if (alpha > 0.01f) {
+                                        drawRoundRect(
+                                            brush = Brush.horizontalGradient(
+                                                colors = listOf(
+                                                    VaniePeriwinkleStart.copy(alpha = alpha * 0.5f),
+                                                    VanieLavenderBeam.copy(alpha = alpha),
+                                                    VaniePeriwinkleStart.copy(alpha = alpha * 0.4f)
+                                                ),
+                                                startX = bloom.rect.left,
+                                                endX = bloom.rect.right
+                                            ),
+                                            topLeft = Offset(
+                                                (bloom.rect.left - 3f).coerceAtLeast(0f),
+                                                (bloom.rect.top - 1f).coerceAtLeast(0f)
+                                            ),
+                                            size = Size(
+                                                (bloom.rect.width + 6f).coerceAtLeast(8f),
+                                                (bloom.rect.height + 2f).coerceAtLeast(12f)
+                                            ),
+                                            cornerRadius = CornerRadius(8.dp.toPx(), 8.dp.toPx())
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Animated Ask VANIE placeholder (smooth fade + vertical drift + scale)
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = value.isEmpty(),
+                            enter = fadeIn(tween(220)) +
+                                scaleIn(
+                                    initialScale = 0.94f,
+                                    transformOrigin = TransformOrigin(0f, 0.5f),
+                                    animationSpec = spring(dampingRatio = 0.80f, stiffness = 380f)
+                                ) +
+                                slideInVertically(initialOffsetY = { it / 4 }),
+                            exit = fadeOut(tween(150)) +
+                                scaleOut(
+                                    targetScale = 0.95f,
+                                    transformOrigin = TransformOrigin(0f, 0.5f)
+                                ) +
+                                slideOutVertically(targetOffsetY = { -it / 4 })
+                        ) {
                             AnimatedContent(
                                 targetState = when {
                                     isVoiceListening && voicePartialText.isNotBlank() -> voicePartialText
@@ -1620,8 +1934,8 @@ private fun VanieBottomInputBar(
                                     else -> "Ask VANIE"
                                 },
                                 transitionSpec = {
-                                    (fadeIn(tween(180)) + slideInVertically { it / 4 }) togetherWith
-                                        (fadeOut(tween(140)) + slideOutVertically { -it / 4 })
+                                    (fadeIn(tween(200)) + slideInVertically { it / 4 } + scaleIn(initialScale = 0.96f)) togetherWith
+                                        (fadeOut(tween(140)) + slideOutVertically { -it / 4 } + scaleOut(targetScale = 0.96f))
                                 },
                                 label = "inputPromptAnim"
                             ) { placeholderLabel ->
@@ -1631,12 +1945,13 @@ private fun VanieBottomInputBar(
                                     lineHeight = 20.sp,
                                     color = if (isVoiceListening && voicePartialText.isNotBlank()) Color.White
                                     else if (isVoiceListening) VanieTextSecondary
-                                    else VanieTextMuted,
+                                    else VanieTextMuted.copy(alpha = idlePromptBreath),
                                     maxLines = if (isVoiceListening) 3 else 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
+
                         BasicTextField(
                             value = value,
                             onValueChange = onValueChange,
@@ -1645,6 +1960,26 @@ private fun VanieBottomInputBar(
                                 lineHeight = 21.sp,
                                 color = Color.White
                             ),
+                            visualTransformation = inlineWordVisualTransformation,
+                            onTextLayout = { layoutResult ->
+                                lastTextLayout = layoutResult
+                                val pending = pendingWordBloomRange
+                                if (pending != null && pending.last < layoutResult.layoutInput.text.length) {
+                                    val firstBox = runCatching { layoutResult.getBoundingBox(pending.first) }.getOrNull()
+                                    val lastBox = runCatching { layoutResult.getBoundingBox(pending.last) }.getOrNull()
+                                    if (firstBox != null && lastBox != null && firstBox.top == lastBox.top) {
+                                        wordBlooms.add(
+                                            WordBloomHighlight(
+                                                id = nextFxId++,
+                                                rect = Rect(firstBox.left, firstBox.top, lastBox.right, lastBox.bottom),
+                                                startedAtMs = SystemClock.uptimeMillis()
+                                            )
+                                        )
+                                        while (wordBlooms.size > 6) wordBlooms.removeAt(0)
+                                    }
+                                    pendingWordBloomRange = null
+                                }
+                            },
                             cursorBrush = SolidColor(VaniePeriwinkleStart),
                             maxLines = 4,
                             keyboardOptions = KeyboardOptions(
@@ -1654,6 +1989,44 @@ private fun VanieBottomInputBar(
                             keyboardActions = KeyboardActions(onSend = { onSend() }),
                             modifier = Modifier.fillMaxWidth()
                         )
+
+                        // Inline vanishing ghost animation for deleted/submitted words inside the Ask VANIE box
+                        if (vanishingGhosts.isNotEmpty()) {
+                            val now = animNowMs.takeIf { it > 0L } ?: SystemClock.uptimeMillis()
+                            val driftPx = with(density) { 8.dp.toPx() }
+                            Box(
+                                modifier = Modifier.matchParentSize(),
+                                contentAlignment = Alignment.TopStart
+                            ) {
+                                for (ghost in vanishingGhosts) {
+                                    val rawP = ((now - ghost.startedAtMs) / 230f).coerceIn(0f, 1f)
+                                    val eased = 1f - (1f - rawP) * (1f - rawP)
+                                    val ghostAlpha = (1f - eased).coerceIn(0f, 1f)
+                                    val ghostScale = 1f - 0.18f * eased
+                                    val ghostDy = -driftPx * eased
+                                    Text(
+                                        text = ghost.text,
+                                        fontSize = 15.sp,
+                                        lineHeight = 21.sp,
+                                        color = VanieSoftLavender.copy(alpha = ghostAlpha),
+                                        maxLines = 1,
+                                        modifier = Modifier
+                                            .offset {
+                                                IntOffset(
+                                                    ghost.xPx.toInt(),
+                                                    (ghost.yPx + ghostDy).toInt()
+                                                )
+                                            }
+                                            .graphicsLayer {
+                                                scaleX = ghostScale
+                                                scaleY = ghostScale
+                                                alpha = ghostAlpha
+                                                transformOrigin = TransformOrigin(0f, 0.5f)
+                                            }
+                                    )
+                                }
+                            }
+                        }
                     }
 
                     Spacer(modifier = Modifier.width(8.dp))

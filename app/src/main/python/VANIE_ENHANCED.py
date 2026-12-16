@@ -253,7 +253,19 @@ class VANIEEnhanced:
                 'power_dialog': r'\b(power menu|power dialog)\b',
                 'scroll_down': r'\b(scroll down|niche scroll)\b',
                 'scroll_up': r'\b(scroll up|upar scroll)\b',
+                'swipe_left': r'\b(swipe left|left swipe)\b',
+                'swipe_right': r'\b(swipe right|right swipe)\b',
+                'split_screen': r'\b(split screen|split window)\b',
                 'read_screen': r'\b(read screen|screen padho|screen par kya hai)\b',
+                'device_mode_focus': r'\b(focus mode|study mode|deep work mode)\b',
+                'device_mode_sleep': r'\b(sleep mode|night mode|bedtime mode)\b',
+                'device_mode_driving': r'\b(driving mode|car mode|drive mode)\b',
+                'device_mode_meeting': r'\b(meeting mode|office mode|class mode)\b',
+                'bg_voice_on': r'\b(?:background voice|bg voice|background control|always on voice|bg listening|background listening).*\b(?:on|enable|start|chalu)\b',
+                'bg_voice_off': r'\b(?:background voice|bg voice|background control|always on voice|bg listening|background listening).*\b(?:off|disable|stop|band)\b',
+                'storage_info': r'\b(storage info|storage status|free space|free storage|ram info|memory info|kitni space|kitna storage)\b',
+                'list_installed_apps': r'\b(installed apps|list apps|show apps|all apps|kaunse apps)\b',
+                'clipboard_read': r'\b(read clipboard|clipboard content|what is copied|clipboard me kya)\b',
                 'media_play_pause': r'\b(pause music|pause song|play music|play song|resume music|gaana roko|gaana chalao|play pause)\b',
                 'media_next': r'\b(next song|next track|skip song|skip track|agla gaana)\b',
                 'media_previous': r'\b(previous song|previous track|last song|pichla gaana)\b',
@@ -263,15 +275,20 @@ class VANIEEnhanced:
                 'speaker_off': r'\b(speaker off|speakerphone off|loudspeaker off)\b',
                 'system_report': r'\b(system report|device report|device architecture|system architecture|automation status|control status|device status)\b',
                 'battery_status': r'\b(battery|charging|charge|battery kitni hai|battery percentage|बैटरी|चार्जिंग)\b',
-                'notification_read': r'\b(read notifications?|unread notifications?|unread messages?|kya notification|notifications? padho)\b',
+                'message_sender_info': r'\b(kiska message|kon message|kaun message|whose message|who messaged|who texted|any new message|kiska msg)\b',
+                'dismiss_notifications': r'\b(dismiss notification|clear notification|clear all notification|dismiss all notification|notification hatao)\b',
+                'notification_read': r'\b(read notifications?|unread notifications?|unread messages?|read messages?|kya notification|notifications? padho|message padho)\b',
                 'get_network_info': r'\b(network info|network status|sim info|operator|signal|internet status|4g|5g|wifi status)\b',
                 'location_info': r'\b(location|gps settings|my location|gps)\b',
 
                 # ── Telephony & Messaging ──
                 'confirm_send': r'^\s*(send it|bhej do|confirm send|yes send|ha bhej do|haan bhej do|confirm)\s*$',
                 'cancel_draft': r'\b(cancel draft|mat bhejo|cancel message|dont send|don\'t send)\b',
-                'answer_call': r'\b(answer call|pickup call|pick up call|call uthao)\b',
-                'reject_call': r'\b(reject call|cut call|end call|hangup|hang up|call kaato|call kato)\b',
+                'caller_info': r'\b(kiska call|kon call|kaun call|whose call|who is calling|who\'?s calling|caller name|caller info|kiska phone hai|kiska phone aa)\b',
+                'unmute_call': r'\b(unmute call|unmute mic|mic unmute|unmute microphone)\b',
+                'mute_call': r'\b(mute call|call mute|silence call|silence ringer|mute ringer|mute mic|call mic mute)\b',
+                'answer_call': r'\b(answer call|pick call|pickup call|pick up call|receive call|call uthao|uthao call)\b',
+                'reject_call': r'\b(reject call|cut call|disconnect call|end call|hangup|hang up|call kaato|call kato|phone kato|call band)\b',
                 'send_whatsapp_call': r'\b(whatsapp call|call on whatsapp|whatsapp se call|video call whatsapp)\b',
                 'make_call': r'(?:^\s*(?:please\s+)?(?:call|dial)\s+\w+|phone karo|call lagao|call karo|फोन करो|कॉल करो|कॉल लगाओ|baat karao)',
                 'send_whatsapp': r'(?:\bsend whatsapp\b|\bwhatsapp\s+(?:karo|bhejo|message|pe|to)\b|व्हाट्सएप करो|व्हाट्सएप मैसेज|whatsapp bhejo)',
@@ -441,9 +458,45 @@ class VANIEEnhanced:
         elif intent == 'scroll_up':
             response_text = "Scrolling up..."
             action_tag = "SCROLL_UP"
+        elif intent == 'swipe_left':
+            response_text = "Swiping left..."
+            action_tag = "SWIPE_LEFT"
+        elif intent == 'swipe_right':
+            response_text = "Swiping right..."
+            action_tag = "SWIPE_RIGHT"
+        elif intent == 'split_screen':
+            response_text = "Toggling split-screen..."
+            action_tag = "SPLIT_SCREEN"
         elif intent == 'read_screen':
             response_text = "Reading screen content..."
             action_tag = "READ_SCREEN"
+        elif intent == 'device_mode_focus':
+            response_text = "Activating Focus Mode..."
+            action_tag = "DEVICE_MODE_FOCUS"
+        elif intent == 'device_mode_sleep':
+            response_text = "Activating Sleep Mode..."
+            action_tag = "DEVICE_MODE_SLEEP"
+        elif intent == 'device_mode_driving':
+            response_text = "Activating Driving Mode..."
+            action_tag = "DEVICE_MODE_DRIVING"
+        elif intent == 'device_mode_meeting':
+            response_text = "Activating Meeting Mode..."
+            action_tag = "DEVICE_MODE_MEETING"
+        elif intent == 'bg_voice_on':
+            response_text = "Enabling Background Live Voice Control..."
+            action_tag = "BG_VOICE_ON"
+        elif intent == 'bg_voice_off':
+            response_text = "Disabling Background Live Voice Control..."
+            action_tag = "BG_VOICE_OFF"
+        elif intent == 'storage_info':
+            response_text = "Checking storage and RAM..."
+            action_tag = "STORAGE_INFO"
+        elif intent == 'list_installed_apps':
+            response_text = "Listing installed apps..."
+            action_tag = "LIST_INSTALLED_APPS"
+        elif intent == 'clipboard_read':
+            response_text = "Reading clipboard..."
+            action_tag = "CLIPBOARD_READ"
         elif intent == 'media_play_pause':
             response_text = "Toggling media playback..."
             action_tag = "MEDIA_PLAY_PAUSE"
@@ -472,8 +525,14 @@ class VANIEEnhanced:
             response_text = "🔋 Fetching live battery health and charging state..."
             action_tag = "GET_DETAILED_BATTERY"
         elif intent == 'notification_read':
-            response_text = "🔔 Checking unread notifications..."
+            response_text = "Checking unread notifications..."
             action_tag = "NOTIFICATION_READ"
+        elif intent == 'message_sender_info':
+            response_text = "Checking recent message senders..."
+            action_tag = "MESSAGE_SENDER_INFO"
+        elif intent == 'dismiss_notifications':
+            response_text = "Clearing notifications..."
+            action_tag = "DISMISS_NOTIFICATIONS"
         elif intent == 'get_network_info':
             response_text = "📶 Checking live network and SIM status..."
             action_tag = "GET_NETWORK_INFO"
@@ -486,6 +545,15 @@ class VANIEEnhanced:
         elif intent == 'cancel_draft':
             response_text = "🗑️ Cancelling pending draft..."
             action_tag = "CANCEL_DRAFT"
+        elif intent == 'caller_info':
+            response_text = "Checking caller details..."
+            action_tag = "CALLER_INFO"
+        elif intent == 'mute_call':
+            response_text = "Muting call..."
+            action_tag = "MUTE_CALL"
+        elif intent == 'unmute_call':
+            response_text = "Unmuting call..."
+            action_tag = "UNMUTE_CALL"
         elif intent == 'answer_call':
             response_text = "📞 Answering incoming call..."
             action_tag = "ANSWER_CALL"

@@ -122,22 +122,28 @@ object VanieQueryUnderstanding {
     private val liveStatusOrToolMarkers = Regex(
         "(?i)\\b(weather|mausam|mosam|aqi|air quality|pm2\\.?5|pm10|pollution|speed test|net speed|" +
             "mbps|my ip|public ip|ip address|dns|whois|barcode|upc|ean|isbn|radio station|fm station|" +
+            "tech news|trending tech|hacker news|tech headlines|" +
             "currency|exchange rate|forex|usd|inr|eur|gbp|aed|battery percentage|battery status|kitni battery|" +
-            "network info|sim info|unread notification|read notification|what time|what's the time|time kya|" +
+            "network info|sim info|unread notification|read notification|read message|kiska call|kon call|kaun call|" +
+            "whose call|who is calling|who'?s calling|caller name|kiska phone|kiska message|kon message|" +
+            "whose message|who messaged|any new message|storage info|ram info|free space|installed apps|" +
+            "read clipboard|clipboard content|what time|what's the time|time kya|" +
             "kitne baje|today'?s date|aaj ki date|aaj ki tarikh|system report|device report|device status|" +
             "automation status|control status|device architecture|system architecture)\\b"
     )
 
     private val conceptualQuestionRegex = Regex(
         "(?i)^(?:who|who's|whose|why|when|where|explain|define|describe|meaning of|definition of|how does|how do)\\b|" +
-            "^what (?:is|are|was|were) (?:a |an |the )?(?!my |today|time|weather|battery|aqi|speed|currency|ip)\\w+|" +
+            "^what (?:is|are|was|were) (?:a |an |the )?(?!my |today|time|weather|battery|aqi|speed|currency|ip|storage|ram)\\w+|" +
             "\\b(?:kaun hai|kon hai|kya hota hai|kya hoti hai|kyun hota|full form|ka matlab)\\b"
     )
 
     private val explicitActionCommandRegex = Regex(
         "(?i)^(?:please\\s+)?(?:turn on|turn off|switch on|switch off|enable|disable|set|open|launch|" +
-            "call|dial|whatsapp|sms|text|reply|tap|click|press|type|scroll|pause|resume|skip|navigate|" +
-            "play|start|pause|reset|add task|clear tasks|show tasks|take screenshot|lock|go back|go home)\\b"
+            "call|dial|whatsapp|sms|text|reply|tap|click|press|long press|type|scroll|swipe|pause|resume|skip|navigate|" +
+            "play|start|pause|reset|add task|clear tasks|show tasks|take screenshot|lock|go back|go home|" +
+            "pick|pickup|answer|cut|disconnect|reject|mute|unmute|silence|dismiss|clear notification|" +
+            "activate|focus mode|sleep mode|driving mode|meeting mode|split screen|copy|search web)\\b"
     )
 
     private val informationalQuestionStartRegex = Regex(
@@ -314,14 +320,17 @@ object VanieQueryUnderstanding {
             .matches(effective.trim())
         val isConceptualQ = conceptualQuestionRegex.containsMatchIn(effective.trim())
         val isLiveTool = liveStatusOrToolMarkers.containsMatchIn(effective)
-        val isImperativeDeviceAction = !isConceptualQ &&
+        val isImperativeDeviceAction = (!isConceptualQ || isLiveTool) &&
             (explicitActionCommandRegex.containsMatchIn(effective) ||
                 Regex("(?i)\\b(torch|flashlight|wifi|bluetooth|hotspot|airplane|dnd|silent mode|vibrate mode|ring mode|" +
-                    "brightness|volume|screenshot|lock screen|alarm|timer|stopwatch|scroll down|scroll up|read screen|" +
-                    "go back|recent apps|power menu|auto rotate|rotation on|rotation off|speaker on|speaker off|" +
+                    "brightness|volume|screenshot|lock screen|alarm|timer|stopwatch|scroll down|scroll up|swipe left|swipe right|" +
+                    "read screen|split screen|go back|recent apps|power menu|auto rotate|rotation on|rotation off|speaker on|speaker off|" +
                     "pause music|pause song|play music|play song|next song|previous song|auto answer|auto pickup|" +
-                    "auto reply|auto read message|missed call reply|system api|control api|local api|control server|" +
-                    "answer call|pickup call|cut call|reject call|send it|bhej do|cancel draft|mat bhejo)\\b")
+                    "auto reply|auto read message|missed call reply|background voice|bg voice|background control|always on voice|" +
+                    "system api|control api|local api|control server|" +
+                    "answer call|pick call|pickup call|cut call|disconnect call|reject call|mute call|unmute call|silence ringer|" +
+                    "dismiss notification|clear notification|focus mode|sleep mode|driving mode|meeting mode|" +
+                    "send it|bhej do|cancel draft|mat bhejo)\\b")
                     .containsMatchIn(effective)) &&
             !isLikelyOpenAiOrOpenSourceQuestion(lowerEff)
 

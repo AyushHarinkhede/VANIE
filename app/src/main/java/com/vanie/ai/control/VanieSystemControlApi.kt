@@ -19,7 +19,10 @@ import com.vanie.ai.nlp.ActionCommand
 import com.vanie.ai.notification.VanieNotificationService
 import com.vanie.ai.python.VaniePythonBridge
 import com.vanie.ai.receiver.VanieCallReceiver
+import com.vanie.ai.service.VanieVoiceService
 import com.vanie.ai.telephony.VanieTelephonyController
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 data class SystemArchitectureReport(
@@ -41,6 +44,9 @@ data class SystemArchitectureReport(
     val volumePercent: Int,
     val accessibilityConnected: Boolean,
     val notificationListenerConnected: Boolean,
+    val bgVoiceServiceRunning: Boolean,
+    val activeCallPhase: String,
+    val unreadMessagesCount: Int,
     val writeSettingsGranted: Boolean,
     val dndPolicyGranted: Boolean,
     val callPhoneGranted: Boolean,
@@ -132,6 +138,9 @@ class VanieSystemControlApi(
             volumePercent = deviceController.getVolumePercent(),
             accessibilityConnected = VanieAccessibilityService.isConnected(),
             notificationListenerConnected = VanieNotificationService.isConnected(),
+            bgVoiceServiceRunning = VanieVoiceService.isServiceRunning,
+            activeCallPhase = VanieCallReceiver.currentCallPhase.name,
+            unreadMessagesCount = VanieNotificationService.getRecentMessagesSnapshot(20).size,
             writeSettingsGranted = writeSettings,
             dndPolicyGranted = dndGranted,
             callPhoneGranted = hasPerm(Manifest.permission.CALL_PHONE),
@@ -155,7 +164,8 @@ class VanieSystemControlApi(
             append("• **Memory & Storage**: ${r.ramAvailableMb} / ${r.ramTotalMb} MB RAM free | ${r.storageFreeGb} / ${r.storageTotalGb} GB storage free\n")
             append("• **State**: Battery ${r.batteryPercent}% | Audio ${r.ringerMode} | Volume ${r.volumePercent}% | Brightness ${r.brightnessPercent}%\n")
             append("• **Control Bridges**: Accessibility ${onOff(r.accessibilityConnected)} | Notification Listener ${onOff(r.notificationListenerConnected)} | Write Settings ${onOff(r.writeSettingsGranted)}\n")
-            append("• **Automation**: Auto-Answer Calls ${onOff(auto.autoAnswerCalls)} | Missed-Call Reply ${onOff(auto.autoReplyMissedCalls)} | Auto-Reply Messages ${onOff(auto.autoReplyMessages)} | Auto-Read ${onOff(auto.autoReadMessages)}\n")
+            append("• **Background Live Control**: ${if (r.bgVoiceServiceRunning) "ACTIVE" else "Standby"} (Setting: ${onOff(auto.bgVoiceControlEnabled)}) | Call State: ${r.activeCallPhase} | Tracked Messages: ${r.unreadMessagesCount}\n")
+            append("• **Silent Call & Message Mode**: Auto-Announce Calls ${onOff(auto.autoAnnounceIncomingCalls)} | Auto-Read Msgs ${onOff(auto.autoReadMessages)} | Auto-Answer ${onOff(auto.autoAnswerCalls)} | Missed-Call Reply ${onOff(auto.autoReplyMissedCalls)}\n")
             append("• **System Control API**: ${if (auto.localControlApiEnabled) "Active on `http://127.0.0.1:${auto.localControlPort}`" else "Disabled"}")
             if (recent.isNotEmpty()) {
                 append("\n\n**Recent Automation Activity:**")
@@ -301,9 +311,14 @@ class VanieSystemControlApi(
             ActionCommand.CLEAR_TASKS -> VanieTaskManager.clearTasks()
             ActionCommand.BATTERY, ActionCommand.GET_DETAILED_BATTERY -> deviceController.getDetailedBatteryInfo()
             ActionCommand.GET_NETWORK_INFO -> deviceController.getNetworkAndPhoneInfo()
-            ActionCommand.NOTIFICATION_READ -> VanieNotificationService.getUnreadNotificationsSummary()
+            ActionCommand.NOTIFICATION_READ -> VanieNotificationService.readMessageForQuery(targetName)
+            ActionCommand.MESSAGE_SENDER_INFO -> VanieNotificationService.getMessageSendersSummary()
+            ActionCommand.DISMISS_NOTIFICATIONS -> VanieNotificationService.dismissNotifications(targetName)
             ActionCommand.REPLY_NOTIFICATION -> telephonyController.replyToRecentMessage(targetName, messageBody)
             ActionCommand.MAKE_CALL -> telephonyController.makeCall(targetName)
+            ActionCommand.CALLER_INFO -> telephonyController.getCallerInfo()
+            ActionCommand.MUTE_CALL -> telephonyController.muteOrSilenceCurrentCall()
+            ActionCommand.UNMUTE_CALL -> telephonyController.unmuteCurrentCall()
             ActionCommand.SEND_SMS -> telephonyController.sendSms(targetName, messageBody)
             ActionCommand.SEND_WHATSAPP -> telephonyController.prepareWhatsAppDraft(targetName, messageBody)
             ActionCommand.SEND_WHATSAPP_CALL -> telephonyController.makeWhatsAppCall(targetName)
@@ -354,11 +369,20 @@ class VanieSystemControlApi(
             ActionCommand.GO_BACK -> deviceController.triggerAccessibilityAction("back").second
             ActionCommand.RECENTS -> deviceController.triggerAccessibilityAction("recents").second
             ActionCommand.POWER_DIALOG -> deviceController.triggerAccessibilityAction("power_dialog").second
+            ActionCommand.SPLIT_SCREEN -> deviceController.triggerAccessibilityAction("split_screen").second
             ActionCommand.SCROLL_DOWN -> deviceController.triggerAccessibilityAction("scroll_down").second
             ActionCommand.SCROLL_UP -> deviceController.triggerAccessibilityAction("scroll_up").second
+            ActionCommand.SWIPE_LEFT -> deviceController.triggerAccessibilityAction("swipe_left").second
+            ActionCommand.SWIPE_RIGHT -> deviceController.triggerAccessibilityAction("swipe_right").second
             ActionCommand.TAP_TEXT -> deviceController.triggerAccessibilityAction("tap_text", targetName ?: messageBody).second
+            ActionCommand.LONG_PRESS_TEXT -> deviceController.triggerAccessibilityAction("long_press_text", targetName ?: messageBody).second
+            ActionCommand.SCROLL_TO_TAP -> deviceController.triggerAccessibilityAction("scroll_to_tap", targetName ?: messageBody).second
             ActionCommand.TYPE_TEXT -> deviceController.triggerAccessibilityAction("type_text", messageBody ?: targetName).second
             ActionCommand.READ_SCREEN -> deviceController.triggerAccessibilityAction("read_screen").second
+            ActionCommand.WAIT_MS -> {
+                val ms = targetName?.filter { it.isDigit() }?.toLongOrNull()?.coerceIn(100L, 10_000L) ?: 1000L
+                "Pause step (${ms}ms) ready."
+            }
             ActionCommand.AUTO_ANSWER_ON -> {
                 automationConfig.update { it.copy(autoAnswerCalls = true) }
                 "Incoming Call Auto-Answer enabled (picks up after ${automationConfig.load().autoAnswerDelaySec}s on speakerphone)."
@@ -396,6 +420,16 @@ class VanieSystemControlApi(
                 automationConfig.update { it.copy(autoReadMessages = false) }
                 "Auto-Read Incoming Messages disabled."
             }
+            ActionCommand.BG_VOICE_ON -> {
+                automationConfig.update { it.copy(bgVoiceControlEnabled = true) }
+                VanieVoiceService.setVoiceEnabled(appContext, true)
+                "Always-On Background Voice Control enabled. Say 'VANIE ...' anytime, even during incoming calls."
+            }
+            ActionCommand.BG_VOICE_OFF -> {
+                automationConfig.update { it.copy(bgVoiceControlEnabled = false) }
+                VanieVoiceService.setVoiceEnabled(appContext, false)
+                "Background Voice Control disabled."
+            }
             ActionCommand.LOCAL_API_ON -> {
                 val cfg = automationConfig.update { it.copy(localControlApiEnabled = true) }
                 "System Control API enabled on `http://127.0.0.1:${cfg.localControlPort}` (Bearer token ready in Chat & System Controls)."
@@ -404,9 +438,72 @@ class VanieSystemControlApi(
                 automationConfig.update { it.copy(localControlApiEnabled = false) }
                 "Local System Control API server stopped."
             }
+            ActionCommand.STORAGE_INFO -> deviceController.getStorageAndMemorySummary()
+            ActionCommand.LIST_INSTALLED_APPS -> {
+                val apps = deviceController.getLaunchableAppsList(25)
+                if (apps.isEmpty()) "Could not enumerate installed apps."
+                else "**Installed Apps (${apps.size} shown):**\n" + apps.joinToString(", ") { it.first }
+            }
+            ActionCommand.OPEN_URL -> deviceController.openUrlOrSearch(targetName ?: messageBody.orEmpty(), asWebSearch = false)
+            ActionCommand.WEB_SEARCH -> deviceController.openUrlOrSearch(targetName ?: messageBody.orEmpty(), asWebSearch = true)
+            ActionCommand.CLIPBOARD_COPY -> deviceController.copyToClipboard(messageBody ?: targetName.orEmpty())
+            ActionCommand.CLIPBOARD_READ -> deviceController.readClipboard()
+            ActionCommand.DEVICE_MODE_FOCUS,
+            ActionCommand.DEVICE_MODE_SLEEP,
+            ActionCommand.DEVICE_MODE_DRIVING,
+            ActionCommand.DEVICE_MODE_MEETING -> executeRoutineSynchronously(action)
             ActionCommand.SYSTEM_REPORT -> formatHumanReadableReport()
             ActionCommand.NONE -> null
         }
+    }
+
+    private fun executeRoutineSynchronously(routine: ActionCommand): String {
+        val steps = VanieLiveControlRunner.buildRoutineSteps(routine)
+        if (steps.isEmpty()) return "Unsupported routine."
+        val lines = mutableListOf<String>()
+        var okCount = 0
+        steps.forEachIndexed { idx, step ->
+            val cmd = VaniePythonBridge.resolveExactActionTag(step.action)
+            val detail = executeAction(cmd, step.target, step.message) ?: "Done"
+            val failed = detail.startsWith("Could not", ignoreCase = true) || detail.startsWith("Grant ", ignoreCase = true)
+            if (!failed) okCount++
+            lines.add("${idx + 1}. [${if (failed) "Note" else "OK"}] $detail")
+        }
+        val title = when (routine) {
+            ActionCommand.DEVICE_MODE_FOCUS -> "Focus Mode"
+            ActionCommand.DEVICE_MODE_SLEEP -> "Sleep Mode"
+            ActionCommand.DEVICE_MODE_DRIVING -> "Driving Mode"
+            ActionCommand.DEVICE_MODE_MEETING -> "Meeting Mode"
+            else -> "Device Routine"
+        }
+        automationConfig.recordEvent("routine", "$title ($okCount/${steps.size} steps)")
+        return "**$title Activated ($okCount/${steps.size} steps):**\n${lines.joinToString("\n")}"
+    }
+
+    suspend fun executeStepPlan(
+        steps: List<DeviceControlStep>,
+        onStepProgress: ((LiveStepProgress) -> Unit)? = null
+    ): String {
+        val result = VanieLiveControlRunner.executePlan(
+            steps = steps,
+            stepExecutor = { step ->
+                val cmd = VaniePythonBridge.resolveExactActionTag(step.action)
+                if (cmd == ActionCommand.NONE) {
+                    false to "Unsupported step action: ${step.action}"
+                } else {
+                    val reply = withContext(Dispatchers.Main) {
+                        executeAction(cmd, step.target, step.message)
+                    } ?: "Executed ${step.action}"
+                    val failed = reply.startsWith("Could not", ignoreCase = true) ||
+                        reply.startsWith("Grant ", ignoreCase = true) ||
+                        reply.contains("not enabled", ignoreCase = true)
+                    (!failed) to reply
+                }
+            },
+            onStepProgress = onStepProgress
+        )
+        automationConfig.recordEvent("live_plan", "Ran ${steps.size}-step live control plan")
+        return result
     }
 
     private fun hasPerm(permission: String): Boolean {

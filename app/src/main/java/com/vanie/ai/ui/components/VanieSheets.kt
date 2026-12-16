@@ -132,11 +132,12 @@ private val MatteSheetCardBg = Color(0xFF0E1220).copy(alpha = 0.76f)
 private val MatteSheetCardBorder = Color.White.copy(alpha = 0.085f)
 
 private val quickChatPromptChips = listOf(
-    "Read notifications",
+    "Focus mode",
+    "Kiska call hai",
+    "Kiska message hai",
     "System report",
-    "Today's weather",
-    "Set 5 min timer",
-    "Who created you?"
+    "Storage info",
+    "Set 5 min timer"
 )
 
 /**
@@ -1326,6 +1327,8 @@ fun VanieChatControlsSheet(
                             color = Color.White
                         )
                         val activeCount = listOf(
+                            automationSettings.bgVoiceControlEnabled,
+                            automationSettings.autoAnnounceIncomingCalls,
                             automationSettings.autoAnswerCalls,
                             automationSettings.autoReplyMissedCalls,
                             automationSettings.autoReplyMessages,
@@ -1333,8 +1336,8 @@ fun VanieChatControlsSheet(
                             automationSettings.localControlApiEnabled
                         ).count { it }
                         Text(
-                            text = if (activeCount == 0) "Calls, message auto-reply & offline control"
-                            else "$activeCount automation module(s) active",
+                            text = if (activeCount == 0) "BG voice, silent call/msg control & step automation"
+                            else "$activeCount live control module(s) active",
                             fontSize = 11.sp,
                             color = VanieTextMuted
                         )
@@ -1348,6 +1351,30 @@ fun VanieChatControlsSheet(
             }
 
             if (showAutomationPanel) {
+                ControlSwitchRow(
+                    icon = Icons.Rounded.GraphicEq,
+                    title = "Background Live Voice ('VANIE')",
+                    subtitle = "Stay active in BG for call pick/cut/mute, caller name & step device control",
+                    checked = automationSettings.bgVoiceControlEnabled,
+                    onCheckedChange = {
+                        onUpdateAutomation(automationSettings.copy(bgVoiceControlEnabled = it))
+                    }
+                )
+
+                ControlSwitchRow(
+                    icon = Icons.Rounded.Call,
+                    title = "Auto-Announce Caller Name",
+                    subtitle = if (automationSettings.autoAnnounceIncomingCalls) {
+                        "Speaks caller name once (respects Silent/Mute)"
+                    } else {
+                        "Silent by default — speaks only when you ask 'VANIE kiska call hai'"
+                    },
+                    checked = automationSettings.autoAnnounceIncomingCalls,
+                    onCheckedChange = {
+                        onUpdateAutomation(automationSettings.copy(autoAnnounceIncomingCalls = it))
+                    }
+                )
+
                 ControlSwitchRow(
                     icon = Icons.Rounded.Call,
                     title = "Auto-Answer Calls",
@@ -1381,7 +1408,11 @@ fun VanieChatControlsSheet(
                 ControlSwitchRow(
                     icon = Icons.AutoMirrored.Rounded.VolumeUp,
                     title = "Read Incoming Messages Aloud",
-                    subtitle = "Speak new message notifications automatically",
+                    subtitle = if (automationSettings.autoReadMessages) {
+                        "Auto-reads aloud (skipped when muted/DND)"
+                    } else {
+                        "Silent by default — asks only on 'VANIE kiska message / read message'"
+                    },
                     checked = automationSettings.autoReadMessages,
                     onCheckedChange = {
                         onUpdateAutomation(automationSettings.copy(autoReadMessages = it))
@@ -1401,6 +1432,30 @@ fun VanieChatControlsSheet(
                         onUpdateAutomation(automationSettings.copy(localControlApiEnabled = it))
                     }
                 )
+
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(listOf("Focus Mode", "Sleep Mode", "Driving Mode", "Meeting Mode")) { routineLabel ->
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(VanieVioletCore.copy(alpha = 0.22f))
+                                .border(1.dp, VanieNeonViolet.copy(alpha = 0.40f), RoundedCornerShape(999.dp))
+                                .clickable {
+                                    VanieHaptics.performClick(context)
+                                    onDismiss()
+                                    onQuickPromptClick(routineLabel)
+                                }
+                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                        ) {
+                            Text(
+                                text = routineLabel,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Color.White
+                            )
+                        }
+                    }
+                }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),

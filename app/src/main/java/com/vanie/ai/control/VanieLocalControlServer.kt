@@ -4,7 +4,12 @@ import android.content.Context
 import android.util.Log
 import com.google.gson.Gson
 import com.google.gson.JsonParser
+import com.vanie.ai.accessibility.VanieAccessibilityService
+import com.vanie.ai.nlp.ActionCommand
 import com.vanie.ai.notification.VanieNotificationService
+import com.vanie.ai.receiver.VanieCallReceiver
+import com.vanie.ai.service.VanieVoiceService
+import kotlinx.coroutines.runBlocking
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.io.OutputStream
@@ -138,13 +143,51 @@ class VanieLocalControlServer(
                 path == "/api/system/status" && method == "GET" -> {
                     writeJsonResponse(sock.getOutputStream(), 200, systemControlApi.getSystemArchitectureJson())
                 }
+                path == "/api/call/state" && method == "GET" -> {
+                    val snap = VanieCallReceiver.getLiveCallSnapshot()
+                    writeJsonResponse(sock.getOutputStream(), 200, gson.toJson(mapOf("ok" to true, "call" to snap, "summary" to VanieCallReceiver.getCallerInfoSummary())))
+                }
+                path == "/api/call/action" && method == "POST" -> {
+                    val res = handleCallActionJson(body)
+                    writeJsonResponse(sock.getOutputStream(), if (res.ok) 200 else 400, gson.toJson(res))
+                }
                 path == "/api/notifications" && method == "GET" -> {
                     val items = VanieNotificationService.getRecentMessagesSnapshot(12)
-                    writeJsonResponse(sock.getOutputStream(), 200, gson.toJson(mapOf("ok" to true, "messages" to items)))
+                    writeJsonResponse(sock.getOutputStream(), 200, gson.toJson(mapOf("ok" to true, "messages" to items, "sendersSummary" to VanieNotificationService.getMessageSendersSummary())))
+                }
+                path == "/api/notifications/reply" && method == "POST" -> {
+                    val obj = JsonParser.parseString(body).asJsonObject
+                    val sender = obj.get("sender")?.takeIf { !it.isJsonNull }?.asString
+                    val msg = obj.get("message")?.takeIf { !it.isJsonNull }?.asString.orEmpty()
+                    val (ok, replyMsg) = VanieNotificationService.replyToNotification(sender, msg)
+                    writeJsonResponse(sock.getOutputStream(), if (ok) 200 else 400, gson.toJson(mapOf("ok" to ok, "message" to replyMsg)))
+                }
+                path == "/api/notifications/dismiss" && method == "POST" -> {
+                    val obj = if (body.isNotBlank()) JsonParser.parseString(body).asJsonObject else null
+                    val target = obj?.get("target")?.takeIf { !it.isJsonNull }?.asString
+                    val out = VanieNotificationService.dismissNotifications(target)
+                    writeJsonResponse(sock.getOutputStream(), 200, gson.toJson(mapOf("ok" to true, "message" to out)))
+                }
+                path == "/api/screen/inspect" && method == "GET" -> {
+                    val screen = VanieAccessibilityService.inspectInteractiveNodes()
+                    writeJsonResponse(sock.getOutputStream(), 200, gson.toJson(mapOf("ok" to true, "screen" to screen)))
+                }
+                path == "/api/apps" && method == "GET" -> {
+                    val apps = VanieDeviceController(context).getLaunchableAppsList(60)
+                        .map { mapOf("label" to it.first, "packageName" to it.second) }
+                    writeJsonResponse(sock.getOutputStream(), 200, gson.toJson(mapOf("ok" to true, "apps" to apps)))
+                }
+                path == "/api/events" && method == "GET" -> {
+                    val events = automationConfig.getRecentEvents()
+                    writeJsonResponse(sock.getOutputStream(), 200, gson.toJson(mapOf("ok" to true, "events" to events)))
                 }
                 path == "/api/system/command" && method == "POST" -> {
                     val result = systemControlApi.executeJsonCommand(body)
                     writeJsonResponse(sock.getOutputStream(), if (result.ok) 200 else 400, gson.toJson(result))
+                }
+                path == "/api/system/plan" && method == "POST" -> {
+                    val planResult = executeStepPlanFromJson(body)
+                    writeJsonResponse(sock.getOutputStream(), if (planResult.first) 200 else 400, planResult.second)
                 }
                 path == "/api/automation" && method == "POST" -> {
                     val updated = updateAutomationFromJson(body)
@@ -157,19 +200,72 @@ class VanieLocalControlServer(
         }
     }
 
+    private fun handleCallActionJson(jsonStr: String): SystemApiCommandResult {
+        return try {
+            val obj = JsonParser.parseString(jsonStr).asJsonObject
+            val op = obj.get("action")?.takeIf { !it.isJsonNull }?.asString?.lowercase()?.trim().orEmpty()
+            val msg = obj.get("message")?.takeIf { !it.isJsonNull }?.asString
+            val cmd = when (op) {
+                "answer", "pick", "pickup" -> ActionCommand.ANSWER_CALL
+                "reject", "cut", "disconnect", "end" -> ActionCommand.REJECT_CALL
+                "mute", "silence" -> ActionCommand.MUTE_CALL
+                "unmute" -> ActionCommand.UNMUTE_CALL
+                "speaker_on" -> ActionCommand.SPEAKER_ON
+                "speaker_off" -> ActionCommand.SPEAKER_OFF
+                "caller", "caller_info", "who" -> ActionCommand.CALLER_INFO
+                else -> return SystemApiCommandResult(false, op, "Unknown call action: $op")
+            }
+            val reply = systemControlApi.executeAction(cmd, null, msg) ?: "Done"
+            SystemApiCommandResult(true, cmd.name, reply)
+        } catch (e: Exception) {
+            SystemApiCommandResult(false, "ERROR", "Invalid call action payload: ${e.message}")
+        }
+    }
+
+    private fun executeStepPlanFromJson(jsonStr: String): Pair<Boolean, String> {
+        return try {
+            val obj = JsonParser.parseString(jsonStr).asJsonObject
+            val arr = obj.getAsJsonArray("steps")
+                ?: return false to """{"ok":false,"error":"Missing 'steps' array"}"""
+            val steps = mutableListOf<DeviceControlStep>()
+            for (el in arr) {
+                val item = el.takeIf { it.isJsonObject }?.asJsonObject ?: continue
+                val act = item.get("action")?.takeIf { !it.isJsonNull }?.asString?.trim().orEmpty()
+                if (act.isBlank()) continue
+                val target = item.get("target")?.takeIf { !it.isJsonNull }?.asString?.trim()
+                val msg = item.get("message")?.takeIf { !it.isJsonNull }?.asString?.trim()
+                val delayMs = item.get("delayAfterMs")?.takeIf { !it.isJsonNull && it.isJsonPrimitive }
+                    ?.asLong?.coerceIn(120L, 5000L) ?: 380L
+                steps.add(DeviceControlStep(act, target, msg, delayMs))
+            }
+            if (steps.isEmpty()) {
+                return false to """{"ok":false,"error":"No valid steps provided"}"""
+            }
+            val report = runBlocking { systemControlApi.executeStepPlan(steps) }
+            true to gson.toJson(mapOf("ok" to true, "stepsCount" to steps.size, "report" to report))
+        } catch (e: Exception) {
+            false to gson.toJson(mapOf("ok" to false, "error" to (e.message ?: "Plan execution failed")))
+        }
+    }
+
     private fun updateAutomationFromJson(jsonStr: String): AutomationSettingsSnapshot {
         val obj = JsonParser.parseString(jsonStr).asJsonObject
-        return automationConfig.update { current ->
+        val updated = automationConfig.update { current ->
             current.copy(
+                bgVoiceControlEnabled = obj.get("bgVoiceControlEnabled")?.takeIf { !it.isJsonNull }?.asBoolean ?: current.bgVoiceControlEnabled,
+                autoAnnounceIncomingCalls = obj.get("autoAnnounceIncomingCalls")?.takeIf { !it.isJsonNull }?.asBoolean ?: current.autoAnnounceIncomingCalls,
                 autoAnswerCalls = obj.get("autoAnswerCalls")?.takeIf { !it.isJsonNull }?.asBoolean ?: current.autoAnswerCalls,
                 autoAnswerDelaySec = obj.get("autoAnswerDelaySec")?.takeIf { !it.isJsonNull }?.asInt ?: current.autoAnswerDelaySec,
                 autoAnswerSpeakerAndGreet = obj.get("autoAnswerSpeakerAndGreet")?.takeIf { !it.isJsonNull }?.asBoolean ?: current.autoAnswerSpeakerAndGreet,
                 autoReplyMissedCalls = obj.get("autoReplyMissedCalls")?.takeIf { !it.isJsonNull }?.asBoolean ?: current.autoReplyMissedCalls,
                 autoReplyMessages = obj.get("autoReplyMessages")?.takeIf { !it.isJsonNull }?.asBoolean ?: current.autoReplyMessages,
                 autoReadMessages = obj.get("autoReadMessages")?.takeIf { !it.isJsonNull }?.asBoolean ?: current.autoReadMessages,
-                autoReplyUseOnlineAi = obj.get("autoReplyUseOnlineAi")?.takeIf { !it.isJsonNull }?.asBoolean ?: current.autoReplyUseOnlineAi
+                autoReplyUseOnlineAi = obj.get("autoReplyUseOnlineAi")?.takeIf { !it.isJsonNull }?.asBoolean ?: current.autoReplyUseOnlineAi,
+                stepByStepFeedbackEnabled = obj.get("stepByStepFeedbackEnabled")?.takeIf { !it.isJsonNull }?.asBoolean ?: current.stepByStepFeedbackEnabled
             )
         }
+        VanieVoiceService.setVoiceEnabled(context, updated.bgVoiceControlEnabled)
+        return updated
     }
 
     private fun writeJsonResponse(out: OutputStream, statusCode: Int, jsonBody: String) {

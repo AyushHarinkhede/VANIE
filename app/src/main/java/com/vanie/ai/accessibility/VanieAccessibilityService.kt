@@ -11,6 +11,24 @@ import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 
+data class InteractiveScreenNode(
+    val index: Int,
+    val label: String,
+    val role: String,
+    val clickable: Boolean,
+    val editable: Boolean,
+    val scrollable: Boolean,
+    val centerX: Int,
+    val centerY: Int
+)
+
+data class ScreenInspectionSnapshot(
+    val connected: Boolean,
+    val foregroundPackage: String,
+    val summaryText: String,
+    val nodes: List<InteractiveScreenNode>
+)
+
 class VanieAccessibilityService : AccessibilityService() {
 
     companion object {
@@ -21,6 +39,10 @@ class VanieAccessibilityService : AccessibilityService() {
         var isAutomationQueued = false
 
         fun isConnected(): Boolean = instance != null
+
+        fun currentForegroundPackage(): String {
+            return instance?.rootInActiveWindow?.packageName?.toString().orEmpty()
+        }
 
         fun openQuickSettings(): Boolean =
             instance?.performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS) ?: false
@@ -50,6 +72,11 @@ class VanieAccessibilityService : AccessibilityService() {
         fun openPowerDialog(): Boolean =
             instance?.performGlobalAction(GLOBAL_ACTION_POWER_DIALOG) ?: false
 
+        fun toggleSplitScreen(): Boolean {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return false
+            return instance?.performGlobalAction(GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN) ?: false
+        }
+
         fun scrollScreen(forward: Boolean): Boolean {
             val service = instance ?: return false
             val root = service.rootInActiveWindow
@@ -64,10 +91,20 @@ class VanieAccessibilityService : AccessibilityService() {
                     if (scrollable.performAction(action)) return true
                 }
             }
-            return service.performSwipeGesture(forward)
+            return service.performSwipeDirection(if (forward) "down" else "up")
         }
 
-        fun tapNodeByText(targetText: String): Boolean {
+        fun swipeDirection(direction: String): Boolean {
+            val service = instance ?: return false
+            return service.performSwipeDirection(direction)
+        }
+
+        fun tapByCoordinates(x: Float, y: Float): Boolean {
+            val service = instance ?: return false
+            return service.performTapGesture(x, y)
+        }
+
+        fun tapNodeByText(targetText: String, longPress: Boolean = false): Boolean {
             val service = instance ?: return false
             val root = service.rootInActiveWindow ?: return false
             val query = targetText.trim().lowercase()
@@ -87,24 +124,45 @@ class VanieAccessibilityService : AccessibilityService() {
                 t.contains(query) || d.contains(query)
             } ?: return false
 
-            var clickableNode: AccessibilityNodeInfo? = partial
-            while (clickableNode != null && !clickableNode.isClickable) {
-                clickableNode = clickableNode.parent
+            val targetAction = if (longPress) {
+                AccessibilityNodeInfo.ACTION_LONG_CLICK
+            } else {
+                AccessibilityNodeInfo.ACTION_CLICK
             }
-            if (clickableNode != null && clickableNode.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+            var actionNode: AccessibilityNodeInfo? = partial
+            while (actionNode != null && (if (longPress) !actionNode.isLongClickable else !actionNode.isClickable)) {
+                actionNode = actionNode.parent
+            }
+            if (actionNode != null && actionNode.performAction(targetAction)) {
                 return true
             }
 
-            // Fallback to coordinate tap gesture on node bounds (works for custom/Flutter/WebView nodes)
-            val bounds = Rect()
-            partial.getBoundsInScreen(bounds)
-            if (!bounds.isEmpty) {
-                return service.performTapGesture(bounds.centerX().toFloat(), bounds.centerY().toFloat())
+            if (!longPress) {
+                val bounds = Rect()
+                partial.getBoundsInScreen(bounds)
+                if (!bounds.isEmpty) {
+                    return service.performTapGesture(bounds.centerX().toFloat(), bounds.centerY().toFloat())
+                }
             }
             return false
         }
 
-        fun typeTextOnScreen(text: String): Boolean {
+        fun scrollToTextAndTap(targetText: String, maxScrolls: Int = 4): Boolean {
+            if (targetText.isBlank()) return false
+            if (tapNodeByText(targetText)) return true
+            repeat(maxScrolls.coerceIn(1, 8)) {
+                if (!scrollScreen(forward = true)) return false
+                try {
+                    Thread.sleep(360L)
+                } catch (_: InterruptedException) {
+                    return false
+                }
+                if (tapNodeByText(targetText)) return true
+            }
+            return false
+        }
+
+        fun typeTextOnScreen(text: String, submitIme: Boolean = false): Boolean {
             val service = instance ?: return false
             val root = service.rootInActiveWindow ?: return false
             val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeIf { it.isEditable }
@@ -114,7 +172,11 @@ class VanieAccessibilityService : AccessibilityService() {
             val args = Bundle().apply {
                 putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
             }
-            return targetField.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+            val typed = targetField.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+            if (typed && submitIme && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                targetField.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+            }
+            return typed
         }
 
         fun readVisibleScreenText(): String {
@@ -129,7 +191,7 @@ class VanieAccessibilityService : AccessibilityService() {
                 val desc = node.contentDescription?.toString()?.trim().orEmpty()
                 if (txt.isNotBlank() && txt.length >= 2) lines.add(txt)
                 else if (desc.isNotBlank() && desc.length >= 2) lines.add(desc)
-                if (lines.size >= 14) break
+                if (lines.size >= 16) break
             }
             return if (lines.isEmpty()) {
                 "No readable text elements detected on the current screen."
@@ -138,17 +200,113 @@ class VanieAccessibilityService : AccessibilityService() {
             }
         }
 
+        fun inspectInteractiveNodes(limit: Int = 28): ScreenInspectionSnapshot {
+            val service = instance ?: return ScreenInspectionSnapshot(
+                connected = false,
+                foregroundPackage = "",
+                summaryText = "VANIE Accessibility Service is not enabled.",
+                nodes = emptyList()
+            )
+            val root = service.rootInActiveWindow ?: return ScreenInspectionSnapshot(
+                connected = true,
+                foregroundPackage = "",
+                summaryText = "No active window detected.",
+                nodes = emptyList()
+            )
+            val pkg = root.packageName?.toString().orEmpty()
+            val rawNodes = mutableListOf<AccessibilityNodeInfo>()
+            collectAllNodes(root, rawNodes)
+
+            val parsed = mutableListOf<InteractiveScreenNode>()
+            val seen = HashSet<String>()
+            val bounds = Rect()
+            for (node in rawNodes) {
+                val txt = node.text?.toString()?.trim().orEmpty()
+                val desc = node.contentDescription?.toString()?.trim().orEmpty()
+                val label = txt.ifBlank { desc }
+                val isInteractive = node.isClickable || node.isEditable || node.isScrollable || label.isNotBlank()
+                if (!isInteractive || (label.isBlank() && !node.isEditable)) continue
+
+                node.getBoundsInScreen(bounds)
+                if (bounds.isEmpty) continue
+
+                val key = "${label.lowercase()}|${bounds.centerX()}|${bounds.centerY()}"
+                if (!seen.add(key)) continue
+
+                val role = when {
+                    node.isEditable -> "input"
+                    node.isCheckable -> "toggle"
+                    node.isClickable -> "button"
+                    node.isScrollable -> "scrollable"
+                    else -> "text"
+                }
+                parsed.add(
+                    InteractiveScreenNode(
+                        index = parsed.size + 1,
+                        label = label.ifBlank { "(editable field)" }.take(80),
+                        role = role,
+                        clickable = node.isClickable,
+                        editable = node.isEditable,
+                        scrollable = node.isScrollable,
+                        centerX = bounds.centerX(),
+                        centerY = bounds.centerY()
+                    )
+                )
+                if (parsed.size >= limit) break
+            }
+            return ScreenInspectionSnapshot(
+                connected = true,
+                foregroundPackage = pkg,
+                summaryText = readVisibleScreenText(),
+                nodes = parsed
+            )
+        }
+
         fun clickIncomingCallAnswerButton(): Boolean {
             val service = instance ?: return false
             val root = service.rootInActiveWindow ?: return false
             val pkg = root.packageName?.toString()?.lowercase() ?: ""
-            if (!pkg.contains("dialer") && !pkg.contains("incallui") && !pkg.contains("telecom") && !pkg.contains("phone")) {
+            if (!isCallUiPackage(pkg)) {
                 return false
             }
-            for (label in listOf("answer", "accept", "pick up")) {
+            for (label in listOf("answer", "accept", "pick up", "receive")) {
                 if (tapNodeByText(label)) return true
             }
             return false
+        }
+
+        fun clickIncomingCallDeclineButton(): Boolean {
+            val service = instance ?: return false
+            val root = service.rootInActiveWindow ?: return false
+            val pkg = root.packageName?.toString()?.lowercase() ?: ""
+            if (!isCallUiPackage(pkg)) {
+                return false
+            }
+            for (label in listOf("decline", "reject", "dismiss", "end call", "end", "hang up")) {
+                if (tapNodeByText(label)) return true
+            }
+            return false
+        }
+
+        fun clickCallMuteButton(): Boolean {
+            val service = instance ?: return false
+            val root = service.rootInActiveWindow ?: return false
+            val pkg = root.packageName?.toString()?.lowercase() ?: ""
+            if (!isCallUiPackage(pkg)) {
+                return false
+            }
+            for (label in listOf("mute", "silence")) {
+                if (tapNodeByText(label)) return true
+            }
+            return false
+        }
+
+        private fun isCallUiPackage(pkg: String): Boolean {
+            return pkg.contains("dialer") ||
+                pkg.contains("incallui") ||
+                pkg.contains("telecom") ||
+                pkg.contains("phone") ||
+                pkg.contains("call")
         }
 
         private fun collectAllNodes(node: AccessibilityNodeInfo, out: MutableList<AccessibilityNodeInfo>) {
@@ -253,16 +411,30 @@ class VanieAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun performSwipeGesture(scrollDownContent: Boolean): Boolean {
+    private fun performSwipeDirection(direction: String): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return false
         return try {
             val dm = resources.displayMetrics
             val cx = dm.widthPixels / 2f
-            val startY = if (scrollDownContent) dm.heightPixels * 0.72f else dm.heightPixels * 0.28f
-            val endY = if (scrollDownContent) dm.heightPixels * 0.26f else dm.heightPixels * 0.74f
-            val path = Path().apply {
-                moveTo(cx, startY)
-                lineTo(cx, endY)
+            val cy = dm.heightPixels / 2f
+            val path = Path()
+            when (direction.lowercase().trim()) {
+                "up" -> {
+                    path.moveTo(cx, dm.heightPixels * 0.28f)
+                    path.lineTo(cx, dm.heightPixels * 0.74f)
+                }
+                "left" -> {
+                    path.moveTo(dm.widthPixels * 0.84f, cy)
+                    path.lineTo(dm.widthPixels * 0.16f, cy)
+                }
+                "right" -> {
+                    path.moveTo(dm.widthPixels * 0.16f, cy)
+                    path.lineTo(dm.widthPixels * 0.84f, cy)
+                }
+                else -> {
+                    path.moveTo(cx, dm.heightPixels * 0.72f)
+                    path.lineTo(cx, dm.heightPixels * 0.26f)
+                }
             }
             val stroke = GestureDescription.StrokeDescription(path, 0L, 260L)
             dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)

@@ -1,10 +1,13 @@
 package com.vanie.ai.notification
 
 import android.app.Notification
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.RemoteInput
 import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
+import android.os.Build
 import android.os.Bundle
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -115,12 +118,16 @@ class VanieNotificationService : NotificationListenerService(), TextToSpeech.OnI
         val automationCfg = VanieAutomationConfig(applicationContext)
         val settings = automationCfg.load()
 
-        if (settings.autoReadMessages && isTtsReady) {
-            VanieTtsUtils.speakExpressive(
-                tts,
-                "New $appLabel message from $sender: $bodyText",
-                "VANIE_NOTIF_READ"
-            )
+        if (settings.autoReadMessages && isTtsReady && !isDeviceQuietMode(applicationContext)) {
+            val sig = "${entry.key}|${entry.text}"
+            if (sig != lastSpokenNotificationSig) {
+                lastSpokenNotificationSig = sig
+                VanieTtsUtils.speakExpressive(
+                    tts,
+                    "New $appLabel message from $sender: $bodyText",
+                    "VANIE_NOTIF_READ"
+                )
+            }
         }
 
         if (settings.autoReplyMessages && replyAction != null && isMessagingApp(pkg)) {
@@ -174,6 +181,8 @@ class VanieNotificationService : NotificationListenerService(), TextToSpeech.OnI
         private const val TAG = "VanieNotificationService"
         @Volatile
         private var instance: VanieNotificationService? = null
+        @Volatile
+        private var lastSpokenNotificationSig: String? = null
 
         private val recentMessages = ConcurrentHashMap<String, IncomingNotificationMessage>()
         private val replyHandles = ConcurrentHashMap<String, ReplyableNotificationHandle>()
@@ -181,10 +190,107 @@ class VanieNotificationService : NotificationListenerService(), TextToSpeech.OnI
 
         fun isConnected(): Boolean = instance != null
 
+        fun isDeviceQuietMode(context: Context): Boolean {
+            return try {
+                val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                val ringerQuiet = am != null && am.ringerMode != AudioManager.RINGER_MODE_NORMAL
+                val dndActive = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && nm != null) {
+                    nm.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL
+                } else false
+                ringerQuiet || dndActive
+            } catch (_: Exception) {
+                false
+            }
+        }
+
         fun getRecentMessagesSnapshot(limit: Int = 8): List<IncomingNotificationMessage> {
             return recentMessages.values
                 .sortedByDescending { it.timestampMs }
                 .take(limit)
+        }
+
+        fun getMessageSendersSummary(): String {
+            if (instance == null && recentMessages.isEmpty()) {
+                return "Notification listener is not enabled. Enable it in Settings so VANIE can track incoming messages."
+            }
+            val latest = getRecentMessagesSnapshot(8)
+            if (latest.isNotEmpty()) {
+                val uniqueSenders = latest.distinctBy { "${it.sender.lowercase(Locale.US)}|${it.appName}" }.take(5)
+                val desc = uniqueSenders.joinToString(", ") { "${it.sender} (${it.appName})" }
+                return if (uniqueSenders.size == 1) {
+                    "Latest message is from ${uniqueSenders[0].sender} on ${uniqueSenders[0].appName}."
+                } else {
+                    "Recent messages from ${uniqueSenders.size} senders: $desc."
+                }
+            }
+            val active = try {
+                instance?.activeNotifications?.filter { sbn ->
+                    sbn.packageName != instance?.packageName &&
+                        (sbn.notification.flags and Notification.FLAG_ONGOING_EVENT) == 0
+                }.orEmpty()
+            } catch (_: Exception) {
+                emptyList()
+            }
+            if (active.isEmpty()) {
+                return "No unread messages right now."
+            }
+            val names = active.mapNotNull { sbn ->
+                val title = sbn.notification.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim()
+                val app = resolveFriendlyAppName(sbn.packageName)
+                if (!title.isNullOrBlank()) "$title ($app)" else null
+            }.distinct().take(5)
+            return if (names.isEmpty()) {
+                "You have ${active.size} active notification(s)."
+            } else {
+                "Unread notifications from: ${names.joinToString(", ")}."
+            }
+        }
+
+        fun readMessageForQuery(senderOrAppQuery: String?): String {
+            val cleanQuery = senderOrAppQuery?.trim()?.lowercase(Locale.US).orEmpty()
+            if (cleanQuery.isBlank() || cleanQuery in setOf("latest", "last", "all", "recent")) {
+                return getUnreadNotificationsSummary()
+            }
+            val matches = getRecentMessagesSnapshot(12).filter {
+                it.sender.lowercase(Locale.US).contains(cleanQuery) ||
+                    it.appName.lowercase(Locale.US).contains(cleanQuery)
+            }
+            if (matches.isEmpty()) {
+                return "No recent message found from '$senderOrAppQuery'."
+            }
+            val lines = matches.take(3).map { "• **${it.sender}** (${it.appName}): ${it.text}" }
+            return "**Messages matching '$senderOrAppQuery':**\n${lines.joinToString("\n")}"
+        }
+
+        fun dismissNotifications(senderOrAppQuery: String?): String {
+            val service = instance ?: return "Notification listener is not enabled."
+            val cleanQuery = senderOrAppQuery?.trim()?.lowercase(Locale.US).orEmpty()
+            return try {
+                if (cleanQuery.isBlank() || cleanQuery in setOf("all", "sab", "everything")) {
+                    service.cancelAllNotifications()
+                    recentMessages.clear()
+                    replyHandles.clear()
+                    "Cleared all dismissible notifications."
+                } else {
+                    val toDismiss = recentMessages.values.filter {
+                        it.sender.lowercase(Locale.US).contains(cleanQuery) ||
+                            it.appName.lowercase(Locale.US).contains(cleanQuery)
+                    }
+                    if (toDismiss.isEmpty()) {
+                        "No notification matched '$senderOrAppQuery'."
+                    } else {
+                        toDismiss.forEach { msg ->
+                            runCatching { service.cancelNotification(msg.key) }
+                            recentMessages.remove(msg.key)
+                            replyHandles.remove(msg.key)
+                        }
+                        "Dismissed ${toDismiss.size} notification(s) for '$senderOrAppQuery'."
+                    }
+                }
+            } catch (e: Exception) {
+                "Could not dismiss notifications: ${e.message}"
+            }
         }
 
         fun replyToNotification(senderOrAppQuery: String?, replyText: String): Pair<Boolean, String> {

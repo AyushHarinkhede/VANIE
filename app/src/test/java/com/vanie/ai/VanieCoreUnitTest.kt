@@ -19,7 +19,10 @@ import com.vanie.ai.cloud.CloudProfileData
 import com.vanie.ai.cloud.CloudSyncPayload
 import com.vanie.ai.cloud.VanieGoogleAuthManager
 import com.vanie.ai.cloud.VanieGoogleCloudSyncClient
+import com.vanie.ai.control.AutomationSettingsSnapshot
+import com.vanie.ai.control.DeviceControlStep
 import com.vanie.ai.control.VanieAlarmState
+import com.vanie.ai.control.VanieLiveControlRunner
 import com.vanie.ai.control.VanieStopwatch
 import com.vanie.ai.control.VanieTaskManager
 import com.vanie.ai.control.VanieSystemControlApi
@@ -31,7 +34,11 @@ import com.vanie.ai.nlp.QueryKind
 import com.vanie.ai.nlp.VanieQueryUnderstanding
 import com.vanie.ai.notification.VanieNotificationService
 import com.vanie.ai.python.VaniePythonBridge
+import com.vanie.ai.receiver.CallPhase
+import com.vanie.ai.receiver.VanieCallReceiver
+import com.vanie.ai.service.VanieVoiceService
 import com.vanie.ai.ui.screens.ChatMessage
+import kotlinx.coroutines.runBlocking
 import com.vanie.ai.update.VanieAppUpdater
 import com.vanie.ai.util.VanieChatStorage
 import com.vanie.ai.util.VanieResponseFormatter
@@ -864,5 +871,169 @@ class VanieCoreUnitTest {
         assertEquals("aayush@gmail.com", parsed.email)
         assertEquals("1122334455", parsed.googleSub)
         assertEquals("https://lh3.googleusercontent.com/a/photo=s512-c", parsed.photoUrl)
+    }
+
+    @Test
+    fun silentCallMessageBgControlAndStepPlannerWorkProperly() {
+        // 1. Default automation settings keep calls and messages silent unless asked
+        val defaults = AutomationSettingsSnapshot()
+        assertFalse(defaults.autoAnnounceIncomingCalls)
+        assertFalse(defaults.autoReadMessages)
+
+        assertFalse(
+            "Must stay silent when autoAnnounce is disabled",
+            VanieCallReceiver.shouldAnnounceIncomingCall(
+                autoAnnounceEnabled = false,
+                alreadyAnnounced = false,
+                isRingerMutedOrSilent = false,
+                isRingerSilencedByUser = false
+            )
+        )
+        assertFalse(
+            "Must stay silent when device ringer is muted/silent",
+            VanieCallReceiver.shouldAnnounceIncomingCall(
+                autoAnnounceEnabled = true,
+                alreadyAnnounced = false,
+                isRingerMutedOrSilent = true,
+                isRingerSilencedByUser = false
+            )
+        )
+        assertFalse(
+            "Must not repeat announcement for same call",
+            VanieCallReceiver.shouldAnnounceIncomingCall(
+                autoAnnounceEnabled = true,
+                alreadyAnnounced = true,
+                isRingerMutedOrSilent = false,
+                isRingerSilencedByUser = false
+            )
+        )
+        assertTrue(
+            VanieCallReceiver.shouldAnnounceIncomingCall(
+                autoAnnounceEnabled = true,
+                alreadyAnnounced = false,
+                isRingerMutedOrSilent = false,
+                isRingerSilencedByUser = false
+            )
+        )
+
+        // Caller state summary reflects active incoming call accurately
+        VanieCallReceiver.currentCallPhase = CallPhase.RINGING
+        VanieCallReceiver.lastCallerName = "Rahul"
+        VanieCallReceiver.lastCallerNumber = "+919876543210"
+        val callerSummary = VanieCallReceiver.getCallerInfoSummary()
+        assertTrue(callerSummary.contains("Rahul"))
+        assertTrue(callerSummary.contains("Incoming call"))
+        VanieCallReceiver.currentCallPhase = CallPhase.IDLE
+        VanieCallReceiver.lastCallerName = null
+        VanieCallReceiver.lastCallerNumber = null
+
+        // 2. Wake word detection & stripping for BG voice control
+        assertTrue(VanieVoiceService.containsWakeWord("Hey VANIE pick call"))
+        assertTrue(VanieVoiceService.containsWakeWord("VANIE kiska call hai"))
+        assertEquals("pick call", VanieVoiceService.stripWakeWord("Hey VANIE pick call"))
+        assertEquals("kiska call hai", VanieVoiceService.stripWakeWord("VANIE kiska call hai"))
+        assertEquals("disconnect call", VanieVoiceService.stripWakeWord("Ok vani disconnect call"))
+
+        // 3. New ActionCommand mappings in Python bridge
+        val newTags = mapOf(
+            "CALLER_INFO" to ActionCommand.CALLER_INFO,
+            "MUTE_CALL" to ActionCommand.MUTE_CALL,
+            "UNMUTE_CALL" to ActionCommand.UNMUTE_CALL,
+            "MESSAGE_SENDER_INFO" to ActionCommand.MESSAGE_SENDER_INFO,
+            "DISMISS_NOTIFICATIONS" to ActionCommand.DISMISS_NOTIFICATIONS,
+            "SWIPE_LEFT" to ActionCommand.SWIPE_LEFT,
+            "SWIPE_RIGHT" to ActionCommand.SWIPE_RIGHT,
+            "SPLIT_SCREEN" to ActionCommand.SPLIT_SCREEN,
+            "SCROLL_TO_TAP" to ActionCommand.SCROLL_TO_TAP,
+            "LONG_PRESS_TEXT" to ActionCommand.LONG_PRESS_TEXT,
+            "BG_VOICE_ON" to ActionCommand.BG_VOICE_ON,
+            "BG_VOICE_OFF" to ActionCommand.BG_VOICE_OFF,
+            "STORAGE_INFO" to ActionCommand.STORAGE_INFO,
+            "LIST_INSTALLED_APPS" to ActionCommand.LIST_INSTALLED_APPS,
+            "OPEN_URL" to ActionCommand.OPEN_URL,
+            "WEB_SEARCH" to ActionCommand.WEB_SEARCH,
+            "CLIPBOARD_COPY" to ActionCommand.CLIPBOARD_COPY,
+            "CLIPBOARD_READ" to ActionCommand.CLIPBOARD_READ,
+            "DEVICE_MODE_FOCUS" to ActionCommand.DEVICE_MODE_FOCUS,
+            "DEVICE_MODE_SLEEP" to ActionCommand.DEVICE_MODE_SLEEP,
+            "DEVICE_MODE_DRIVING" to ActionCommand.DEVICE_MODE_DRIVING,
+            "DEVICE_MODE_MEETING" to ActionCommand.DEVICE_MODE_MEETING
+        )
+        newTags.forEach { (tag, expected) ->
+            assertEquals(expected, VaniePythonBridge.resolveExactActionTag(tag))
+        }
+
+        // 4. Query understanding never hijacks call/message identity queries to Wikipedia
+        assertEquals(QueryKind.DEVICE_OR_UTILITY, VanieQueryUnderstanding.analyze("kiska call hai?").queryKind)
+        assertEquals(QueryKind.DEVICE_OR_UTILITY, VanieQueryUnderstanding.analyze("who is calling?").queryKind)
+        assertEquals(QueryKind.DEVICE_OR_UTILITY, VanieQueryUnderstanding.analyze("kiska message hai?").queryKind)
+        assertEquals(QueryKind.DEVICE_OR_UTILITY, VanieQueryUnderstanding.analyze("whose message is this?").queryKind)
+        assertEquals(QueryKind.DEVICE_OR_UTILITY, VanieQueryUnderstanding.analyze("mute call").queryKind)
+        assertEquals(QueryKind.DEVICE_OR_UTILITY, VanieQueryUnderstanding.analyze("pick call").queryKind)
+        assertEquals(QueryKind.DEVICE_OR_UTILITY, VanieQueryUnderstanding.analyze("disconnect call").queryKind)
+        assertEquals(QueryKind.DEVICE_OR_UTILITY, VanieQueryUnderstanding.analyze("enable background voice").queryKind)
+        assertEquals(QueryKind.DEVICE_OR_UTILITY, VanieQueryUnderstanding.analyze("activate focus mode").queryKind)
+        assertEquals(QueryKind.DEVICE_OR_UTILITY, VanieQueryUnderstanding.analyze("storage info").queryKind)
+
+        // 5. Multi-step JSON parsing & live step-by-step execution runner
+        val multiStepJson = """
+            {
+              "reply": "Activating quiet workflow.",
+              "action": "NONE",
+              "steps": [
+                {"action": "DND_ON"},
+                {"action": "BRIGHTNESS", "target": "25"},
+                {"action": "VOLUME_MUTE"}
+              ]
+            }
+        """.trimIndent()
+        val aiMulti = VanieOnlineApiClient.parseStructuredAiResponse(multiStepJson)
+        assertTrue(aiMulti.success)
+        assertEquals(3, aiMulti.steps.size)
+        assertEquals("DND_ON", aiMulti.steps[0].action)
+        assertEquals("25", aiMulti.steps[1].target)
+
+        // Compound command splitting preserves messaging bodies while splitting multi-action chains
+        val compound = VanieLiveControlRunner.buildCompoundPlan("turn on torch and set brightness 40") { seg ->
+            if (seg.contains("torch")) NlpResult("torch_on", 0.95f, "neutral", 0.5f, "ok", ActionCommand.TORCH_ON)
+            else if (seg.contains("brightness")) NlpResult("brightness", 0.95f, "neutral", 0.5f, "ok", ActionCommand.BRIGHTNESS, "40")
+            else NlpResult("general", 0.3f, "neutral", 0.5f, "")
+        }
+        assertNotNull(compound)
+        assertEquals(2, compound!!.size)
+        assertEquals("TORCH_ON", compound[0].action)
+        assertEquals("BRIGHTNESS", compound[1].action)
+
+        val focusSteps = VanieLiveControlRunner.buildRoutineSteps(ActionCommand.DEVICE_MODE_FOCUS)
+        assertEquals(3, focusSteps.size)
+
+        val executed = runBlocking {
+            VanieLiveControlRunner.executePlan(
+                steps = listOf(
+                    DeviceControlStep("DND_ON", delayAfterMs = 120L),
+                    DeviceControlStep("WAIT_MS", target = "150", delayAfterMs = 120L),
+                    DeviceControlStep("VOLUME_MUTE", delayAfterMs = 120L)
+                ),
+                stepExecutor = { s -> true to "Ran ${s.action}" }
+            )
+        }
+        assertTrue(executed.contains("3/3 completed"))
+        assertTrue(executed.contains("Ran DND_ON"))
+
+        // 6. Live Tech Headlines route & HackerNews parser
+        assertEquals(
+            ApiRouteCategory.TECH_NEWS,
+            VanieAgentOrchestrator.classifyApiRoute("Summarize trending tech news from today", "general")
+        )
+        val hnJson = """
+            {"hits":[
+              {"title":"Kotlin Multiplatform 2.1 Released","points":420},
+              {"title":"Local AI Agents on Android","points":315}
+            ]}
+        """.trimIndent()
+        val parsedNews = ToolerApiSuite.parseHackerNewsHeadlines(hnJson)
+        assertNotNull(parsedNews)
+        assertTrue(parsedNews!!.contains("Kotlin Multiplatform 2.1 Released"))
+        assertTrue(parsedNews.contains("420 pts"))
     }
 }

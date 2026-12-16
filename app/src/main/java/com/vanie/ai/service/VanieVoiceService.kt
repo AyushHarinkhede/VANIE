@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -18,17 +19,34 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import com.vanie.ai.MainActivity
 import com.vanie.ai.R
+import com.vanie.ai.api.ToolerApiSuite
+import com.vanie.ai.api.VanieApiConfig
+import com.vanie.ai.api.VanieOnlineApiClient
+import com.vanie.ai.brain.VanieAgentOrchestrator
+import com.vanie.ai.brain.VanieSelfLearningEngine
+import com.vanie.ai.control.DeviceControlStep
+import com.vanie.ai.control.VanieAutomationConfig
 import com.vanie.ai.control.VanieDeviceController
+import com.vanie.ai.control.VanieLiveControlRunner
+import com.vanie.ai.control.VanieSystemControlApi
 import com.vanie.ai.nlp.ActionCommand
 import com.vanie.ai.nlp.VanieNlpEngine
-import com.vanie.ai.receiver.VanieCallReceiver
+import com.vanie.ai.python.VaniePythonBridge
 import com.vanie.ai.telephony.VanieTelephonyController
 import com.vanie.ai.util.VanieTtsUtils
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 class VanieVoiceService : Service(), RecognitionListener, TextToSpeech.OnInitListener {
@@ -40,25 +58,49 @@ class VanieVoiceService : Service(), RecognitionListener, TextToSpeech.OnInitLis
         private const val PREFS_NAME = "VANIE_SETTINGS"
         private const val KEY_VOICE_ENABLED = "voice_wake_word_enabled"
 
+        const val ACTION_CALL_STATE_CHANGED = "com.vanie.ai.action.BG_CALL_STATE_CHANGED"
+        const val ACTION_STOP_SERVICE = "com.vanie.ai.action.BG_VOICE_STOP"
+        const val EXTRA_IS_RINGING = "extra_is_ringing"
+        const val EXTRA_IS_OFFHOOK = "extra_is_offhook"
+
         @Volatile
         var isForegroundUiListening = false
+        @Volatile
+        var isServiceRunning = false
+        @Volatile
+        var isCallRingingNow = false
+        @Volatile
+        var isCallActiveNow = false
+
+        private val wakeWordRegex = Regex(
+            "(?i)(?:\\b(?:hey|ok|okay|hi|hello)\\s+)?\\b(?:vanie|vani|vanni|vanee)\\b"
+        )
+
+        fun containsWakeWord(spoken: String): Boolean = wakeWordRegex.containsMatchIn(spoken)
+
+        fun stripWakeWord(spoken: String): String {
+            return wakeWordRegex.replace(spoken, " ")
+                .replace(Regex("\\s+"), " ")
+                .trim(' ', ',', '.', '?', '!')
+        }
 
         fun setVoiceEnabled(context: Context, enabled: Boolean) {
-            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val appCtx = context.applicationContext
+            val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             prefs.edit().putBoolean(KEY_VOICE_ENABLED, enabled).apply()
-            val intent = Intent(context, VanieVoiceService::class.java)
+            val intent = Intent(appCtx, VanieVoiceService::class.java)
             if (enabled) {
                 val hasAudioPermission = ContextCompat.checkSelfPermission(
-                    context,
+                    appCtx,
                     Manifest.permission.RECORD_AUDIO
                 ) == PackageManager.PERMISSION_GRANTED
 
                 if (hasAudioPermission) {
                     try {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                            context.startForegroundService(intent)
+                            appCtx.startForegroundService(intent)
                         } else {
-                            context.startService(intent)
+                            appCtx.startService(intent)
                         }
                     } catch (e: Exception) {
                         Log.e(TAG, "Error starting voice service: ${e.message}", e)
@@ -66,7 +108,7 @@ class VanieVoiceService : Service(), RecognitionListener, TextToSpeech.OnInitLis
                 }
             } else {
                 try {
-                    context.stopService(intent)
+                    appCtx.stopService(intent)
                 } catch (e: Exception) {
                     Log.e(TAG, "Error stopping voice service: ${e.message}", e)
                 }
@@ -74,23 +116,73 @@ class VanieVoiceService : Service(), RecognitionListener, TextToSpeech.OnInitLis
         }
 
         fun isVoiceEnabled(context: Context): Boolean {
-            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            return prefs.getBoolean(KEY_VOICE_ENABLED, false)
+            val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val legacyEnabled = prefs.getBoolean(KEY_VOICE_ENABLED, false)
+            val cfgEnabled = VanieAutomationConfig(context.applicationContext).load().bgVoiceControlEnabled
+            return legacyEnabled || cfgEnabled
+        }
+
+        fun onCallStateChanged(context: Context, isRinging: Boolean, isOffhook: Boolean) {
+            isCallRingingNow = isRinging
+            isCallActiveNow = isOffhook
+            val appCtx = context.applicationContext
+            if (!isServiceRunning && !isVoiceEnabled(appCtx)) return
+            val hasAudio = ContextCompat.checkSelfPermission(
+                appCtx,
+                Manifest.permission.RECORD_AUDIO
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!hasAudio) return
+
+            val intent = Intent(appCtx, VanieVoiceService::class.java).apply {
+                action = ACTION_CALL_STATE_CHANGED
+                putExtra(EXTRA_IS_RINGING, isRinging)
+                putExtra(EXTRA_IS_OFFHOOK, isOffhook)
+            }
+            try {
+                if (isServiceRunning) {
+                    appCtx.startService(intent)
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    appCtx.startForegroundService(intent)
+                } else {
+                    appCtx.startService(intent)
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not wake voice service on call state change: ${e.message}")
+            }
         }
     }
 
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var speechRecognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
+    @Volatile
+    private var isTtsReady = false
+    @Volatile
+    private var isTtsSpeaking = false
+
     private lateinit var nlpEngine: VanieNlpEngine
     private lateinit var deviceController: VanieDeviceController
     private lateinit var telephonyController: VanieTelephonyController
-    private val callReceiver = VanieCallReceiver()
+    private lateinit var automationConfig: VanieAutomationConfig
+    private lateinit var systemControlApi: VanieSystemControlApi
+    private lateinit var apiConfig: VanieApiConfig
+    private lateinit var onlineApiClient: VanieOnlineApiClient
+    private lateinit var agentOrchestrator: VanieAgentOrchestrator
+
     private val mainHandler = Handler(Looper.getMainLooper())
     @Volatile
     private var isDestroyed = false
     private var consecutiveHardErrors = 0
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP_SERVICE) {
+            VanieAutomationConfig(this).update { it.copy(bgVoiceControlEnabled = false) }
+            getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+                .putBoolean(KEY_VOICE_ENABLED, false).apply()
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
         val hasAudioPermission = ContextCompat.checkSelfPermission(
             this,
             Manifest.permission.RECORD_AUDIO
@@ -100,7 +192,17 @@ class VanieVoiceService : Service(), RecognitionListener, TextToSpeech.OnInitLis
             stopSelf()
             return START_NOT_STICKY
         }
-        return START_NOT_STICKY
+
+        if (intent?.action == ACTION_CALL_STATE_CHANGED) {
+            isCallRingingNow = intent.getBooleanExtra(EXTRA_IS_RINGING, isCallRingingNow)
+            isCallActiveNow = intent.getBooleanExtra(EXTRA_IS_OFFHOOK, isCallActiveNow)
+            consecutiveHardErrors = 0
+            updateForegroundNotification(defaultStatusText())
+            if (isCallRingingNow && !isForegroundUiListening && !isTtsSpeaking) {
+                scheduleRetryListening(120L)
+            }
+        }
+        return START_STICKY
     }
 
     override fun onCreate() {
@@ -112,8 +214,8 @@ class VanieVoiceService : Service(), RecognitionListener, TextToSpeech.OnInitLis
             ) == PackageManager.PERMISSION_GRANTED
 
             createNotificationChannel()
+            val notification = buildForegroundNotification(defaultStatusText())
 
-            val notification = buildForegroundNotification()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 if (hasAudioPermission) {
                     ServiceCompat.startForeground(
@@ -131,9 +233,19 @@ class VanieVoiceService : Service(), RecognitionListener, TextToSpeech.OnInitLis
                 startForeground(NOTIFICATION_ID, notification)
             }
 
+            isServiceRunning = true
             nlpEngine = VanieNlpEngine(this)
             deviceController = VanieDeviceController(this)
             telephonyController = VanieTelephonyController(this)
+            automationConfig = VanieAutomationConfig(this)
+            systemControlApi = VanieSystemControlApi(this, deviceController, telephonyController, automationConfig)
+            apiConfig = VanieApiConfig(this)
+            onlineApiClient = VanieOnlineApiClient(this)
+            agentOrchestrator = VanieAgentOrchestrator(
+                onlineClient = onlineApiClient,
+                toolerApis = ToolerApiSuite(this),
+                learningEngine = VanieSelfLearningEngine(this)
+            )
 
             try {
                 tts = TextToSpeech(this, this)
@@ -146,14 +258,23 @@ class VanieVoiceService : Service(), RecognitionListener, TextToSpeech.OnInitLis
             }
         } catch (e: Exception) {
             Log.e(TAG, "Exception in VanieVoiceService.onCreate: ${e.message}", e)
+            isServiceRunning = false
             stopSelf()
+        }
+    }
+
+    private fun defaultStatusText(): String {
+        return when {
+            isCallRingingNow -> "Call incoming — say 'VANIE pick / disconnect / mute / kiska call'"
+            isCallActiveNow -> "In call — say 'VANIE mute / unmute / speaker / disconnect'"
+            else -> "BG Live Control active — say 'VANIE' + any command"
         }
     }
 
     private fun startListening() {
         if (isDestroyed || !isVoiceEnabled(this)) return
-        if (isForegroundUiListening) {
-            scheduleRetryListening(2000L)
+        if (isForegroundUiListening || isTtsSpeaking) {
+            scheduleRetryListening(900L)
             return
         }
 
@@ -161,11 +282,7 @@ class VanieVoiceService : Service(), RecognitionListener, TextToSpeech.OnInitLis
             this,
             Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
-
-        if (!hasAudioPermission) {
-            Log.w(TAG, "Cannot start listening: RECORD_AUDIO permission not granted")
-            return
-        }
+        if (!hasAudioPermission) return
 
         try {
             if (SpeechRecognizer.isRecognitionAvailable(this)) {
@@ -173,18 +290,21 @@ class VanieVoiceService : Service(), RecognitionListener, TextToSpeech.OnInitLis
                 speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this)
                 speechRecognizer?.setRecognitionListener(this)
 
+                val silenceMs = if (isCallRingingNow) 950L else 1450L
                 val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
                     putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                    putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
                     putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, silenceMs)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 750L)
                 }
-
                 speechRecognizer?.startListening(intent)
             }
         } catch (e: Exception) {
             Log.e(TAG, "SpeechRecognizer startListening failed: ${e.message}", e)
-            scheduleRetryListening(3000L)
+            scheduleRetryListening(2500L)
         }
     }
 
@@ -202,64 +322,156 @@ class VanieVoiceService : Service(), RecognitionListener, TextToSpeech.OnInitLis
         consecutiveHardErrors = 0
         val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
         if (!matches.isNullOrEmpty()) {
-            val spokenText = matches[0]
-            Log.d(TAG, "Spoken text: $spokenText")
-            handleSpokenCommand(spokenText)
+            val spoken = matches.firstOrNull { containsWakeWord(it) } ?: matches[0]
+            Log.d(TAG, "BG spoken text: $spoken")
+            handleSpokenCommand(spoken)
         }
-        if (isVoiceEnabled(this)) {
-            scheduleRetryListening(1500L)
+        if (isVoiceEnabled(this) && !isTtsSpeaking) {
+            scheduleRetryListening(if (isCallRingingNow) 350L else 950L)
         }
     }
 
     private fun handleSpokenCommand(input: String) {
-        val lower = input.lowercase()
-        if (lower.contains("hey vanie") || lower.contains("hello vanie") || lower.contains("vanie")) {
-            val cleanCommand = lower.replace("hey vanie", "").replace("hello vanie", "").replace("vanie", "").trim()
-            if (cleanCommand.isEmpty()) {
-                speakOut("Yes, I am listening!")
-                return
-            }
+        if (!containsWakeWord(input)) return
 
-            val result = nlpEngine.processMessage(cleanCommand)
-            executeAction(result.actionCommand, result.targetName, result.messageBody)
-            speakOut(result.responseText)
+        val cleanCommand = stripWakeWord(input)
+        if (cleanCommand.isEmpty()) {
+            speakOut("Yes, VANIE is ready.")
+            return
         }
-    }
 
-    private fun executeAction(action: ActionCommand, targetName: String?, messageBody: String?) {
-        try {
-            when (action) {
-                ActionCommand.TORCH_ON -> deviceController.setTorchMode(true)
-                ActionCommand.TORCH_OFF -> deviceController.setTorchMode(false)
-                ActionCommand.WIFI_ON, ActionCommand.WIFI_OFF -> deviceController.openWifiSettings()
-                ActionCommand.BLUETOOTH_ON, ActionCommand.BLUETOOTH_OFF -> deviceController.openBluetoothSettings()
-                ActionCommand.DND_ON -> deviceController.setDoNotDisturb(true)
-                ActionCommand.DND_OFF -> deviceController.setDoNotDisturb(false)
-                ActionCommand.MODE_SILENT -> deviceController.setRingerMode(android.media.AudioManager.RINGER_MODE_SILENT)
-                ActionCommand.MODE_VIBRATE -> deviceController.setRingerMode(android.media.AudioManager.RINGER_MODE_VIBRATE)
-                ActionCommand.MODE_RING -> deviceController.setRingerMode(android.media.AudioManager.RINGER_MODE_NORMAL)
-                ActionCommand.MAKE_CALL -> telephonyController.makeCall(targetName)
-                ActionCommand.SEND_SMS -> telephonyController.sendSms(targetName, messageBody)
-                ActionCommand.SEND_WHATSAPP -> telephonyController.sendWhatsAppMessage(targetName, messageBody)
-                ActionCommand.ANSWER_CALL -> callReceiver.answerCall(this)
-                ActionCommand.REJECT_CALL -> callReceiver.cutCall(this)
-                else -> {}
+        serviceScope.launch {
+            try {
+                // 1. Compound step-by-step live device plan (offline instant)
+                val compoundSteps = VanieLiveControlRunner.buildCompoundPlan(cleanCommand) { seg ->
+                    nlpEngine.processMessage(seg)
+                }
+                if (compoundSteps != null) {
+                    val report = systemControlApi.executeStepPlan(compoundSteps) { prog ->
+                        updateForegroundNotification("Step ${prog.stepIndex}/${prog.totalSteps}: ${prog.currentLabel}")
+                    }
+                    updateForegroundNotification(defaultStatusText())
+                    val spokenSummary = "Completed ${compoundSteps.size} live steps."
+                    automationConfig.recordEvent("bg_live_plan", "$cleanCommand -> ${compoundSteps.size} steps")
+                    speakOut(spokenSummary)
+                    Log.d(TAG, report)
+                    return@launch
+                }
+
+                // 2. Direct offline NLU device/call/message command
+                val offlineResult = nlpEngine.processMessage(cleanCommand)
+                if (offlineResult.actionCommand != ActionCommand.NONE) {
+                    val execFeedback = withContext(Dispatchers.Main) {
+                        systemControlApi.executeAction(
+                            offlineResult.actionCommand,
+                            offlineResult.targetName,
+                            offlineResult.messageBody
+                        )
+                    } ?: offlineResult.responseText
+
+                    automationConfig.recordEvent("bg_voice", "$cleanCommand -> $execFeedback")
+                    updateForegroundNotification(defaultStatusText())
+
+                    // Keep quiet when user asked VANIE to mute the incoming call ringer
+                    if (offlineResult.actionCommand == ActionCommand.MUTE_CALL && isCallRingingNow) {
+                        return@launch
+                    }
+                    speakOut(execFeedback)
+                    return@launch
+                }
+
+                // 3. Fallback to AI Agent Orchestrator (supports online AI multi-step plans + tools)
+                val settings = apiConfig.load()
+                val hasNet = onlineApiClient.isNetworkAvailable()
+                val deviceCtx = "Battery ${deviceController.getBatteryPercentage()}%, Audio ${deviceController.getRingerModeName()}"
+                val resolution = agentOrchestrator.processQuery(
+                    query = cleanCommand,
+                    offlineNlp = offlineResult,
+                    settings = settings,
+                    hasInternet = hasNet,
+                    history = emptyList(),
+                    deviceContextSummary = deviceCtx,
+                    nluActionResolver = { desc -> nlpEngine.processMessage(desc).actionCommand }
+                )
+
+                val replyToSpeak = if (resolution.plannedSteps.isNotEmpty()) {
+                    val steps = resolution.plannedSteps.map {
+                        DeviceControlStep(it.action, it.target, it.message)
+                    }
+                    systemControlApi.executeStepPlan(steps) { prog ->
+                        updateForegroundNotification("Step ${prog.stepIndex}/${prog.totalSteps}: ${prog.currentLabel}")
+                    }
+                    updateForegroundNotification(defaultStatusText())
+                    resolution.responseText.ifBlank { "Executed ${steps.size} live steps." }
+                } else if (resolution.actionCommand != ActionCommand.NONE) {
+                    withContext(Dispatchers.Main) {
+                        systemControlApi.executeAction(
+                            resolution.actionCommand,
+                            resolution.targetName,
+                            resolution.messageBody
+                        )
+                    } ?: resolution.responseText
+                } else {
+                    resolution.responseText
+                }
+
+                automationConfig.recordEvent("bg_voice_ai", "$cleanCommand -> ${replyToSpeak.take(80)}")
+                speakOut(replyToSpeak)
+            } catch (e: Exception) {
+                Log.e(TAG, "BG voice execution error: ${e.message}", e)
+                updateForegroundNotification(defaultStatusText())
             }
-        } catch (e: Exception) {
-            Log.e(TAG, "Error executing action $action: ${e.message}", e)
         }
     }
 
     private fun speakOut(text: String) {
-        VanieTtsUtils.speakExpressive(tts, text, "VANIE_SPEECH")
+        val clean = VanieTtsUtils.cleanTextForTts(text)
+        if (clean.isBlank() || !isTtsReady) return
+        isTtsSpeaking = true
+        mainHandler.post {
+            try {
+                speechRecognizer?.cancel()
+            } catch (_: Exception) {
+            }
+            VanieTtsUtils.speakExpressive(tts, clean, "VANIE_BG_SPEECH")
+        }
     }
 
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
+            isTtsReady = true
             try {
-                tts?.language = Locale.US
+                val res = tts?.setLanguage(Locale.US)
+                if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    tts?.language = Locale.getDefault()
+                }
+                tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) {
+                        isTtsSpeaking = true
+                    }
+
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(utteranceId: String?) {
+                        isTtsSpeaking = false
+                        scheduleRetryListening(350L)
+                    }
+
+                    override fun onError(utteranceId: String?, errorCode: Int) {
+                        isTtsSpeaking = false
+                        scheduleRetryListening(350L)
+                    }
+
+                    override fun onDone(utteranceId: String?) {
+                        mainHandler.postDelayed({
+                            if (tts?.isSpeaking != true) {
+                                isTtsSpeaking = false
+                                scheduleRetryListening(if (isCallRingingNow) 220L else 550L)
+                            }
+                        }, 220L)
+                    }
+                })
             } catch (e: Exception) {
-                Log.e(TAG, "TTS setLanguage error: ${e.message}", e)
+                Log.e(TAG, "TTS setup error: ${e.message}", e)
             }
         }
     }
@@ -268,7 +480,7 @@ class VanieVoiceService : Service(), RecognitionListener, TextToSpeech.OnInitLis
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "VANIE Voice Service",
+                "VANIE Background Live Control",
                 NotificationManager.IMPORTANCE_LOW
             )
             val manager = getSystemService(NotificationManager::class.java)
@@ -276,11 +488,36 @@ class VanieVoiceService : Service(), RecognitionListener, TextToSpeech.OnInitLis
         }
     }
 
-    private fun buildForegroundNotification(): Notification {
+    private fun updateForegroundNotification(statusText: String) {
+        try {
+            val nm = getSystemService(NotificationManager::class.java)
+            nm?.notify(NOTIFICATION_ID, buildForegroundNotification(statusText))
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun buildForegroundNotification(statusText: String): Notification {
+        val openAppIntent = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val stopIntent = PendingIntent.getService(
+            this,
+            1,
+            Intent(this, VanieVoiceService::class.java).apply { action = ACTION_STOP_SERVICE },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("VANIE Voice Assistant")
-            .setContentText("Listening offline for Hey VANIE...")
+            .setContentTitle("VANIE Live Device Control")
+            .setContentText(statusText)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(statusText))
             .setSmallIcon(R.drawable.ic_vanie_notification)
+            .setContentIntent(openAppIntent)
+            .addAction(0, "Pause BG", stopIntent)
             .setOngoing(true)
             .build()
     }
@@ -297,15 +534,12 @@ class VanieVoiceService : Service(), RecognitionListener, TextToSpeech.OnInitLis
             }
             SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
                 consecutiveHardErrors = 0
-                scheduleRetryListening(1500L)
+                scheduleRetryListening(if (isCallRingingNow) 300L else 950L)
             }
             else -> {
-                consecutiveHardErrors++
-                if (consecutiveHardErrors >= 5) {
-                    Log.w(TAG, "Too many SpeechRecognizer errors ($error); pausing retries.")
-                    return
-                }
-                scheduleRetryListening(3000L * consecutiveHardErrors)
+                consecutiveHardErrors = (consecutiveHardErrors + 1).coerceAtMost(6)
+                val backoffMs = (1800L * consecutiveHardErrors).coerceAtMost(12_000L)
+                scheduleRetryListening(backoffMs)
             }
         }
     }
@@ -320,6 +554,8 @@ class VanieVoiceService : Service(), RecognitionListener, TextToSpeech.OnInitLis
 
     override fun onDestroy() {
         isDestroyed = true
+        isServiceRunning = false
+        isTtsSpeaking = false
         mainHandler.removeCallbacksAndMessages(null)
         try {
             speechRecognizer?.destroy()
@@ -332,6 +568,7 @@ class VanieVoiceService : Service(), RecognitionListener, TextToSpeech.OnInitLis
         } catch (e: Exception) {
             Log.e(TAG, "Error shutting down TTS: ${e.message}", e)
         }
+        serviceScope.cancel()
         super.onDestroy()
     }
 }

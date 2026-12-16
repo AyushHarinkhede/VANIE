@@ -17,14 +17,15 @@ data class StarterSuggestion(
 object VanieSuggestionEngine {
 
     private val baseSuggestions = listOf(
-        // Device & Automation
-        StarterSuggestion("dev_flashlight", "device", "bolt", "Turn on flashlight & check battery status"),
+        // Device Control & Live Step-by-Step Automation
+        StarterSuggestion("dev_flashlight", "device", "bolt", "Turn on flashlight and check battery status"),
+        StarterSuggestion("dev_focus", "device", "devices", "Activate focus mode: DND on, brightness 45%, mute media"),
         StarterSuggestion("dev_wifi", "device", "devices", "Check Wi-Fi & network signal status"),
-        StarterSuggestion("dev_notif", "device", "notifications", "Read my unread notifications aloud"),
+        StarterSuggestion("dev_notif", "device", "notifications", "Check who messaged me recently"),
         StarterSuggestion("dev_sys_report", "device", "devices", "Run full device & architecture report"),
-        StarterSuggestion("dev_bright_dnd", "device", "bolt", "Set brightness to 45% and turn on DND"),
-        StarterSuggestion("dev_auto_reply", "device", "notifications", "Turn on auto-reply for incoming messages"),
-        StarterSuggestion("dev_music_next", "device", "bolt", "Pause music & enable speakerphone"),
+        StarterSuggestion("dev_bright_dnd", "device", "bolt", "Set brightness to 40% and turn on DND"),
+        StarterSuggestion("dev_storage", "device", "devices", "Check free storage and RAM memory"),
+        StarterSuggestion("dev_bg_voice", "device", "notifications", "Turn on background voice control"),
 
         // Live Utilities
         StarterSuggestion("util_fx", "utility", "explore", "Convert 100 USD to INR right now"),
@@ -33,6 +34,7 @@ object VanieSuggestionEngine {
         StarterSuggestion("util_timer", "utility", "timer", "Set a 15 minute focus timer"),
         StarterSuggestion("util_task", "utility", "timer", "Show my pending tasks list"),
         StarterSuggestion("util_weather_in", "utility", "cloud", "Check today's weather & AQI in Delhi"),
+        StarterSuggestion("util_tech_news", "utility", "explore", "Summarize trending tech news from today"),
 
         // Learning & Ideas
         StarterSuggestion("learn_quantum", "learning", "psychology", "Explain quantum computing in simple words"),

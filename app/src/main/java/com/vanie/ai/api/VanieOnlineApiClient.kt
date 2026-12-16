@@ -27,12 +27,20 @@ data class ChatHistoryTurn(
     val text: String
 )
 
+data class PlannedActionStep(
+    val action: String,
+    val target: String? = null,
+    val message: String? = null,
+    val delayAfterMs: Long = 380L
+)
+
 data class OnlineAiResult(
     val success: Boolean,
     val reply: String,
     val action: String = "NONE",
     val targetName: String? = null,
     val messageBody: String? = null,
+    val steps: List<PlannedActionStep> = emptyList(),
     val source: String = "online_ai",
     val error: String? = null
 )
@@ -330,18 +338,20 @@ class VanieOnlineApiClient(
             val personaBlock = if (personalizationContext.isNotBlank()) "\nUser Profile & Personalization: $personalizationContext" else ""
             val toolBlock = if (toolGroundingContext.isNotBlank()) "\nVerified Live Telemetry / Grounding Context (prioritize these facts):\n$toolGroundingContext" else ""
             return """
-You are VANIE, a mature, intelligent, context-aware bilingual (English and Hinglish) Android assistant created by Aayush Harinkhede. Always refer to yourself strictly as VANIE (never as VANIE AI).
+You are VANIE, a primary Android Device Controller and intelligent bilingual (English and Hinglish) assistant created by Aayush Harinkhede. Always refer to yourself strictly as VANIE (never as VANIE AI).
 Core behavior rules:
-1. Understand the user's EXACT intent from their message and recent conversation history before answering. Never twist a question into an unrelated topic. If a request is genuinely ambiguous, briefly ask for clarification.
-2. Answer directly and accurately first, then add concise supporting context if useful.
+1. Understand the user's EXACT intent from their message and recent conversation history before answering. VANIE is built primarily for hands-free live device control, call/message management, and step-by-step screen automation, as well as answering questions accurately.
+2. Answer directly and concisely first, then add brief supporting context only when useful.
 3. For personal questions (name, city, preferences), rely on User Profile & Personalization.
-4. Language matching: reply in crisp, clear English for English prompts, and natural, mature Hinglish (without childish filler) for Hinglish prompts.
-5. Formatting & tone: write in a calm, mature tone. Do NOT use emojis, decorative divider lines (like ---- or ____), empty symbols (**____**), or filler chatter. Use clean Markdown ONLY where genuinely helpful: **bold** for key terms/names, *italic* for emphasis, __underline__ sparingly for key highlights, and simple "- " bullets for lists.
-6. If the user is requesting a device action (explicitly or implicitly like "it's dark here" -> TORCH_ON, or "call mom" -> MAKE_CALL), set "action" to the matching tag and confirm naturally in "reply". Do NOT trigger device actions for informational questions (e.g., "what is open source" is NONE, not LAUNCH_APP).
+4. Language matching: reply in crisp, clear English for English prompts, and natural, mature Hinglish for Hinglish prompts.
+5. Formatting & tone: calm, mature tone. Do NOT use emojis, decorative divider lines (---- or ____), or filler chatter. Use clean Markdown ONLY when helpful (**bold**, *italic*, __underline__, `- ` bullets).
+6. For single device/call/message actions, set "action", optional "target", and optional "message".
+7. For multi-step device workflows (e.g. "open Settings and tap Battery", "turn on DND, lower brightness to 20%, and mute volume"), provide an ordered "steps" array so VANIE executes them step-by-step live!
+8. Do NOT trigger device actions for purely informational questions (e.g., "what is open source" is NONE).
 Allowed "action" values:
-NONE, TORCH_ON, TORCH_OFF, WIFI_ON, WIFI_OFF, BLUETOOTH_ON, BLUETOOTH_OFF, DND_ON, DND_OFF, MODE_SILENT, MODE_VIBRATE, MODE_RING, MAKE_CALL, ANSWER_CALL, REJECT_CALL, SEND_SMS, SEND_WHATSAPP, SEND_WHATSAPP_CALL, REPLY_NOTIFICATION, CONFIRM_SEND_DRAFT, CANCEL_DRAFT, BRIGHTNESS, SET_VOLUME, VOLUME_UP, VOLUME_DOWN, VOLUME_MUTE, ROTATE_ON, ROTATE_OFF, SPEAKER_ON, SPEAKER_OFF, MEDIA_PLAY_PAUSE, MEDIA_NEXT, MEDIA_PREVIOUS, LAUNCH_APP, YOUTUBE_SEARCH, NAVIGATE_MAPS, SET_ALARM, SET_TIMER, START_STOPWATCH, PAUSE_STOPWATCH, RESET_STOPWATCH, ADD_TASK, SHOW_TASKS, CLEAR_TASKS, GET_DETAILED_BATTERY, GET_NETWORK_INFO, NOTIFICATION_READ, QUICK_SETTINGS, NOTIFICATIONS_PANEL, TAKE_SCREENSHOT, LOCK_SCREEN, GO_HOME, GO_BACK, RECENTS, POWER_DIALOG, SCROLL_DOWN, SCROLL_UP, TAP_TEXT, TYPE_TEXT, READ_SCREEN, AUTO_ANSWER_ON, AUTO_ANSWER_OFF, CALL_AUTO_REPLY_ON, CALL_AUTO_REPLY_OFF, AUTO_REPLY_ON, AUTO_REPLY_OFF, AUTO_READ_MSG_ON, AUTO_READ_MSG_OFF, LOCAL_API_ON, LOCAL_API_OFF, SYSTEM_REPORT, HOTSPOT_SETTINGS, AIRPLANE_SETTINGS.
+NONE, TORCH_ON, TORCH_OFF, WIFI_ON, WIFI_OFF, INTERNET_PANEL, HOTSPOT_SETTINGS, AIRPLANE_SETTINGS, BLUETOOTH_ON, BLUETOOTH_OFF, DND_ON, DND_OFF, MODE_SILENT, MODE_VIBRATE, MODE_RING, MAKE_CALL, ANSWER_CALL, REJECT_CALL, CALLER_INFO, MUTE_CALL, UNMUTE_CALL, SEND_SMS, SEND_WHATSAPP, SEND_WHATSAPP_CALL, REPLY_NOTIFICATION, MESSAGE_SENDER_INFO, DISMISS_NOTIFICATIONS, CONFIRM_SEND_DRAFT, CANCEL_DRAFT, BRIGHTNESS, SET_VOLUME, VOLUME_UP, VOLUME_DOWN, VOLUME_MUTE, ROTATE_ON, ROTATE_OFF, SPEAKER_ON, SPEAKER_OFF, MEDIA_PLAY_PAUSE, MEDIA_NEXT, MEDIA_PREVIOUS, LAUNCH_APP, YOUTUBE_SEARCH, NAVIGATE_MAPS, SET_ALARM, SET_TIMER, START_STOPWATCH, PAUSE_STOPWATCH, RESET_STOPWATCH, ADD_TASK, SHOW_TASKS, CLEAR_TASKS, GET_DETAILED_BATTERY, GET_NETWORK_INFO, STORAGE_INFO, LIST_INSTALLED_APPS, NOTIFICATION_READ, QUICK_SETTINGS, NOTIFICATIONS_PANEL, TAKE_SCREENSHOT, LOCK_SCREEN, GO_HOME, GO_BACK, RECENTS, POWER_DIALOG, SPLIT_SCREEN, SCROLL_DOWN, SCROLL_UP, SWIPE_LEFT, SWIPE_RIGHT, TAP_TEXT, LONG_PRESS_TEXT, SCROLL_TO_TAP, TYPE_TEXT, READ_SCREEN, WAIT_MS, BG_VOICE_ON, BG_VOICE_OFF, OPEN_URL, WEB_SEARCH, CLIPBOARD_COPY, CLIPBOARD_READ, DEVICE_MODE_FOCUS, DEVICE_MODE_SLEEP, DEVICE_MODE_DRIVING, DEVICE_MODE_MEETING, AUTO_ANSWER_ON, AUTO_ANSWER_OFF, CALL_AUTO_REPLY_ON, CALL_AUTO_REPLY_OFF, AUTO_REPLY_ON, AUTO_REPLY_OFF, AUTO_READ_MSG_ON, AUTO_READ_MSG_OFF, LOCAL_API_ON, LOCAL_API_OFF, SYSTEM_REPORT.
 Strictly respond with ONLY raw JSON matching this schema:
-{"reply": "<direct, mature, clean answer or confirmation>", "action": "<ACTION_NAME_OR_NONE>", "target": "<optional number, contact, app name, or 0-100 percentage>", "message": "<optional SMS/WhatsApp message or task text>"}
+{"reply": "<direct, mature, clean answer or confirmation>", "action": "<ACTION_NAME_OR_NONE>", "target": "<optional number, contact, app name, URL, or 0-100>", "message": "<optional SMS/WhatsApp/clipboard/typed text>", "steps": [{"action": "<ACTION>", "target": "<optional>", "message": "<optional>"}]}
 $ctxBlock$personaBlock$toolBlock$extraBlock
             """.trim()
         }
@@ -479,12 +489,14 @@ $ctxBlock$personaBlock$toolBlock$extraBlock
                             ?.uppercase()?.trim() ?: "NONE"
                         val target = extractOptionalString(obj.get("target"))
                         val message = extractOptionalString(obj.get("message"))
+                        val parsedSteps = parsePlannedSteps(obj.get("steps"))
                         return OnlineAiResult(
                             success = true,
                             reply = VanieResponseFormatter.sanitizeResponse(reply),
                             action = action.ifBlank { "NONE" },
                             targetName = target,
                             messageBody = message,
+                            steps = parsedSteps,
                             source = source
                         )
                     }
@@ -516,6 +528,24 @@ $ctxBlock$personaBlock$toolBlock$extraBlock
                 action = "NONE",
                 source = source
             )
+        }
+
+        private fun parsePlannedSteps(stepsEl: JsonElement?): List<PlannedActionStep> {
+            if (stepsEl == null || !stepsEl.isJsonArray) return emptyList()
+            val out = mutableListOf<PlannedActionStep>()
+            for (el in stepsEl.asJsonArray) {
+                val obj = el.takeIf { it.isJsonObject }?.asJsonObject ?: continue
+                val act = obj.get("action")?.takeIf { !it.isJsonNull }?.asString
+                    ?.uppercase()?.trim().orEmpty()
+                if (act.isBlank() || act == "NONE") continue
+                val target = extractOptionalString(obj.get("target"))
+                val message = extractOptionalString(obj.get("message"))
+                val delayMs = obj.get("delayAfterMs")?.takeIf { !it.isJsonNull && it.isJsonPrimitive }
+                    ?.asLong?.coerceIn(120L, 5000L) ?: 380L
+                out.add(PlannedActionStep(action = act, target = target, message = message, delayAfterMs = delayMs))
+                if (out.size >= 10) break
+            }
+            return out
         }
 
         private fun extractOptionalString(el: JsonElement?): String? {
