@@ -1,8 +1,15 @@
+# IDE & OS
 *.iml
 .gradle
 /local.properties
 /.idea/
 .DS_Store
+Thumbs.db
+*.swp
+.vscode/*
+!.vscode/launch.json
+
+# Build outputs (keep debug APK tracked for in-app GitHub updates)
 /build
 /app/build/*
 !/app/build/outputs/
@@ -15,7 +22,23 @@
 /captures
 .externalNativeBuild
 .cxx
+
+# Packages & Diagnostics
 *.apk
 !/app/build/outputs/apk/debug/app-debug.apk
 *.aab
 *.hprof
+
+# Python & Chaquopy temporary artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+
+# Secrets & Keystores
+*.jks
+*.keystore
+.env
+.env.*
+google-services.json
