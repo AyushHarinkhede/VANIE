@@ -322,8 +322,18 @@ class VanieSelfLearningEngine(private val store: LearningStore) {
         val cleanQ = normalizeTokens(query)
         val trimmedAns = VanieResponseFormatter.sanitizeResponse(answer)
         if (cleanQ.length < 4 || trimmedAns.length < 6) return
-        // Skip caching ephemeral answers or disambiguation pages
-        if (source in setOf("speed_api")) return
+        // Skip caching ephemeral/live-telemetry answers or disambiguation pages
+        if (source in setOf(
+                "speed_api",
+                "weather_api",
+                "news_api",
+                "crypto_api",
+                "currency_api",
+                "time_api",
+                "iss_api",
+                "web_search_live"
+            )
+        ) return
         if (trimmedAns.contains("may refer to:", ignoreCase = true)) return
 
         synchronized(lock) {

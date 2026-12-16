@@ -122,7 +122,11 @@ object VanieQueryUnderstanding {
     private val liveStatusOrToolMarkers = Regex(
         "(?i)\\b(weather|mausam|mosam|aqi|air quality|pm2\\.?5|pm10|pollution|speed test|net speed|" +
             "mbps|my ip|public ip|ip address|dns|whois|barcode|upc|ean|isbn|radio station|fm station|" +
-            "tech news|trending tech|hacker news|tech headlines|" +
+            "tech news|trending tech|hacker news|tech headlines|latest news|breaking news|today'?s news|" +
+            "live news|aaj ki khabar|taza khabar|samachar|crypto price|bitcoin price|btc price|eth price|" +
+            "ethereum price|solana price|dogecoin price|public holidays|holidays in|iss location|" +
+            "space station|today in history|on this day|aaj ke din|world time|calories in|nutrition of|" +
+            "synonyms? of|antonyms? of|rhym(?:e|es|ing)|github repo|npm package|pypi|" +
             "currency|exchange rate|forex|usd|inr|eur|gbp|aed|battery percentage|battery status|kitni battery|" +
             "network info|sim info|unread notification|read notification|read message|kiska call|kon call|kaun call|" +
             "whose call|who is calling|who'?s calling|caller name|kiska phone|kiska message|kon message|" +
@@ -320,8 +324,10 @@ object VanieQueryUnderstanding {
         val isMathExpr = Regex("^\\s*(?:calculate\\s+)?[-+]?\\d+(?:\\.\\d+)?\\s*[+\\-*/%^]\\s*[-+]?\\d+(?:\\.\\d+)?\\s*$")
             .matches(effective.trim())
         val isConceptualQ = conceptualQuestionRegex.containsMatchIn(effective.trim())
-        val isLiveTool = liveStatusOrToolMarkers.containsMatchIn(effective)
+        val isLiveTool = liveStatusOrToolMarkers.containsMatchIn(effective) ||
+            Regex("(?i)^(?:translate|summarize\\s+https?://|read\\s+https?://)").containsMatchIn(effective.trim())
         val isImperativeDeviceAction = (!isConceptualQ || isLiveTool) &&
+            !Regex("(?i)^(?:translate|summarize\\s+https?://|read\\s+https?://)").containsMatchIn(effective.trim()) &&
             (explicitActionCommandRegex.containsMatchIn(effective) ||
                 Regex("(?i)\\b(torch|flashlight|wifi|bluetooth|hotspot|airplane|dnd|silent mode|vibrate mode|ring mode|" +
                     "brightness|volume|screenshot|lock screen|alarm|timer|stopwatch|scroll down|scroll up|swipe left|swipe right|" +
@@ -440,6 +446,8 @@ object VanieQueryUnderstanding {
         return lowerEff.contains("open source") ||
             lowerEff.contains("openai") ||
             lowerEff.contains("open ai") ||
+            lowerEff.contains("github") ||
+            lowerEff.startsWith("translate ") ||
             lowerEff.startsWith("what ") ||
             lowerEff.startsWith("who ") ||
             lowerEff.startsWith("why ") ||
@@ -611,7 +619,7 @@ object VanieQueryUnderstanding {
         // Pattern 4: Generic topic cleanup ("who is Alan Turing", "Alan Turing kaun hai", "what is quantum computing")
         var topic = q
             .replace(Regex("(?i)^(?:please\\s+|can you\\s+|could you\\s+|tell me\\s+|batao\\s+|zara\\s+)+"), "")
-            .replace(Regex("(?i)^(?:what is|what are|what was|who is|who are|who was|where is|when was|when did|why is|how does|how do|how to|define|explain|describe|tell me about|search|lookup|google)\\s+(?:the\\s+|a\\s+|an\\s+)?"), "")
+            .replace(Regex("(?i)^(?:what happened(?:\\s+(?:with|to|in))?|what is|what are|what was|who is|who are|who was|where is|when was|when did|why is|how does|how do|how to|define|explain|describe|tell me about|search|lookup|google)\\s+(?:the\\s+|a\\s+|an\\s+)?"), "")
             .replace(Regex("(?i)\\s+(?:kya hai|kya hota hai|kya hoti hai|kaun hai|kon hai|ke baare mein batao|ke bare me batao|batao|bataiye|samjhao|in hindi|in english)$"), "")
             .replace(Regex("[?!.]+$"), "")
             .replace(Regex("\\s+"), " ")

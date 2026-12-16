@@ -66,6 +66,7 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Psychology
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SettingsSuggest
 import androidx.compose.material.icons.rounded.Speed
@@ -109,6 +110,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import com.vanie.ai.api.ApiProvider
 import com.vanie.ai.api.ApiSettingsSnapshot
+import com.vanie.ai.api.WebSearchProvider
 import com.vanie.ai.control.AutomationSettingsSnapshot
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -134,11 +136,13 @@ private val MatteSheetCardBg = Color(0xFF0E1220).copy(alpha = 0.76f)
 private val MatteSheetCardBorder = Color.White.copy(alpha = 0.085f)
 
 private val quickChatPromptChips = listOf(
+    "Top news today",
+    "Bitcoin price",
     "Focus mode",
     "Kiska call hai",
     "Kiska message hai",
     "System report",
-    "Storage info",
+    "ISS location",
     "Set 5 min timer"
 )
 
@@ -1088,22 +1092,39 @@ fun VanieChatControlsSheet(
     var keyInput by remember(apiSettings, visible) { mutableStateOf("") }
     var modelInput by remember(apiSettings, visible) { mutableStateOf(apiSettings.effectiveModel()) }
     var baseUrlInput by remember(apiSettings, visible) { mutableStateOf(apiSettings.customBaseUrl) }
+    var liveWebGrounding by remember(apiSettings, visible) { mutableStateOf(apiSettings.liveWebGroundingEnabled) }
+    var liveToolApis by remember(apiSettings, visible) { mutableStateOf(apiSettings.toolerApisEnabled) }
+    var selectedSearchProvider by remember(apiSettings, visible) {
+        mutableStateOf(WebSearchProvider.fromId(apiSettings.webSearchProvider))
+    }
+    var searchKeyInput by remember(apiSettings, visible) { mutableStateOf("") }
     var showKey by remember { mutableStateOf(false) }
+    var showSearchKey by remember { mutableStateOf(false) }
     var showAiChooser by remember(visible) { mutableStateOf(false) }
+    var showInternetInfoPanel by remember(visible) { mutableStateOf(false) }
     var showAutomationPanel by remember { mutableStateOf(false) }
 
     fun currentAiDraft(
         nextOnline: Boolean = onlineAiEnabled,
         nextProvider: ApiProvider = selectedProvider,
-        nextModel: String = modelInput
+        nextModel: String = modelInput,
+        nextWebGrounding: Boolean = liveWebGrounding,
+        nextToolApis: Boolean = liveToolApis,
+        nextSearchProvider: WebSearchProvider = selectedSearchProvider
     ): ApiSettingsSnapshot {
         val resolvedKey = if (keyInput.isNotBlank()) keyInput.trim() else apiSettings.apiKey
+        val resolvedSearchKey = if (searchKeyInput.isNotBlank()) searchKeyInput.trim() else apiSettings.webSearchApiKey
         return apiSettings.copy(
             onlineAiEnabled = nextOnline,
             provider = nextProvider.id,
             apiKey = resolvedKey,
             model = nextModel.trim().ifBlank { nextProvider.defaultModel },
-            customBaseUrl = baseUrlInput.trim()
+            customBaseUrl = baseUrlInput.trim(),
+            liveWebGroundingEnabled = nextWebGrounding,
+            webFallbackEnabled = nextWebGrounding,
+            toolerApisEnabled = nextToolApis,
+            webSearchProvider = nextSearchProvider.id,
+            webSearchApiKey = resolvedSearchKey
         )
     }
 
@@ -1457,6 +1478,136 @@ fun VanieChatControlsSheet(
             }
         }
 
+        // 4b. Live Internet Info & Search APIs
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(MatteSheetCardBg)
+                .border(1.dp, MatteSheetCardBorder, RoundedCornerShape(20.dp))
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        VanieHaptics.performClick(context)
+                        showInternetInfoPanel = !showInternetInfoPanel
+                    },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Rounded.Public,
+                        contentDescription = null,
+                        tint = VaniePeriwinkleStart,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column {
+                        Text(
+                            text = "Internet Info & Live APIs",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White
+                        )
+                        Text(
+                            text = if (liveWebGrounding) selectedSearchProvider.displayName else "Internet Grounding Off",
+                            fontSize = 12.sp,
+                            color = VanieTextMuted
+                        )
+                    }
+                }
+                Icon(
+                    imageVector = if (showInternetInfoPanel) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = "Internet Info & Live APIs",
+                    tint = VaniePeriwinkleStart
+                )
+            }
+
+            AnimatedVisibility(
+                visible = showInternetInfoPanel,
+                enter = expandVertically(tween(220)) + fadeIn(tween(180)),
+                exit = shrinkVertically(tween(180)) + fadeOut(tween(140))
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ControlSwitchRow(
+                        icon = Icons.Rounded.Public,
+                        title = "Auto Web Grounding",
+                        subtitle = "Fetch live web info to enrich AI & free answers",
+                        checked = liveWebGrounding,
+                        onCheckedChange = { enabled ->
+                            liveWebGrounding = enabled
+                            onSaveApiConfig(currentAiDraft(nextWebGrounding = enabled))
+                        }
+                    )
+
+                    ControlSwitchRow(
+                        icon = Icons.Rounded.AutoAwesome,
+                        title = "Live Utility APIs (No Key)",
+                        subtitle = "News, Crypto, Weather, FX, Countries, Recipes, Books, Time",
+                        checked = liveToolApis,
+                        onCheckedChange = { enabled ->
+                            liveToolApis = enabled
+                            onSaveApiConfig(currentAiDraft(nextToolApis = enabled))
+                        }
+                    )
+
+                    WebSearchProvider.entries.forEach { searchOpt ->
+                        val isChosen = selectedSearchProvider == searchOpt
+                        AiRadioOptionRow(
+                            title = searchOpt.displayName,
+                            subtitle = searchOpt.description,
+                            selected = isChosen,
+                            onSelect = {
+                                selectedSearchProvider = searchOpt
+                                onSaveApiConfig(currentAiDraft(nextSearchProvider = searchOpt))
+                            }
+                        )
+                    }
+
+                    if (selectedSearchProvider.requiresKey) {
+                        OutlinedTextField(
+                            value = searchKeyInput,
+                            onValueChange = { searchKeyInput = it },
+                            label = { Text("${selectedSearchProvider.displayName} Key") },
+                            placeholder = {
+                                Text(
+                                    if (apiSettings.webSearchApiKey.isNotBlank()) "Saved (${apiSettings.maskedWebSearchKey()})"
+                                    else "Paste search key (optional)"
+                                )
+                            },
+                            singleLine = true,
+                            visualTransformation = if (showSearchKey) VisualTransformation.None else PasswordVisualTransformation(),
+                            trailingIcon = {
+                                IconButton(onClick = { showSearchKey = !showSearchKey }) {
+                                    Icon(
+                                        imageVector = if (showSearchKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                        contentDescription = "Toggle search key visibility",
+                                        tint = VanieTextMuted
+                                    )
+                                }
+                            },
+                            colors = glassTextFieldColors(),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        ControlActionPill(
+                            modifier = Modifier.fillMaxWidth(),
+                            icon = Icons.Rounded.Check,
+                            label = "Save Search Key",
+                            enabled = true,
+                            accent = VaniePeriwinkleStart,
+                            onClick = { onSaveApiConfig(currentAiDraft()) }
+                        )
+                    }
+                }
+            }
+        }
+
         // 5. Useful Chat Add-ons
         ControlSwitchRow(
             icon = Icons.Rounded.AutoAwesome,
@@ -1774,7 +1925,7 @@ fun VanieChatControlsSheet(
                         updateState.justUpdatedToBanner.isNotBlank() ->
                             updateState.justUpdatedToBanner
                         else ->
-                            "Installed v${updateState.currentVersionName.ifBlank { "3.4.0" }}"
+                            "Installed v${updateState.currentVersionName.ifBlank { "3.5.0" }}"
                     },
                     fontSize = 11.sp,
                     color = VanieTextMuted
@@ -1805,7 +1956,7 @@ fun VanieChatControlsSheet(
             contentAlignment = Alignment.Center
         ) {
             Text(
-                text = "VANIE • Created by Aayush Harinkhede • v${updateState.currentVersionName.ifBlank { "3.4.0" }}",
+                text = "VANIE • Created by Aayush Harinkhede • v${updateState.currentVersionName.ifBlank { "3.5.0" }}",
                 fontSize = 11.sp,
                 color = VanieTextMuted
             )

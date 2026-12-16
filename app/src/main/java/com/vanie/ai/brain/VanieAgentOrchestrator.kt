@@ -6,6 +6,7 @@ import com.vanie.ai.api.ChatHistoryTurn
 import com.vanie.ai.api.PlannedActionStep
 import com.vanie.ai.api.ToolApiResult
 import com.vanie.ai.api.ToolerApiSuite
+import com.vanie.ai.api.VanieExtendedApis
 import com.vanie.ai.api.VanieOnlineApiClient
 import com.vanie.ai.nlp.ActionCommand
 import com.vanie.ai.nlp.DetectedLanguage
@@ -23,13 +24,29 @@ enum class ApiRouteCategory {
     AIR_QUALITY,
     WEATHER,
     CURRENCY,
+    CRYPTO,
     NET_SPEED,
     IP_GEO,
     DNS_WEB,
+    WEB_READER,
     BARCODE_BOOK,
+    FOOD_NUTRITION,
     DICTIONARY,
+    WORD_TOOLS,
+    TRANSLATE,
+    WORLD_TIME,
+    HOLIDAYS,
+    COUNTRY_INFO,
+    RECIPE,
+    BOOK_SEARCH,
+    MEDIA_INFO,
+    SCIENCE_RESEARCH,
+    ISS_LIVE,
+    ON_THIS_DAY,
+    DEV_LOOKUP,
     RADIO,
     TECH_NEWS,
+    LIVE_NEWS,
     DEVICE_SPECS,
     OPEN_QUERY
 }
@@ -209,8 +226,15 @@ class VanieAgentOrchestrator(
             )
         }
 
-        // 4. Offline Hardware / Telephony Actions (guarded so informational questions never trigger actions)
-        if (offlineNlp.actionCommand != ActionCommand.NONE && !analysis.isInformationalQuestion) {
+        // Pre-classify route so live web/tool queries aren't hijacked by loose offline action matches
+        val preRoute = classifyApiRoute(analysis.effectiveQuery, offlineNlp.intent)
+        val explicitBrowserCmd = offlineNlp.actionCommand in setOf(ActionCommand.OPEN_URL, ActionCommand.WEB_SEARCH)
+
+        // 4. Offline Hardware / Telephony Actions (guarded so informational questions & tool routes never trigger actions)
+        if (offlineNlp.actionCommand != ActionCommand.NONE &&
+            !analysis.isInformationalQuestion &&
+            (preRoute == ApiRouteCategory.OPEN_QUERY || preRoute == ApiRouteCategory.NONE || explicitBrowserCmd)
+        ) {
             learningEngine.recordApiOutcome("offline_npu", true, 3L)
             return AgentResolution(
                 responseText = offlineNlp.responseText,
@@ -227,17 +251,10 @@ class VanieAgentOrchestrator(
         // 5. Autonomous API Route Pre-Classification
         val effectiveIntent = sanitizeOfflineIntent(offlineNlp.intent, analysis)
         val route = classifyApiRoute(analysis.effectiveQuery, effectiveIntent)
-        val isDedicatedToolRoute = route in setOf(
-            ApiRouteCategory.AIR_QUALITY,
-            ApiRouteCategory.WEATHER,
-            ApiRouteCategory.CURRENCY,
-            ApiRouteCategory.NET_SPEED,
-            ApiRouteCategory.IP_GEO,
-            ApiRouteCategory.DNS_WEB,
-            ApiRouteCategory.BARCODE_BOOK,
-            ApiRouteCategory.DICTIONARY,
-            ApiRouteCategory.RADIO,
-            ApiRouteCategory.TECH_NEWS
+        val isDedicatedToolRoute = route !in setOf(
+            ApiRouteCategory.NONE,
+            ApiRouteCategory.OPEN_QUERY,
+            ApiRouteCategory.DEVICE_SPECS
         )
 
         // 6. Deterministic Local Reasoning (math, unit conversions, real time/date queries, entertainment)
@@ -331,25 +348,57 @@ class VanieAgentOrchestrator(
                 }
             }
 
-            // 7. Open Questions / Coding / Follow-ups / General Knowledge -> Online AI (with optional live grounding) + Free Fallbacks
+            // 7. Open Questions / Coding / Follow-ups / General Knowledge -> Online AI (with live internet grounding) + Free Fallbacks
             if (hasAiCredentials) {
-                var optionalGrounding = ""
-                if (settings.toolerApisEnabled && (
-                        route == ApiRouteCategory.DEVICE_SPECS ||
-                            analysis.knowledgeIntent in setOf(
-                                KnowledgeIntent.WHO_OFFICEHOLDER,
-                                KnowledgeIntent.WHO_FOUNDER,
-                                KnowledgeIntent.CAPITAL_OF
-                            )
-                        )
+                val groundingParts = mutableListOf<String>()
+                var usedGroundingSource = ""
+
+                if (settings.liveWebGroundingEnabled &&
+                    (settings.toolerApisEnabled || settings.webFallbackEnabled) &&
+                    shouldFetchInternetGrounding(route, analysis, lower)
                 ) {
-                    val groundingQuery = analysis.searchTopic.ifBlank { analysis.effectiveQuery }
-                    val specRes = toolerApis.searchSmartKnowledge(groundingQuery)
-                    if (specRes.success) {
-                        learningEngine.recordApiOutcome(specRes.apiId, true, specRes.latencyMs)
-                        optionalGrounding = specRes.rawContextForLlm
+                    val groundingQuery = when {
+                        analysis.queryKind == QueryKind.FOLLOW_UP && !analysis.followUpTopic.isNullOrBlank() ->
+                            "${analysis.followUpTopic} ${analysis.effectiveQuery}"
+                        analysis.searchTopic.isNotBlank() -> analysis.searchTopic
+                        else -> analysis.effectiveQuery
+                    }
+
+                    if (analysis.knowledgeIntent in setOf(
+                            KnowledgeIntent.WHO_OFFICEHOLDER,
+                            KnowledgeIntent.WHO_FOUNDER,
+                            KnowledgeIntent.CAPITAL_OF
+                        )
+                    ) {
+                        val smartRes = toolerApis.searchSmartKnowledge(analysis.effectiveQuery)
+                        if (smartRes.success && smartRes.rawContextForLlm.isNotBlank()) {
+                            learningEngine.recordApiOutcome(smartRes.apiId, true, smartRes.latencyMs)
+                            groundingParts.add(smartRes.rawContextForLlm)
+                            usedGroundingSource = smartRes.apiId
+                        }
+                    }
+
+                    val hasExternalSearchKey = settings.effectiveWebSearchProvider().requiresKey &&
+                        settings.webSearchApiKey.isNotBlank()
+                    val isFresh = isFreshOrTimeSensitiveQuery(lower)
+                    if (groundingParts.isEmpty() || isFresh || hasExternalSearchKey) {
+                        val webBundle = toolerApis.extended.searchInternetUnified(
+                            rawQuery = analysis.effectiveQuery,
+                            topicHint = groundingQuery,
+                            isFreshQuery = isFresh,
+                            settings = settings,
+                            onlineClient = onlineClient,
+                            includeHindiWikiFallback = analysis.language == DetectedLanguage.HINGLISH
+                        )
+                        if (webBundle.success && webBundle.groundingContext.isNotBlank()) {
+                            learningEngine.recordApiOutcome(webBundle.apiId, true, webBundle.latencyMs)
+                            groundingParts.add(webBundle.groundingContext)
+                            if (usedGroundingSource.isBlank()) usedGroundingSource = webBundle.apiId
+                        }
                     }
                 }
+
+                val optionalGrounding = groundingParts.distinct().joinToString("\n\n").take(3800)
 
                 val tAiStart = System.currentTimeMillis()
                 val aiRes = onlineClient.queryOnlineAi(
@@ -367,7 +416,13 @@ class VanieAgentOrchestrator(
                     val rawCmd = VaniePythonBridge.resolveExactActionTag(aiRes.action)
                     val cmd = if (analysis.isInformationalQuestion) ActionCommand.NONE else rawCmd
                     val steps = if (analysis.isInformationalQuestion) emptyList() else aiRes.steps
-                    if (settings.selfLearningEnabled && cmd == ActionCommand.NONE && steps.isEmpty() && analysis.queryKind != QueryKind.FOLLOW_UP) {
+                    val isTimeSensitive = isFreshOrTimeSensitiveQuery(lower)
+                    if (settings.selfLearningEnabled &&
+                        !isTimeSensitive &&
+                        cmd == ActionCommand.NONE &&
+                        steps.isEmpty() &&
+                        analysis.queryKind != QueryKind.FOLLOW_UP
+                    ) {
                         learningEngine.learnSuccessfulAnswer(clean, aiRes.reply, "online_ai")
                     }
                     return AgentResolution(
@@ -379,7 +434,9 @@ class VanieAgentOrchestrator(
                         messageBody = aiRes.messageBody,
                         plannedSteps = steps,
                         sourceTag = "online_ai",
-                        apiUsed = if (optionalGrounding.isNotBlank()) "online_ai+grounding" else "online_ai"
+                        apiUsed = if (optionalGrounding.isNotBlank()) {
+                            "online_ai+${usedGroundingSource.ifBlank { "web_grounding" }}"
+                        } else "online_ai"
                     )
                 }
 
@@ -483,13 +540,29 @@ class VanieAgentOrchestrator(
                 toolerApis.fetchWeatherAndAqi(query, preferredCity = learningEngine.getPreferredCity(), includeAqiFocus = true)
             }
             ApiRouteCategory.CURRENCY -> if (settings.toolerApisEnabled) toolerApis.fetchCurrencyConversion(query) else null
+            ApiRouteCategory.CRYPTO -> if (settings.toolerApisEnabled) toolerApis.extended.fetchCryptoPrice(query) else null
             ApiRouteCategory.NET_SPEED -> if (settings.toolerApisEnabled) toolerApis.runNetworkSpeedTest() else null
             ApiRouteCategory.IP_GEO -> if (settings.toolerApisEnabled) toolerApis.detectAutoLocationCity() else null
             ApiRouteCategory.DNS_WEB -> if (settings.toolerApisEnabled) toolerApis.lookupDnsAndWebsite(query) else null
+            ApiRouteCategory.WEB_READER -> if (settings.toolerApisEnabled || settings.webFallbackEnabled) toolerApis.extended.fetchWebpageContent(query) else null
             ApiRouteCategory.BARCODE_BOOK -> if (settings.toolerApisEnabled) toolerApis.lookupBarcodeOrIsbn(query) else null
+            ApiRouteCategory.FOOD_NUTRITION -> if (settings.toolerApisEnabled) toolerApis.searchFoodNutrition(query) else null
             ApiRouteCategory.DICTIONARY -> if (settings.toolerApisEnabled) toolerApis.lookupDictionaryDefinition(query) else null
+            ApiRouteCategory.WORD_TOOLS -> if (settings.toolerApisEnabled) toolerApis.extended.fetchWordSynonymsOrAntonyms(query) else null
+            ApiRouteCategory.TRANSLATE -> if (settings.toolerApisEnabled) toolerApis.extended.translateText(query) else null
+            ApiRouteCategory.WORLD_TIME -> if (settings.toolerApisEnabled) toolerApis.extended.fetchWorldTime(query) else null
+            ApiRouteCategory.HOLIDAYS -> if (settings.toolerApisEnabled) toolerApis.extended.fetchPublicHolidays(query) else null
+            ApiRouteCategory.COUNTRY_INFO -> if (settings.toolerApisEnabled) toolerApis.extended.fetchCountryInfo(query) else null
+            ApiRouteCategory.RECIPE -> if (settings.toolerApisEnabled) toolerApis.extended.fetchRecipe(query) else null
+            ApiRouteCategory.BOOK_SEARCH -> if (settings.toolerApisEnabled) toolerApis.extended.searchBooks(query) else null
+            ApiRouteCategory.MEDIA_INFO -> if (settings.toolerApisEnabled) toolerApis.extended.searchEntertainment(query) else null
+            ApiRouteCategory.SCIENCE_RESEARCH -> if (settings.toolerApisEnabled) toolerApis.extended.searchResearchPapers(query) else null
+            ApiRouteCategory.ISS_LIVE -> if (settings.toolerApisEnabled) toolerApis.extended.fetchIssLocation() else null
+            ApiRouteCategory.ON_THIS_DAY -> if (settings.toolerApisEnabled) toolerApis.extended.fetchOnThisDay() else null
+            ApiRouteCategory.DEV_LOOKUP -> if (settings.toolerApisEnabled) toolerApis.extended.searchGitHubAndPackages(query) else null
             ApiRouteCategory.RADIO -> if (settings.toolerApisEnabled) toolerApis.searchRadioStations(query) else null
             ApiRouteCategory.TECH_NEWS -> if (settings.toolerApisEnabled) toolerApis.fetchTechHeadlines(query) else null
+            ApiRouteCategory.LIVE_NEWS -> if (settings.toolerApisEnabled || settings.webFallbackEnabled) toolerApis.extended.fetchLiveNews(query) else null
             ApiRouteCategory.DEVICE_SPECS, ApiRouteCategory.OPEN_QUERY, ApiRouteCategory.NONE -> null
         }
     }
@@ -506,7 +579,12 @@ class VanieAgentOrchestrator(
         }
         if (searchQuery.isBlank()) return null
 
-        // Structured factual questions (PM, President, CEO, Capital, Founder) always prioritize Wikidata + Multi-Candidate Wikipedia
+        val lower = analysis.effectiveQuery.lowercase(Locale.US)
+        val hasExternalSearchKey = settings.effectiveWebSearchProvider().requiresKey &&
+            settings.webSearchApiKey.isNotBlank()
+        val isFresh = isFreshOrTimeSensitiveQuery(lower)
+
+        // 1. Structured factual questions (PM, President, CEO, Capital, Founder) prioritize Wikidata + Multi-Candidate Wikipedia
         if (analysis.knowledgeIntent in setOf(
                 KnowledgeIntent.WHO_OFFICEHOLDER,
                 KnowledgeIntent.WHO_FOUNDER,
@@ -529,6 +607,32 @@ class VanieAgentOrchestrator(
             }
         }
 
+        // 2. External Web Search API (Tavily / Serper / Brave) or Fresh/Current-Events Internet Search
+        if ((hasExternalSearchKey || isFresh) && settings.webFallbackEnabled) {
+            val unified = toolerApis.extended.searchInternetUnified(
+                rawQuery = analysis.effectiveQuery,
+                topicHint = searchQuery,
+                isFreshQuery = isFresh,
+                settings = settings,
+                onlineClient = onlineClient,
+                includeHindiWikiFallback = analysis.language == DetectedLanguage.HINGLISH
+            )
+            learningEngine.recordApiOutcome(unified.apiId, unified.success, unified.latencyMs)
+            if (unified.success && unified.formattedAnswer.isNotBlank()) {
+                if (settings.selfLearningEnabled && !isFresh && analysis.queryKind != QueryKind.FOLLOW_UP) {
+                    learningEngine.learnSuccessfulAnswer(analysis.rawQuery, unified.formattedAnswer, "web_api")
+                }
+                return AgentResolution(
+                    responseText = unified.formattedAnswer,
+                    intent = "web_api",
+                    confidence = 0.90f,
+                    sourceTag = "web_api",
+                    apiUsed = unified.apiId
+                )
+            }
+        }
+
+        // 3. Self-scored DDG Instant + Wikipedia ranked knowledge lookup
         val ranked = learningEngine.rankCandidatesBySelfScore(listOf("ddg_instant", "wiki_specs"))
         for (candidate in ranked) {
             if (candidate == "ddg_instant" && settings.webFallbackEnabled) {
@@ -565,16 +669,105 @@ class VanieAgentOrchestrator(
                 }
             }
         }
+
+        // 4. Final Multi-Source Web Aggregator fallback (Hindi Wikipedia + Google News RSS + OpenAlex)
+        if (settings.webFallbackEnabled) {
+            val unified = toolerApis.extended.searchInternetUnified(
+                rawQuery = analysis.effectiveQuery,
+                topicHint = searchQuery,
+                isFreshQuery = false,
+                settings = settings,
+                onlineClient = onlineClient,
+                includeHindiWikiFallback = analysis.language == DetectedLanguage.HINGLISH
+            )
+            learningEngine.recordApiOutcome(unified.apiId, unified.success, unified.latencyMs)
+            if (unified.success && unified.formattedAnswer.isNotBlank()) {
+                return AgentResolution(
+                    responseText = unified.formattedAnswer,
+                    intent = "web_api",
+                    confidence = 0.84f,
+                    sourceTag = "web_api",
+                    apiUsed = unified.apiId
+                )
+            }
+        }
         return null
     }
 
     companion object {
-        private val escalatableIntents = setOf("general", "weather", "science_space", "tech_ai", "study_work")
+        private val escalatableIntents = setOf("general", "weather", "science_space", "tech_ai", "study_work", "food_tea")
         private val verifiedLocalUtilityIntents = setOf("math", "conversion", "time", "date", "day_night_phase", "age_calc")
-        private val cacheableToolRoutes = setOf(ApiRouteCategory.DICTIONARY, ApiRouteCategory.BARCODE_BOOK, ApiRouteCategory.DNS_WEB, ApiRouteCategory.DEVICE_SPECS)
+        private val cacheableToolRoutes = setOf(
+            ApiRouteCategory.DICTIONARY,
+            ApiRouteCategory.WORD_TOOLS,
+            ApiRouteCategory.BARCODE_BOOK,
+            ApiRouteCategory.FOOD_NUTRITION,
+            ApiRouteCategory.DNS_WEB,
+            ApiRouteCategory.COUNTRY_INFO,
+            ApiRouteCategory.BOOK_SEARCH,
+            ApiRouteCategory.RECIPE,
+            ApiRouteCategory.DEVICE_SPECS
+        )
+
+        fun isFreshOrTimeSensitiveQuery(lower: String): Boolean {
+            return Regex(
+                "\\b(today|todays|today's|latest|current|currently|right now|recent|recently|live|" +
+                    "2025|2026|2027|news|headlines|price|rate|score|winner|won|beat|election|ipo|stock|" +
+                    "share price|gold rate|silver rate|launch|launched|released|update|updates|aaj|abhi|" +
+                    "taza|naya|nayi|khabar|match|points table|standings|results?|trending|happening)\\b"
+            ).containsMatchIn(lower)
+        }
+
+        fun shouldFetchInternetGrounding(
+            route: ApiRouteCategory,
+            analysis: QueryAnalysis,
+            lower: String
+        ): Boolean {
+            if (route == ApiRouteCategory.DEVICE_SPECS) return true
+            if (analysis.knowledgeIntent in setOf(
+                    KnowledgeIntent.WHO_OFFICEHOLDER,
+                    KnowledgeIntent.WHO_FOUNDER,
+                    KnowledgeIntent.CAPITAL_OF
+                )
+            ) {
+                return true
+            }
+
+            // Skip internet search for pure coding, drafting, or creative prompts
+            val isPureCodeOrCreative = Regex(
+                "\\b(write (?:a |me )?(?:code|script|function|program|class|sql|regex|essay|poem|story|email|letter|caption|bio|message)|" +
+                    "debug|fix this|refactor|code in|python code|kotlin code|java code|javascript|html|css|" +
+                    "study plan|routine|motivate me|tell me a joke|riddle)\\b"
+            ).containsMatchIn(lower)
+            if (isPureCodeOrCreative && !isFreshOrTimeSensitiveQuery(lower)) {
+                return false
+            }
+
+            if (isFreshOrTimeSensitiveQuery(lower)) return true
+            return analysis.queryKind == QueryKind.FOLLOW_UP ||
+                (analysis.isInformationalQuestion && analysis.isSearchableKnowledgeQuery)
+        }
 
         fun classifyApiRoute(query: String, offlineIntent: String): ApiRouteCategory {
             val lower = query.lowercase(Locale.US).trim()
+
+            // Explicit webpage reading / summarizing via URL
+            if (Regex("(?i)https?://[^\\s]+").containsMatchIn(query) &&
+                !Regex("^(?:open url|open website|launch)\\b").containsMatchIn(lower)
+            ) {
+                return ApiRouteCategory.WEB_READER
+            }
+            if ((Regex("\\b(dns|whois|ip of|records? of)\\b").containsMatchIn(lower) ||
+                    Regex("\\b(check|analyze|status)\\b").containsMatchIn(lower)) &&
+                Regex("(?i)[a-z0-9-]+\\.[a-z]{2,}").containsMatchIn(lower)
+            ) {
+                return ApiRouteCategory.DNS_WEB
+            }
+            if (Regex("\\b(summarize|read|scrape|fetch|what is on)\\b").containsMatchIn(lower) &&
+                Regex("(?i)[a-z0-9-]+\\.[a-z]{2,}").containsMatchIn(lower)
+            ) {
+                return ApiRouteCategory.WEB_READER
+            }
 
             if (Regex("\\b(aqi|air quality|pm2\\.?5|pm10|pollution|smog|hawa kaisi)\\b").containsMatchIn(lower)) {
                 return ApiRouteCategory.AIR_QUALITY
@@ -584,37 +777,104 @@ class VanieAgentOrchestrator(
                     return ApiRouteCategory.WEATHER
                 }
             }
-            if (Regex("\\b(usd|inr|eur|gbp|jpy|aed|currency|exchange rate|dollar rate|forex|dollar to|rupee to|euro to|pound to)\\b").containsMatchIn(lower) ||
-                Regex("\\d+\\s*(dollars?|rupees?|rupay|euros?|pounds?|yen|dirhams?|usd|inr|eur|gbp|aed)").containsMatchIn(lower)
+
+            // Live Crypto Prices (distinguish live price vs conceptual "what is bitcoin")
+            val mentionsCrypto = Regex("\\b(bitcoin|btc|ethereum|eth|solana|sol|dogecoin|doge|ripple|xrp|cardano|ada|binance|bnb|toncoin|litecoin|ltc|shiba|polkadot|crypto|cryptocurrency)\\b")
+                .containsMatchIn(lower)
+            val asksPriceOrMarket = Regex("\\b(price|rate|value|worth|usd|inr|today|live|current|market|kitna|kya chal|check)\\b")
+                .containsMatchIn(lower)
+            if (mentionsCrypto && (asksPriceOrMarket || !Regex("^(?:what is|explain|how does|define)\\b").containsMatchIn(lower))) {
+                return ApiRouteCategory.CRYPTO
+            }
+
+            // Currency Conversion (avoid capturing conceptual "what is forex / explain how exchange rate works")
+            val isCurrencyConceptual = Regex(
+                "^(?:what is|what are|explain|how does|how do|why|define|describe)\\b.*\\b(?:currency|forex|exchange rate)\\b"
+            ).containsMatchIn(lower) && !Regex("\\b(?:usd|inr|eur|gbp|jpy|aed)\\s+to\\s+").containsMatchIn(lower)
+            if (!isCurrencyConceptual &&
+                (Regex("\\b(usd|inr|eur|gbp|jpy|aed|currency|exchange rate|dollar rate|forex|dollar to|rupee to|euro to|pound to)\\b").containsMatchIn(lower) ||
+                    Regex("\\d+\\s*(dollars?|rupees?|rupay|euros?|pounds?|yen|dirhams?|usd|inr|eur|gbp|aed)").containsMatchIn(lower))
             ) {
                 return ApiRouteCategory.CURRENCY
             }
+
             if (Regex("\\b(speed test|internet speed|wifi speed|download speed|bandwidth|ping test|mbps|net speed)\\b").containsMatchIn(lower)) {
                 return ApiRouteCategory.NET_SPEED
             }
             if (Regex("\\b(my ip|public ip|ip address|isp info|mera ip)\\b").containsMatchIn(lower)) {
                 return ApiRouteCategory.IP_GEO
             }
-            if ((Regex("\\b(dns|whois|check|website|site|domain|analyze|status)\\b").containsMatchIn(lower) &&
-                    Regex("(?i)[a-z0-9-]+\\.[a-z]{2,}").containsMatchIn(lower))
-            ) {
-                return ApiRouteCategory.DNS_WEB
-            }
-            if (Regex("\\b(barcode|upc|ean|isbn|product lookup)\\b").containsMatchIn(lower) && Regex("\\d{8,14}").containsMatchIn(lower) ||
+            if ((Regex("\\b(barcode|upc|ean|isbn|product lookup)\\b").containsMatchIn(lower) && Regex("\\d{8,14}").containsMatchIn(lower)) ||
                 Regex("^\\s*(?:isbn[:\\s]*)?\\d{10,13}\\s*$").matches(lower)
             ) {
                 return ApiRouteCategory.BARCODE_BOOK
+            }
+            if (Regex("\\b(calories in|nutrition of|nutritional value|protein in|carbs in|sugar in)\\b").containsMatchIn(lower)) {
+                return ApiRouteCategory.FOOD_NUTRITION
+            }
+            if (VanieExtendedApis.parseTranslationRequest(query) != null) {
+                return ApiRouteCategory.TRANSLATE
+            }
+            if (Regex("\\b(synonyms? of|antonyms? of|opposite of|rhym(?:e|es|ing) (?:with|of|for))\\b").containsMatchIn(lower)) {
+                return ApiRouteCategory.WORD_TOOLS
             }
             if (Regex("^(?:define|meaning of|definition of)\\s+[a-z-]+").containsMatchIn(lower) ||
                 Regex("\\b(dictionary|ka matlab|word meaning)\\b").containsMatchIn(lower)
             ) {
                 return ApiRouteCategory.DICTIONARY
             }
-            if (Regex("\\b(radio station|fm station|internet radio|live radio|radio channels?)\\b").containsMatchIn(lower)) {
-                return ApiRouteCategory.RADIO
+            if (Regex("\\b(current|local|live|what|kya)?\\s*time\\s+(in|at|of)\\s+[a-z]").containsMatchIn(lower) ||
+                Regex("\\b[a-z]+\\s+(?:me|mein)\\s+(?:abhi\\s+)?(?:kitne\\s+baje|time\\s+kya)\\b").containsMatchIn(lower) ||
+                Regex("\\bworld time\\b").containsMatchIn(lower)
+            ) {
+                return ApiRouteCategory.WORLD_TIME
+            }
+            if (Regex("\\b(public holidays?|upcoming holidays?|holidays? in|national holidays?)\\b").containsMatchIn(lower)) {
+                return ApiRouteCategory.HOLIDAYS
+            }
+            if (Regex("\\b(iss location|where is (?:the )?iss|international space station|iss right now)\\b").containsMatchIn(lower)) {
+                return ApiRouteCategory.ISS_LIVE
+            }
+            if (Regex("\\b(today in history|on this day|aaj ke din.*itihas|historical events today)\\b").containsMatchIn(lower)) {
+                return ApiRouteCategory.ON_THIS_DAY
             }
             if (Regex("\\b(tech news|trending tech|hacker news|latest tech headlines|tech headlines)\\b").containsMatchIn(lower)) {
                 return ApiRouteCategory.TECH_NEWS
+            }
+            if (Regex("\\b(latest news|breaking news|today'?s news|top news|live news|news headlines|aaj ki khabar|taza khabar|samachar|space news|nasa news|isro news|cricket news|india news|world news|tech updates?)\\b").containsMatchIn(lower) ||
+                Regex("^news\\s+(?:about|on|for|in)\\s+").containsMatchIn(lower)
+            ) {
+                return ApiRouteCategory.LIVE_NEWS
+            }
+            if (Regex("\\b(recipe|recipes|how to cook|banane ki recipe|banane ka tarika|ingredients (?:of|for))\\b").containsMatchIn(lower) ||
+                (Regex("\\bhow to make\\b").containsMatchIn(lower) &&
+                    !Regex("\\b(money|friends|app|website|video|resume|pdf|account|call)\\b").containsMatchIn(lower))
+            ) {
+                return ApiRouteCategory.RECIPE
+            }
+            if (Regex("\\b(research papers?|arxiv|academic papers?|scientific papers?|latest study on)\\b").containsMatchIn(lower)) {
+                return ApiRouteCategory.SCIENCE_RESEARCH
+            }
+            if (Regex("\\b(github repo|github repository|github repositories|pypi|pip package|npm package|npmjs)\\b").containsMatchIn(lower)) {
+                return ApiRouteCategory.DEV_LOOKUP
+            }
+            if (Regex("\\b(?:books?|novels?)\\s+(?:on|by|about|like|for)\\b").containsMatchIn(lower) ||
+                Regex("\\b(book summary|recommend books?|suggest books?)\\b").containsMatchIn(lower)
+            ) {
+                return ApiRouteCategory.BOOK_SEARCH
+            }
+            if (Regex("\\b(?:tv show|tv series|web series|anime|movie|film)\\s+(?:rating|cast|plot|summary|episodes?|about)\\b").containsMatchIn(lower) ||
+                Regex("^(?:anime|tv show|web series)\\s+[a-z0-9]").containsMatchIn(lower)
+            ) {
+                return ApiRouteCategory.MEDIA_INFO
+            }
+            if (Regex("\\b(population|currency|languages?|area|timezones?)\\s+(?:of|in)\\s+[a-z]").containsMatchIn(lower) ||
+                Regex("\\bcountry info\\b").containsMatchIn(lower)
+            ) {
+                return ApiRouteCategory.COUNTRY_INFO
+            }
+            if (Regex("\\b(radio station|fm station|internet radio|live radio|radio channels?)\\b").containsMatchIn(lower)) {
+                return ApiRouteCategory.RADIO
             }
             if (Regex("\\b(specs|specification|processor|chipset|ram|antutu|snapdragon|dimensity)\\b").containsMatchIn(lower)) {
                 return ApiRouteCategory.DEVICE_SPECS
@@ -623,7 +883,12 @@ class VanieAgentOrchestrator(
         }
 
         fun asksForAdviceOrSynthesis(lower: String): Boolean {
-            return Regex("\\b(should i|wear|carry|umbrella|advise|advice|suggest|outfit|safe|good time|explain|why|kya pehnu|jaana chahiye)\\b").containsMatchIn(lower)
+            return Regex(
+                "\\b(should i|wear|carry|umbrella|advise|advice|suggest|outfit|safe|good time|" +
+                    "explain|why|compare|comparison|summarize|summary|analyze|review|tips|plan|" +
+                    "meaning with example|example|in hindi|in hinglish|hindi me|hinglish me|" +
+                    "detail me|kya pehnu|jaana chahiye)\\b"
+            ).containsMatchIn(lower)
         }
     }
 }
