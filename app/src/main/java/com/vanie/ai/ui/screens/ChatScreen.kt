@@ -279,6 +279,7 @@ fun ChatScreen(
     messages: List<ChatMessage>,
     isThinking: Boolean,
     isVoiceListening: Boolean = false,
+    isContinuousVoiceActive: Boolean = false,
     voicePartialText: String = "",
     voiceRmsLevel: Float = 0f,
     voiceRmsDb: Int = 0,
@@ -294,6 +295,7 @@ fun ChatScreen(
     apiTestStatus: String? = null,
     onSendMessage: (String) -> Unit,
     onMicClick: () -> Unit = {},
+    onStopVoiceSession: () -> Unit = {},
     onStopSpeaking: () -> Unit = {},
     onNewChat: () -> Unit = {},
     onClearChat: () -> Unit = {},
@@ -781,6 +783,7 @@ fun ChatScreen(
                 modifier = Modifier.align(Alignment.BottomCenter),
                 value = textState,
                 isVoiceListening = isVoiceListening,
+                isContinuousVoiceActive = isContinuousVoiceActive,
                 voicePartialText = voicePartialText,
                 voiceRmsLevel = voiceRmsLevel,
                 voiceRmsDb = voiceRmsDb,
@@ -794,6 +797,10 @@ fun ChatScreen(
                 onMicClick = {
                     VanieHaptics.performClick(context)
                     onMicClick()
+                },
+                onStopVoiceSession = {
+                    VanieHaptics.performClick(context)
+                    onStopVoiceSession()
                 },
                 onStopSpeaking = {
                     VanieHaptics.performClick(context)
@@ -1560,17 +1567,19 @@ private fun VanieBottomInputBar(
     modifier: Modifier = Modifier,
     value: String,
     isVoiceListening: Boolean,
+    isContinuousVoiceActive: Boolean,
     voicePartialText: String,
     voiceRmsLevel: Float,
     voiceRmsDb: Int,
     isVanieSpeaking: Boolean,
     onValueChange: (String) -> Unit,
     onMicClick: () -> Unit,
+    onStopVoiceSession: () -> Unit,
     onStopSpeaking: () -> Unit,
     onSend: () -> Unit
 ) {
     val isTyping = value.isNotBlank()
-    val voiceWaveActive = isVoiceListening || isVanieSpeaking
+    val voiceWaveActive = isVoiceListening || isVanieSpeaking || isContinuousVoiceActive
     var isKeystrokePulse by remember { mutableStateOf(false) }
 
     val density = LocalDensity.current
@@ -1859,48 +1868,92 @@ private fun VanieBottomInputBar(
                                         .size(7.dp)
                                         .clip(CircleShape)
                                         .background(
-                                            if (isVoiceListening) Color(0xFFFB7185) else Color(0xFF38BDF8)
+                                            when {
+                                                isVoiceListening -> Color(0xFFFB7185)
+                                                isVanieSpeaking -> Color(0xFF38BDF8)
+                                                else -> VanieLavenderBeam
+                                            }
                                         )
                                 )
                                 Text(
-                                    text = if (isVoiceListening) "Listening to you" else "VANIE speaking live",
+                                    text = when {
+                                        isVoiceListening && isContinuousVoiceActive -> "Continuous voice • listening"
+                                        isVoiceListening -> "Listening to you"
+                                        isVanieSpeaking -> "VANIE speaking live"
+                                        else -> "Continuous voice • standby"
+                                    },
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = if (isVoiceListening) Color(0xFFFDA4AF) else Color(0xFFBAE6FD)
+                                    color = when {
+                                        isVoiceListening -> Color(0xFFFDA4AF)
+                                        isVanieSpeaking -> Color(0xFFBAE6FD)
+                                        else -> VaniePeriwinkleSoft
+                                    }
                                 )
                             }
 
-                            if (isVoiceListening) {
-                                Text(
-                                    text = "$voiceRmsDb dB",
-                                    fontSize = 11.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.Medium,
-                                    color = Color.White.copy(alpha = 0.72f)
-                                )
-                            } else if (isVanieSpeaking) {
-                                Row(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(999.dp))
-                                        .background(Color.White.copy(alpha = 0.08f))
-                                        .border(0.8.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(999.dp))
-                                        .clickable(onClick = onStopSpeaking)
-                                        .padding(horizontal = 9.dp, vertical = 3.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Stop,
-                                        contentDescription = "Stop speaking",
-                                        tint = Color(0xFFBAE6FD),
-                                        modifier = Modifier.size(12.dp)
-                                    )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                if (isVoiceListening) {
                                     Text(
-                                        text = "Stop",
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = Color.White
+                                        text = "$voiceRmsDb dB",
+                                        fontSize = 11.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Medium,
+                                        color = Color.White.copy(alpha = 0.72f)
                                     )
+                                }
+                                if (isVanieSpeaking && !isContinuousVoiceActive) {
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(Color.White.copy(alpha = 0.08f))
+                                            .border(0.8.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(999.dp))
+                                            .clickable(onClick = onStopSpeaking)
+                                            .padding(horizontal = 9.dp, vertical = 3.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Stop,
+                                            contentDescription = "Stop speaking",
+                                            tint = Color(0xFFBAE6FD),
+                                            modifier = Modifier.size(12.dp)
+                                        )
+                                        Text(
+                                            text = "Stop",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Color.White
+                                        )
+                                    }
+                                }
+                                if (isContinuousVoiceActive) {
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(Color(0xFFF43F5E).copy(alpha = 0.18f))
+                                            .border(0.8.dp, Color(0xFFFB7185).copy(alpha = 0.45f), RoundedCornerShape(999.dp))
+                                            .clickable(onClick = onStopVoiceSession)
+                                            .padding(horizontal = 9.dp, vertical = 3.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Stop,
+                                            contentDescription = "End continuous voice chat",
+                                            tint = Color(0xFFFDA4AF),
+                                            modifier = Modifier.size(12.dp)
+                                        )
+                                        Text(
+                                            text = "End Voice",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Color.White
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1982,8 +2035,10 @@ private fun VanieBottomInputBar(
                             AnimatedContent(
                                 targetState = when {
                                     isVoiceListening && voicePartialText.isNotBlank() -> voicePartialText
+                                    isVoiceListening && isContinuousVoiceActive -> "Speak anytime... say 'bye', 'thanks' or 'ab ho gaya' to end"
                                     isVoiceListening -> "Speak naturally... pauses & stops auto-format"
                                     isVanieSpeaking -> "Ask VANIE anything..."
+                                    isContinuousVoiceActive -> "Processing... voice mode stays active"
                                     else -> "Ask VANIE"
                                 },
                                 transitionSpec = {
@@ -2125,7 +2180,7 @@ private fun VanieBottomInputBar(
                                 .background(
                                     brush = if (isVoiceListening) {
                                         Brush.linearGradient(listOf(Color(0xFFF43F5E), Color(0xFF9333EA)))
-                                    } else if (isVanieSpeaking) {
+                                    } else if (isVanieSpeaking || isContinuousVoiceActive) {
                                         Brush.linearGradient(listOf(Color(0xFF0EA5E9), VanieVioletCore))
                                     } else {
                                         Brush.linearGradient(listOf(VanieMicBlueStart, VanieMicBlueEnd))
@@ -2153,6 +2208,13 @@ private fun VanieBottomInputBar(
                                         )
                                     }
                                 }
+                            } else if (isContinuousVoiceActive) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Stop,
+                                    contentDescription = "End Voice Chat",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(21.dp)
+                                )
                             } else {
                                 Icon(
                                     imageVector = Icons.Rounded.Mic,

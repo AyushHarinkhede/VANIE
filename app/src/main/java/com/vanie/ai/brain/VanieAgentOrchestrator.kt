@@ -447,8 +447,19 @@ class VanieAgentOrchestrator(
                 }
 
                 if (!aiRes.error.isNullOrBlank()) {
+                    val errorFallback = if (!analysis.isInformationalQuestion && analysis.queryKind != QueryKind.FOLLOW_UP) {
+                        analysis.directSuggestedReply ?: VanieOfflineChatEngine.generateReply(
+                            topic = VanieOfflineChatEngine.detectTopic(clean) ?: OfflineChatTopic.CASUAL_FALLBACK,
+                            language = analysis.language,
+                            userName = brainProfile.preferredName,
+                            userCity = brainProfile.homeCity,
+                            history = history
+                        )
+                    } else {
+                        "Cloud AI unavailable (${aiRes.error}). ${buildHonestClarificationReply(analysis)}"
+                    }
                     return AgentResolution(
-                        responseText = "Cloud AI unavailable (${aiRes.error}). ${buildHonestClarificationReply(analysis)}",
+                        responseText = errorFallback,
                         intent = "api_error_fallback",
                         confidence = 0.55f,
                         sourceTag = "offline_npu",
@@ -480,11 +491,23 @@ class VanieAgentOrchestrator(
             )
         }
 
-        // 9. Honest, mature fallback (avoid returning irrelevant canned Python fluff for real questions)
-        val fallbackReply = if (analysis.isInformationalQuestion || analysis.queryKind == QueryKind.OPEN_CHAT || analysis.queryKind == QueryKind.FOLLOW_UP) {
-            buildHonestClarificationReply(analysis)
-        } else {
-            offlineNlp.responseText
+        // 9. Rich offline daily chat for casual conversation + honest clarification for unresolved info queries
+        val fallbackReply = when {
+            analysis.directSuggestedReply != null -> analysis.directSuggestedReply
+            analysis.queryKind == QueryKind.OPEN_CHAT || analysis.queryKind == QueryKind.CONVERSATIONAL -> {
+                val dailyTopic = VanieOfflineChatEngine.detectTopic(clean) ?: OfflineChatTopic.CASUAL_FALLBACK
+                VanieOfflineChatEngine.generateReply(
+                    topic = dailyTopic,
+                    language = analysis.language,
+                    userName = brainProfile.preferredName,
+                    userCity = brainProfile.homeCity,
+                    history = history
+                )
+            }
+            analysis.isInformationalQuestion || analysis.queryKind == QueryKind.FOLLOW_UP -> {
+                buildHonestClarificationReply(analysis)
+            }
+            else -> offlineNlp.responseText
         }
 
         return AgentResolution(

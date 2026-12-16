@@ -7,6 +7,8 @@ import java.io.InputStreamReader
 import java.util.regex.Pattern
 import kotlin.math.min
 import kotlin.random.Random
+import com.vanie.ai.brain.OfflineChatTopic
+import com.vanie.ai.brain.VanieOfflineChatEngine
 import com.vanie.ai.control.VanieAlarmState
 import com.vanie.ai.control.VanieStopwatch
 import com.vanie.ai.control.VanieTaskManager
@@ -132,7 +134,24 @@ enum class ActionCommand {
     YOUTUBE_SEARCH,
     NAVIGATE_MAPS,
     CHECK_APP_UPDATE,
-    INSTALL_APP_UPDATE
+    INSTALL_APP_UPDATE,
+    MOBILE_DATA_ON,
+    MOBILE_DATA_OFF,
+    LOCATION_ON,
+    LOCATION_OFF,
+    HOTSPOT_ON,
+    HOTSPOT_OFF,
+    AIRPLANE_ON,
+    AIRPLANE_OFF,
+    DARK_MODE_ON,
+    DARK_MODE_OFF,
+    BATTERY_SAVER_ON,
+    BATTERY_SAVER_OFF,
+    AUTO_BRIGHTNESS_ON,
+    AUTO_BRIGHTNESS_OFF,
+    OPEN_DEVICE_SETTING,
+    TOGGLE_SCREEN_SWITCH,
+    TAP_SCREEN_INDEX
 }
 
 class VanieNlpEngine(private val context: Context) {
@@ -277,7 +296,9 @@ class VanieNlpEngine(private val context: Context) {
 
         // 3. Multi-Variation Natural Language Intent Matcher
         when {
-            // Brightness vs Torch / Flashlight variations
+            // Brightness vs Auto-Brightness vs Torch / Flashlight variations
+            !isQuestion && Regex("\\b(auto brightness|adaptive brightness).*\\b(on|enable|start|chalu)\\b|\\b(turn on|enable)\\s+(?:auto|adaptive)\\s+brightness\\b").containsMatchIn(lower) -> bestIntent = "auto_brightness_on"
+            !isQuestion && Regex("\\b(auto brightness|adaptive brightness).*\\b(off|disable|stop|band)\\b|\\b(turn off|disable)\\s+(?:auto|adaptive)\\s+brightness\\b").containsMatchIn(lower) -> bestIntent = "auto_brightness_off"
             lower.contains("brightness") || lower.contains("screen light") || lower.contains("brighten") -> bestIntent = "brightness"
 
             lower.contains("torch off") || lower.contains("flashlight off") || lower.contains("flash off") ||
@@ -291,17 +312,36 @@ class VanieNlpEngine(private val context: Context) {
             lower.contains("batti on") || lower.contains("torch chalu") || lower.contains("light chalu") ||
             lower.contains("flash chalu") || lower.contains("light start") -> bestIntent = "torch_on"
 
-            // WiFi & Connectivity Panels
+            // Dark Mode & Battery Saver
+            !isQuestion && Regex("\\b(?:dark mode|dark theme)\\b.*\\b(on|enable|start|chalu)\\b|\\b(?:turn on|enable|switch on|set)\\s+(?:dark mode|dark theme)\\b").containsMatchIn(lower) -> bestIntent = "dark_mode_on"
+            !isQuestion && Regex("\\b(?:dark mode|dark theme|night mode)\\b.*\\b(off|disable|stop|band)\\b|\\b(?:turn off|disable|switch off)\\s+(?:dark mode|dark theme|night mode)\\b").containsMatchIn(lower) -> bestIntent = "dark_mode_off"
+            !isQuestion && Regex("\\b(?:battery saver|power saving|power saver|low power mode)\\b.*\\b(on|enable|start|chalu)\\b|\\b(?:turn on|enable|switch on)\\s+(?:battery saver|power saving|power saver)\\b").containsMatchIn(lower) -> bestIntent = "battery_saver_on"
+            !isQuestion && Regex("\\b(?:battery saver|power saving|power saver|low power mode)\\b.*\\b(off|disable|stop|band)\\b|\\b(?:turn off|disable|switch off)\\s+(?:battery saver|power saving|power saver)\\b").containsMatchIn(lower) -> bestIntent = "battery_saver_off"
+
+            // WiFi, Mobile Data, Hotspot, Airplane & Location Toggles/Panels
+            !isQuestion && Regex("\\b(?:hotspot|tethering)\\b.*\\b(on|enable|start|chalu)\\b|\\b(?:turn on|enable|switch on)\\s+(?:mobile\\s+)?hotspot\\b").containsMatchIn(lower) -> bestIntent = "hotspot_on"
+            !isQuestion && Regex("\\b(?:hotspot|tethering)\\b.*\\b(off|disable|stop|band)\\b|\\b(?:turn off|disable|switch off)\\s+(?:mobile\\s+)?hotspot\\b").containsMatchIn(lower) -> bestIntent = "hotspot_off"
             lower.contains("hotspot") || lower.contains("tethering") -> bestIntent = "hotspot_settings"
+
+            !isQuestion && Regex("\\b(?:airplane mode|flight mode|aeroplane mode)\\b.*\\b(on|enable|start|chalu)\\b|\\b(?:turn on|enable|switch on)\\s+(?:airplane|flight|aeroplane)\\s+mode\\b").containsMatchIn(lower) -> bestIntent = "airplane_on"
+            !isQuestion && Regex("\\b(?:airplane mode|flight mode|aeroplane mode)\\b.*\\b(off|disable|stop|band)\\b|\\b(?:turn off|disable|switch off)\\s+(?:airplane|flight|aeroplane)\\s+mode\\b").containsMatchIn(lower) -> bestIntent = "airplane_off"
             lower.contains("airplane mode") || lower.contains("flight mode") || lower.contains("aeroplane mode") -> bestIntent = "airplane_settings"
-            lower.contains("mobile data") || lower.contains("internet panel") || lower.contains("data on") ||
-            lower.contains("data off") || lower.contains("net on") || lower.contains("net off") -> bestIntent = "internet_panel"
+
+            !isQuestion && Regex("\\b(?:mobile data|cellular data|data|net|internet)\\b.*\\b(on|enable|start|chalu)\\b|\\b(?:turn on|enable|switch on)\\s+(?:mobile\\s+|cellular\\s+)?data\\b").containsMatchIn(lower) -> bestIntent = "mobile_data_on"
+            !isQuestion && Regex("\\b(?:mobile data|cellular data|data|net|internet)\\b.*\\b(off|disable|stop|band)\\b|\\b(?:turn off|disable|switch off)\\s+(?:mobile\\s+|cellular\\s+)?data\\b").containsMatchIn(lower) -> bestIntent = "mobile_data_off"
+            lower.contains("internet panel") -> bestIntent = "internet_panel"
+
+            !isQuestion && Regex("\\b(?:location|gps)\\b.*\\b(on|enable|start|chalu)\\b|\\b(?:turn on|enable|switch on)\\s+(?:location|gps)\\b").containsMatchIn(lower) -> bestIntent = "location_on"
+            !isQuestion && Regex("\\b(?:location|gps)\\b.*\\b(off|disable|stop|band)\\b|\\b(?:turn off|disable|switch off)\\s+(?:location|gps)\\b").containsMatchIn(lower) -> bestIntent = "location_off"
 
             lower.contains("wifi on") || lower.contains("turn on wifi") || lower.contains("enable wifi") ||
             lower.contains("wifi chalu") || lower.contains("wifi start") || lower.contains("connect wifi") -> bestIntent = "wifi_on"
 
             lower.contains("wifi off") || lower.contains("turn off wifi") || lower.contains("disable wifi") ||
             lower.contains("wifi band") -> bestIntent = "wifi_off"
+
+            // Open Specific Android Device Settings Screens
+            !isQuestion && Regex("^(?:open|show|go to)\\s+(?:the\\s+)?(wifi|bluetooth|network|sim|mobile data|cellular|data usage|hotspot|airplane|nfc|vpn|cast|wireless display|display|screen|night light|eye comfort|sound|volume|ringtone|battery|power|apps|app manager|default apps|notification|storage|security|privacy|location|gps|accessibility|developer|developer options|about phone|device info|date|time|language|keyboard|biometric|fingerprint|accounts|sync|system update)(?:\\s+settings|\\s+options|\\s+menu)?$").containsMatchIn(lower) -> bestIntent = "open_device_setting"
 
             // System Control Panel / Accessibility Actions
             lower.contains("quick settings") || lower.contains("control panel") || lower.contains("control center") -> bestIntent = "quick_settings"
@@ -317,11 +357,16 @@ class VanieNlpEngine(private val context: Context) {
             lower.contains("scroll up") || lower.contains("upar scroll") -> bestIntent = "scroll_up"
             lower.contains("swipe left") || lower.contains("left swipe") -> bestIntent = "swipe_left"
             lower.contains("swipe right") || lower.contains("right swipe") -> bestIntent = "swipe_right"
-            lower.contains("read screen") || lower.contains("screen padho") || lower.contains("screen par kya hai") -> bestIntent = "read_screen"
+            lower.contains("read screen") || lower.contains("inspect screen") || lower.contains("screen padho") || lower.contains("screen par kya hai") -> bestIntent = "read_screen"
+            !isQuestion && Regex("^(?:tap|click|press|select)\\s+(?:item|option|number|no\\.?)\\s*#?\\d+$").containsMatchIn(lower) -> bestIntent = "tap_screen_index"
             !isQuestion && (lower.startsWith("scroll to ") || lower.contains("scroll and tap ")) -> bestIntent = "scroll_to_tap"
             !isQuestion && (lower.startsWith("long press ") || lower.startsWith("hold ")) -> bestIntent = "long_press_text"
             !isQuestion && (lower.startsWith("tap ") || lower.startsWith("click ") || lower.startsWith("press ")) -> bestIntent = "tap_text"
             !isQuestion && (lower.startsWith("type ") || lower.startsWith("enter text ")) -> bestIntent = "type_text"
+            !isQuestion && (lower.startsWith("toggle ") ||
+                Regex("\\b(?:toggle|switch)\\b").containsMatchIn(lower) ||
+                Regex("^(?:turn on|turn off|switch on|switch off|enable|disable)\\s+.+(?:\\b(?:switch|toggle|option|setting)\\b|on screen)$").containsMatchIn(lower)
+            ) -> bestIntent = "toggle_screen_switch"
 
             // Smart Multi-Step Device Routines
             !isQuestion && Regex("\\b(focus mode|study mode|deep work mode)\\b").containsMatchIn(lower) -> bestIntent = "device_mode_focus"
@@ -458,11 +503,13 @@ class VanieNlpEngine(private val context: Context) {
             // Conversational & Fun (strict word boundaries — NEVER substring match "hi" inside "which"/"history"!)
             Regex("^\\s*(?:h+i+|h+e+l+o+|h+e+y+|hlo|hlw|namaste|namaskar)(?:\\s+vanie)?[!.,?\\s]*$").matches(lower) -> bestIntent = "greeting"
             Regex("\\b(who are you|tum kaun ho|aap kaun ho|what is vanie|who made you|tumhe kisne banaya|aayush harinkhede|ayush harinkhede)\\b").containsMatchIn(lower) -> bestIntent = "vanie"
-            !isQuestion && Regex("\\b(joke|chutkula|majak|hansaao)\\b").containsMatchIn(lower) -> bestIntent = "joke"
+            !isQuestion && Regex("\\b(joke|chutkula|majak|hansaao|hasao)\\b").containsMatchIn(lower) -> bestIntent = "joke"
             !isQuestion && Regex("\\b(riddle|paheli)\\b").containsMatchIn(lower) -> bestIntent = "riddle"
-            !isQuestion && Regex("\\b(quote|motivation)\\b").containsMatchIn(lower) -> bestIntent = "motivation"
+            !isQuestion && Regex("\\b(quote|motivation|motivate|suvichar)\\b").containsMatchIn(lower) -> bestIntent = "motivation"
+            !isQuestion && Regex("\\b(fun fact|interesting fact|fact batao|amazing fact)\\b").containsMatchIn(lower) -> bestIntent = "fact"
             Regex("^\\s*(?:thanks|thank you|thanku|thx|dhanyawad|shukriya)[!.,?\\s]*$").matches(lower) -> bestIntent = "thanks"
             Regex("^\\s*(?:bye|byee|goodbye|alvida|see you)[!.,?\\s]*$").matches(lower) -> bestIntent = "bye"
+            !isQuestion && VanieOfflineChatEngine.detectTopic(cleanInput) != null -> bestIntent = "daily_chat"
         }
 
         var actionCommand = ActionCommand.NONE
@@ -490,6 +537,71 @@ class VanieNlpEngine(private val context: Context) {
             "internet_panel" -> {
                 actionCommand = ActionCommand.INTERNET_PANEL
                 responseText = "Opening Internet & Mobile Data panel..."
+            }
+            "auto_brightness_on" -> {
+                actionCommand = ActionCommand.AUTO_BRIGHTNESS_ON
+                responseText = "Enabling Auto-Brightness..."
+            }
+            "auto_brightness_off" -> {
+                actionCommand = ActionCommand.AUTO_BRIGHTNESS_OFF
+                responseText = "Switching to Manual Brightness..."
+            }
+            "dark_mode_on" -> {
+                actionCommand = ActionCommand.DARK_MODE_ON
+                responseText = "Enabling Dark Mode..."
+            }
+            "dark_mode_off" -> {
+                actionCommand = ActionCommand.DARK_MODE_OFF
+                responseText = "Disabling Dark Mode..."
+            }
+            "battery_saver_on" -> {
+                actionCommand = ActionCommand.BATTERY_SAVER_ON
+                responseText = "Enabling Battery Saver..."
+            }
+            "battery_saver_off" -> {
+                actionCommand = ActionCommand.BATTERY_SAVER_OFF
+                responseText = "Disabling Battery Saver..."
+            }
+            "mobile_data_on" -> {
+                actionCommand = ActionCommand.MOBILE_DATA_ON
+                responseText = "Enabling Mobile Data..."
+            }
+            "mobile_data_off" -> {
+                actionCommand = ActionCommand.MOBILE_DATA_OFF
+                responseText = "Disabling Mobile Data..."
+            }
+            "location_on" -> {
+                actionCommand = ActionCommand.LOCATION_ON
+                responseText = "Enabling Location..."
+            }
+            "location_off" -> {
+                actionCommand = ActionCommand.LOCATION_OFF
+                responseText = "Disabling Location..."
+            }
+            "hotspot_on" -> {
+                actionCommand = ActionCommand.HOTSPOT_ON
+                responseText = "Enabling Hotspot..."
+            }
+            "hotspot_off" -> {
+                actionCommand = ActionCommand.HOTSPOT_OFF
+                responseText = "Disabling Hotspot..."
+            }
+            "airplane_on" -> {
+                actionCommand = ActionCommand.AIRPLANE_ON
+                responseText = "Enabling Airplane Mode..."
+            }
+            "airplane_off" -> {
+                actionCommand = ActionCommand.AIRPLANE_OFF
+                responseText = "Disabling Airplane Mode..."
+            }
+            "open_device_setting" -> {
+                actionCommand = ActionCommand.OPEN_DEVICE_SETTING
+                val settingLabel = cleanInput
+                    .replace(Regex("(?i)^(?:open|show|go to)\\s+(?:the\\s+)?"), "")
+                    .replace(Regex("(?i)\\s+(?:settings|options|menu)$"), "")
+                    .trim()
+                targetName = settingLabel
+                responseText = "Opening ${settingLabel.ifBlank { "system" }} settings..."
             }
             "hotspot_settings" -> {
                 actionCommand = ActionCommand.HOTSPOT_SETTINGS
@@ -638,6 +750,28 @@ class VanieNlpEngine(private val context: Context) {
                 targetName = "all"
                 responseText = "Clearing notifications..."
             }
+            "tap_screen_index" -> {
+                actionCommand = ActionCommand.TAP_SCREEN_INDEX
+                targetName = Regex("\\d+").find(cleanInput)?.value ?: "1"
+                responseText = "Tapping screen item $targetName..."
+            }
+            "toggle_screen_switch" -> {
+                actionCommand = ActionCommand.TOGGLE_SCREEN_SWITCH
+                val desiredWord = when {
+                    Regex("\\b(on|enable|start|chalu)\\b").containsMatchIn(lower) -> "on"
+                    Regex("\\b(off|disable|stop|band)\\b").containsMatchIn(lower) -> "off"
+                    else -> null
+                }
+                val switchLabel = cleanInput
+                    .replace(Regex("(?i)^(?:toggle|switch\\s+on|switch\\s+off|switch|turn\\s+on|turn\\s+off|enable|disable)\\s+(?:the\\s+)?"), "")
+                    .replace(Regex("(?i)\\b(?:switch|toggle|option|setting|on screen|on|off|chalu|band|karo)\\b"), " ")
+                    .replace(Regex("\\s+"), " ")
+                    .trim()
+                val resolvedLabel = switchLabel.ifBlank { cleanInput }
+                targetName = resolvedLabel
+                messageBody = desiredWord
+                responseText = "Toggling $resolvedLabel..."
+            }
             "tap_text" -> {
                 actionCommand = ActionCommand.TAP_TEXT
                 targetName = cleanInput.replace(Regex("(?i)^(?:tap|click|press)\\s+(?:on\\s+|the\\s+)?"), "").trim()
@@ -645,8 +779,15 @@ class VanieNlpEngine(private val context: Context) {
             }
             "type_text" -> {
                 actionCommand = ActionCommand.TYPE_TEXT
-                messageBody = cleanInput.replace(Regex("(?i)^(?:type|enter text)\\s+"), "").trim()
-                targetName = messageBody
+                val stripped = cleanInput.replace(Regex("(?i)^(?:type|enter text)\\s+"), "").trim()
+                val fieldMatch = Regex("(?i)^(.+?)\\s+(?:in|into|inside)\\s+(?:the\\s+)?(.+?)(?:\\s+(?:field|box|input|bar))?$").find(stripped)
+                if (fieldMatch != null && fieldMatch.groupValues[1].isNotBlank() && fieldMatch.groupValues[2].isNotBlank()) {
+                    messageBody = fieldMatch.groupValues[1].trim()
+                    targetName = fieldMatch.groupValues[2].trim()
+                } else {
+                    messageBody = stripped
+                    targetName = null
+                }
                 responseText = "Typing text..."
             }
             "media_play_pause" -> {
@@ -976,45 +1117,51 @@ class VanieNlpEngine(private val context: Context) {
                 responseText = if (targetName != null) "Initiating WhatsApp call to $targetName..." else "Preparing WhatsApp call..."
             }
             "joke" -> {
-                responseText = if (jokes.isNotEmpty()) jokes.random() else "Why did the developer go broke? Because he used up all his cache!"
+                val lang = if (activePersona == "hinglish") DetectedLanguage.HINGLISH else VanieQueryUnderstanding.detectLanguage(cleanInput)
+                responseText = VanieOfflineChatEngine.generateReply(OfflineChatTopic.JOKE, lang)
             }
             "riddle" -> {
-                if (riddles.isNotEmpty()) {
-                    val r = riddles.random()
-                    responseText = "${r.first}\n\n(Answer: ${r.second})"
-                } else {
-                    responseText = "What has keys but no locks? (Answer: keyboard)"
-                }
+                val lang = if (activePersona == "hinglish") DetectedLanguage.HINGLISH else VanieQueryUnderstanding.detectLanguage(cleanInput)
+                responseText = VanieOfflineChatEngine.generateReply(OfflineChatTopic.RIDDLE, lang)
             }
             "motivation" -> {
-                responseText = if (quotes.isNotEmpty()) quotes.random() else "Hard work beats talent when talent doesn't work hard!"
+                val lang = if (activePersona == "hinglish") DetectedLanguage.HINGLISH else VanieQueryUnderstanding.detectLanguage(cleanInput)
+                responseText = VanieOfflineChatEngine.generateReply(OfflineChatTopic.QUOTE, lang)
+            }
+            "fact" -> {
+                val lang = if (activePersona == "hinglish") DetectedLanguage.HINGLISH else VanieQueryUnderstanding.detectLanguage(cleanInput)
+                responseText = VanieOfflineChatEngine.generateReply(OfflineChatTopic.FACT, lang)
             }
             "greeting" -> {
-                responseText = "Hello! I am VANIE (Virtual Agent of Neural Integrated Engine). How can I assist you today?"
+                val lang = if (activePersona == "hinglish") DetectedLanguage.HINGLISH else VanieQueryUnderstanding.detectLanguage(cleanInput)
+                responseText = VanieOfflineChatEngine.generateReply(OfflineChatTopic.GREETING, lang)
             }
             "vanie" -> {
                 responseText = "I am **VANIE** (Virtual Agent of Neural Integrated Engine), designed and built by **Aayush Harinkhede**. I help with device controls, calls, messages, utilities, and answering questions."
             }
             "thanks" -> {
-                responseText = "You're welcome."
+                val lang = if (activePersona == "hinglish") DetectedLanguage.HINGLISH else VanieQueryUnderstanding.detectLanguage(cleanInput)
+                responseText = VanieOfflineChatEngine.generateReply(OfflineChatTopic.THANKS, lang)
             }
             "bye" -> {
-                responseText = "Goodbye. Reach out anytime you need help."
+                val lang = if (activePersona == "hinglish") DetectedLanguage.HINGLISH else VanieQueryUnderstanding.detectLanguage(cleanInput)
+                responseText = VanieOfflineChatEngine.generateReply(OfflineChatTopic.FAREWELL, lang)
+            }
+            "daily_chat" -> {
+                val lang = if (activePersona == "hinglish") DetectedLanguage.HINGLISH else VanieQueryUnderstanding.detectLanguage(cleanInput)
+                val topic = VanieOfflineChatEngine.detectTopic(cleanInput) ?: OfflineChatTopic.CASUAL_FALLBACK
+                responseText = VanieOfflineChatEngine.generateReply(topic, lang)
             }
             else -> {
-                responseText = "Could you clarify what you'd like help with? You can ask a question, check a live utility, or give a device command."
+                val lang = if (activePersona == "hinglish") DetectedLanguage.HINGLISH else VanieQueryUnderstanding.detectLanguage(cleanInput)
+                responseText = VanieOfflineChatEngine.generateReply(OfflineChatTopic.CASUAL_FALLBACK, lang)
             }
         }
 
         if (activePersona == "cyberpunk") {
             responseText = "[NPU MATRIX]: $responseText"
-        } else if (activePersona == "hinglish") {
-            responseText = when (bestIntent) {
-                "greeting" -> "Namaste ji! Main VANIE hoon. Bataiye kya madad karun?"
-                "thanks" -> "Aapka swagat hai ji! VANIE hamesha ready hai."
-                "bye" -> "Alvida! Phir milenge."
-                else -> "Haan ji! $responseText"
-            }
+        } else if (activePersona == "hinglish" && bestIntent !in setOf("greeting", "thanks", "bye", "daily_chat", "joke", "riddle", "motivation", "fact")) {
+            responseText = "Haan ji! $responseText"
         }
 
         val sentimentResult = calculateSentiment(cleanInput)

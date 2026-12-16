@@ -133,6 +133,23 @@ class VaniePythonBridge(private val context: Context) {
                 "NAVIGATE_MAPS" -> ActionCommand.NAVIGATE_MAPS
                 "CHECK_APP_UPDATE" -> ActionCommand.CHECK_APP_UPDATE
                 "INSTALL_APP_UPDATE" -> ActionCommand.INSTALL_APP_UPDATE
+                "MOBILE_DATA_ON" -> ActionCommand.MOBILE_DATA_ON
+                "MOBILE_DATA_OFF" -> ActionCommand.MOBILE_DATA_OFF
+                "LOCATION_ON" -> ActionCommand.LOCATION_ON
+                "LOCATION_OFF" -> ActionCommand.LOCATION_OFF
+                "HOTSPOT_ON" -> ActionCommand.HOTSPOT_ON
+                "HOTSPOT_OFF" -> ActionCommand.HOTSPOT_OFF
+                "AIRPLANE_ON" -> ActionCommand.AIRPLANE_ON
+                "AIRPLANE_OFF" -> ActionCommand.AIRPLANE_OFF
+                "DARK_MODE_ON" -> ActionCommand.DARK_MODE_ON
+                "DARK_MODE_OFF" -> ActionCommand.DARK_MODE_OFF
+                "BATTERY_SAVER_ON" -> ActionCommand.BATTERY_SAVER_ON
+                "BATTERY_SAVER_OFF" -> ActionCommand.BATTERY_SAVER_OFF
+                "AUTO_BRIGHTNESS_ON" -> ActionCommand.AUTO_BRIGHTNESS_ON
+                "AUTO_BRIGHTNESS_OFF" -> ActionCommand.AUTO_BRIGHTNESS_OFF
+                "OPEN_DEVICE_SETTING" -> ActionCommand.OPEN_DEVICE_SETTING
+                "TOGGLE_SCREEN_SWITCH" -> ActionCommand.TOGGLE_SCREEN_SWITCH
+                "TAP_SCREEN_INDEX" -> ActionCommand.TAP_SCREEN_INDEX
                 "OPEN_CAMERA" -> ActionCommand.OPEN_CAMERA
                 "OPEN_GALLERY" -> ActionCommand.OPEN_GALLERY
                 "OPEN_SETTINGS" -> ActionCommand.OPEN_SETTINGS
@@ -226,6 +243,18 @@ class VaniePythonBridge(private val context: Context) {
             lower.contains("torch on") || lower.contains("flashlight on") || lower.contains("flash on") || lower.contains("turn on flashlight") || lower.contains("लाइट चालू") || lower.contains("टॉर्च चालू") || intentStr == "torch_on" -> ActionCommand.TORCH_ON
             lower.contains("wifi on") || lower.contains("turn on wifi") || lower.contains("enable wifi") || lower.contains("वाईफाई चालू") -> ActionCommand.WIFI_ON
             lower.contains("wifi off") || lower.contains("turn off wifi") || lower.contains("disable wifi") || lower.contains("वाईफाई बंद") -> ActionCommand.WIFI_OFF
+            lower.contains("dark mode on") || lower.contains("enable dark mode") -> ActionCommand.DARK_MODE_ON
+            lower.contains("dark mode off") || lower.contains("disable dark mode") -> ActionCommand.DARK_MODE_OFF
+            lower.contains("battery saver on") || lower.contains("enable battery saver") -> ActionCommand.BATTERY_SAVER_ON
+            lower.contains("battery saver off") || lower.contains("disable battery saver") -> ActionCommand.BATTERY_SAVER_OFF
+            lower.contains("auto brightness on") || lower.contains("enable auto brightness") -> ActionCommand.AUTO_BRIGHTNESS_ON
+            lower.contains("auto brightness off") || lower.contains("disable auto brightness") -> ActionCommand.AUTO_BRIGHTNESS_OFF
+            lower.contains("mobile data on") || lower.contains("data on") -> ActionCommand.MOBILE_DATA_ON
+            lower.contains("mobile data off") || lower.contains("data off") -> ActionCommand.MOBILE_DATA_OFF
+            lower.contains("hotspot on") || lower.contains("turn on hotspot") -> ActionCommand.HOTSPOT_ON
+            lower.contains("hotspot off") || lower.contains("turn off hotspot") -> ActionCommand.HOTSPOT_OFF
+            lower.contains("airplane mode on") || lower.contains("flight mode on") -> ActionCommand.AIRPLANE_ON
+            lower.contains("airplane mode off") || lower.contains("flight mode off") -> ActionCommand.AIRPLANE_OFF
             lower.contains("hotspot") || lower.contains("tethering") -> ActionCommand.HOTSPOT_SETTINGS
             lower.contains("airplane mode") || lower.contains("flight mode") -> ActionCommand.AIRPLANE_SETTINGS
             lower.contains("quick settings") || lower.contains("control panel") -> ActionCommand.QUICK_SETTINGS

@@ -1619,8 +1619,8 @@ fun VanieChatControlsSheet(
 
         ControlSwitchRow(
             icon = Icons.Rounded.GraphicEq,
-            title = "Hands-Free Auto Listen",
-            subtitle = "Automatically open mic after spoken reply",
+            title = "Continuous Voice Chat",
+            subtitle = "Keep listening until stopped or 'bye' / 'thanks' / 'ab ho gaya'",
             checked = profile.autoListenAfterReply,
             onCheckedChange = onToggleAutoListen
         )
