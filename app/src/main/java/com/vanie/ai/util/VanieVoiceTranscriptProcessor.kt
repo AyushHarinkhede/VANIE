@@ -31,6 +31,48 @@ object VanieVoiceTranscriptProcessor {
         Regex("""\bcomma\b""", RegexOption.IGNORE_CASE) to ","
     )
 
+    private val VOICE_EXIT_FAREWELL_REGEX = Regex(
+        """^(?:bye|bye bye|byee|goodbye|good bye|see you|see ya|cya|alvida|take care|talk later|phir milenge|fir milenge|good night|shubh ratri|shaba khair)$"""
+    )
+
+    private val VOICE_EXIT_THANKS_REGEX = Regex(
+        """^(?:thanks|thank you|thanku|thank u|thanks a lot|thank you so much|thank you very much|many thanks|shukriya|dhanyawad|bohot shukriya|bahut shukriya|bahut dhanyawad|bohot dhanyawad)$"""
+    )
+
+    private val VOICE_EXIT_DONE_REGEX = Regex(
+        """^(?:ab ho gaya|abb ho gaya|ho gaya|bas|bas karo|bas itna hi|itna hi|kaam ho gaya|done|i am done|i'm done|we are done|that's all|thats all|that is all|nothing else|kuch nahi bas|stop listening|mic off|voice off|stop voice|voice band|band karo|mic band|chup ho jao|stop talking)$"""
+    )
+
+    /**
+     * Detects standalone closing commands in hands-free voice conversation mode
+     * (e.g. "bye bye", "thanks", "thank you", "ab ho gaya", "stop listening")
+     * without triggering on substantive sentences that merely contain polite words.
+     */
+    fun isVoiceExitCommand(rawText: String): Boolean {
+        var normalized = rawText.lowercase(Locale.ROOT)
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+            .trimEnd('.', '?', '!', ',', ' ')
+        if (normalized.isEmpty()) return false
+
+        // Collapse chat/ASR elongations like "byeee", "thanksss", "hogaya"
+        normalized = normalized
+            .replace(Regex("""\bby+e+\b"""), "bye")
+            .replace(Regex("""\bhogaya\b"""), "ho gaya")
+            .replace(Regex("""\bthanku+\b"""), "thanku")
+
+        // Strip casual lead-in fillers and trailing vocatives once each
+        normalized = normalized
+            .replace(Regex("""^(?:ok|okay|okk|accha|acha|theek hai|thik hai|chalo|well|alright)\s+"""), "")
+            .replace(Regex("""\s+(?:vanie|vani|ai|ji|bro|bhai|dost|buddy|yaar|yar)$"""), "")
+            .trim()
+
+        if (normalized.isEmpty()) return false
+        return VOICE_EXIT_FAREWELL_REGEX.matches(normalized) ||
+            VOICE_EXIT_THANKS_REGEX.matches(normalized) ||
+            VOICE_EXIT_DONE_REGEX.matches(normalized)
+    }
+
     /**
      * Converts Android SpeechRecognizer's raw [rmsdB] reading (typically -2..12 dB)
      * into a normalized amplitude in `[0.06f, 1.0f]` and a user-friendly Sound dB readout (`0..92`).

@@ -408,7 +408,7 @@ class VanieAppUpdater(
                 latestState = emitState(
                     status = "checking",
                     progress = 0,
-                    message = "Checking GitHub main for latest APK...",
+                    message = "Checking GitHub repository for latest APK...",
                     currentVersionName = snap.versionName,
                     currentVersionCode = snap.versionCode,
                     installedCommitShort = installedShort,
@@ -1737,14 +1737,14 @@ class VanieAppUpdater(
             val src = appContext.applicationInfo?.sourceDir.orEmpty()
             val len = src.takeIf { it.isNotBlank() }?.let { File(it).takeIf { f -> f.exists() }?.length() } ?: -1L
             InstalledPackageSnapshot(
-                versionName = info.versionName ?: "3.5.0",
+                versionName = info.versionName ?: "3.6.0",
                 versionCode = code,
                 lastUpdateTime = info.lastUpdateTime,
                 installedBytes = len,
                 sourcePath = src
             )
         } catch (_: Exception) {
-            InstalledPackageSnapshot("3.5.0", 1L, 0L, -1L, "")
+            InstalledPackageSnapshot("3.6.0", 1L, 0L, -1L, "")
         }
     }
 
@@ -1844,7 +1844,7 @@ class VanieAppUpdater(
         val commitSha = prefs.getString(KEY_PENDING_INSTALL_COMMIT_SHA, "").orEmpty()
         val blobSha = prefs.getString(KEY_PENDING_INSTALL_BLOB_SHA, "").orEmpty()
         val verName = snap.versionName.ifBlank {
-            prefs.getString(KEY_PENDING_INSTALL_VER_NAME, "3.5.0").orEmpty()
+            prefs.getString(KEY_PENDING_INSTALL_VER_NAME, "3.6.0").orEmpty()
         }
         val verCode = snap.versionCode.takeIf { it > 0L }
             ?: prefs.getLong(KEY_PENDING_INSTALL_VER_CODE, 0L)

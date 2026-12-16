@@ -39,7 +39,7 @@ data class VanieUserProfile(
     val speechRate: Float = 1.0f,
     val typingAnimationEnabled: Boolean = true,
     val conciseMode: Boolean = false,
-    val autoListenAfterReply: Boolean = false
+    val autoListenAfterReply: Boolean = true
 )
 
 object VanieChatStorage {
@@ -78,6 +78,9 @@ object VanieChatStorage {
                 obj.get(key)?.takeIf { !it.isJsonNull }?.asLong ?: def
 
             val ageVal = obj.get("age")?.takeIf { !it.isJsonNull }?.asInt?.takeIf { it in 1..130 }
+            val hasContinuousV2 = obj.get("continuousVoiceV2")?.takeIf { !it.isJsonNull }?.asBoolean == true
+            val resolvedAutoListen = if (hasContinuousV2) bool("autoListenAfterReply", true) else true
+
             VanieUserProfile(
                 name = str("name", "Friend").ifBlank { "Friend" },
                 age = ageVal,
@@ -93,7 +96,7 @@ object VanieChatStorage {
                 speechRate = flt("speechRate", 1.0f).coerceIn(0.75f, 1.35f),
                 typingAnimationEnabled = bool("typingAnimationEnabled", true),
                 conciseMode = bool("conciseMode", false),
-                autoListenAfterReply = bool("autoListenAfterReply", false)
+                autoListenAfterReply = resolvedAutoListen
             )
         } catch (_: Exception) {
             VanieUserProfile()
@@ -103,7 +106,9 @@ object VanieChatStorage {
     fun saveProfile(context: Context, profile: VanieUserProfile) {
         try {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            prefs.edit().putString(KEY_PROFILE, gson.toJson(profile)).apply()
+            val jsonObj = JsonParser.parseString(gson.toJson(profile)).asJsonObject
+            jsonObj.addProperty("continuousVoiceV2", true)
+            prefs.edit().putString(KEY_PROFILE, jsonObj.toString()).apply()
         } catch (_: Exception) {
         }
     }

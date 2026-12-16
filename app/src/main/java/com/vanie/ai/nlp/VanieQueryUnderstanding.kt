@@ -1,6 +1,8 @@
 package com.vanie.ai.nlp
 
 import com.vanie.ai.api.ChatHistoryTurn
+import com.vanie.ai.brain.OfflineChatTopic
+import com.vanie.ai.brain.VanieOfflineChatEngine
 import java.util.Locale
 
 enum class QueryKind {
@@ -143,7 +145,7 @@ object VanieQueryUnderstanding {
     )
 
     private val explicitActionCommandRegex = Regex(
-        "(?i)^(?:please\\s+)?(?:turn on|turn off|switch on|switch off|enable|disable|set|open|launch|" +
+        "(?i)^(?:please\\s+)?(?:turn on|turn off|switch on|switch off|enable|disable|toggle|set|open|launch|" +
             "call|dial|whatsapp|sms|text|reply|tap|click|press|long press|type|scroll|swipe|pause|resume|skip|navigate|" +
             "play|start|pause|reset|add task|clear tasks|show tasks|take screenshot|lock|go back|go home|" +
             "pick|pickup|answer|cut|disconnect|reject|mute|unmute|silence|dismiss|clear notification|" +
@@ -197,13 +199,20 @@ object VanieQueryUnderstanding {
 
         // 2. Pure Greeting
         if (strippedGreetingQuery == null && lowerEff in greetingOnlySet) {
+            val greetTopic = VanieOfflineChatEngine.detectTopic(lowerEff) ?: OfflineChatTopic.GREETING
             return QueryAnalysis(
                 rawQuery = rawQuery,
                 effectiveQuery = effective,
                 normalizedQuery = normalized,
                 queryKind = QueryKind.GREETING,
                 language = language,
-                directSuggestedReply = buildGreetingReply(cleanName, language)
+                directSuggestedReply = VanieOfflineChatEngine.generateReply(
+                    topic = greetTopic,
+                    language = language,
+                    userName = cleanName,
+                    userCity = cleanCity,
+                    history = history
+                )
             )
         }
 
@@ -241,40 +250,42 @@ object VanieQueryUnderstanding {
         // 5. Thanks / Bye / How are you / Acknowledgements (skip if awaiting draft/alarm confirmation)
         if (!hasPendingDraftOrAlarm) {
             if (lowerEff in thanksSet) {
-                val reply = if (language == DetectedLanguage.HINGLISH) {
-                    "Aapka swagat hai${if (cleanName != null) ", $cleanName" else ""}. Batayein aur kis cheez me madad chahiye?"
-                } else {
-                    "You're welcome${if (cleanName != null) ", $cleanName" else ""}. Let me know if you need anything else."
-                }
                 return QueryAnalysis(
                     rawQuery = rawQuery,
                     effectiveQuery = effective,
                     normalizedQuery = normalized,
                     queryKind = QueryKind.CONVERSATIONAL,
                     language = language,
-                    directSuggestedReply = reply
+                    directSuggestedReply = VanieOfflineChatEngine.generateReply(
+                        topic = OfflineChatTopic.THANKS,
+                        language = language,
+                        userName = cleanName,
+                        userCity = cleanCity,
+                        history = history
+                    )
                 )
             }
             if (lowerEff in byeSet) {
-                val reply = if (language == DetectedLanguage.HINGLISH) {
-                    "Alvida${if (cleanName != null) ", $cleanName" else ""}. Zarurat ho to kabhi bhi message karein."
-                } else {
-                    "Goodbye${if (cleanName != null) ", $cleanName" else ""}. Reach out anytime you need help."
-                }
                 return QueryAnalysis(
                     rawQuery = rawQuery,
                     effectiveQuery = effective,
                     normalizedQuery = normalized,
                     queryKind = QueryKind.CONVERSATIONAL,
                     language = language,
-                    directSuggestedReply = reply
+                    directSuggestedReply = VanieOfflineChatEngine.generateReply(
+                        topic = OfflineChatTopic.FAREWELL,
+                        language = language,
+                        userName = cleanName,
+                        userCity = cleanCity,
+                        history = history
+                    )
                 )
             }
             if (howAreYouRegex.matches(effective.trim())) {
-                val reply = if (language == DetectedLanguage.HINGLISH) {
-                    "Main bilkul theek hoon${if (cleanName != null) ", $cleanName" else ""}. Aap batayein, aaj main aapki kya madad kar sakti hoon?"
+                val chatTopic = if (lowerEff.contains("kar rahi") || lowerEff.contains("what are you doing")) {
+                    OfflineChatTopic.WHAT_ARE_YOU_DOING
                 } else {
-                    "I'm doing well and ready to help${if (cleanName != null) ", $cleanName" else ""}. What would you like to work on?"
+                    OfflineChatTopic.HOW_ARE_YOU
                 }
                 return QueryAnalysis(
                     rawQuery = rawQuery,
@@ -282,22 +293,29 @@ object VanieQueryUnderstanding {
                     normalizedQuery = normalized,
                     queryKind = QueryKind.CONVERSATIONAL,
                     language = language,
-                    directSuggestedReply = reply
+                    directSuggestedReply = VanieOfflineChatEngine.generateReply(
+                        topic = chatTopic,
+                        language = language,
+                        userName = cleanName,
+                        userCity = cleanCity,
+                        history = history
+                    )
                 )
             }
             if (lowerEff in acknowledgementSet) {
-                val reply = if (language == DetectedLanguage.HINGLISH) {
-                    "Theek hai. Jab bhi kuch poochna ho ya koi command deni ho, batayein."
-                } else {
-                    "Got it. Let me know whenever you need anything."
-                }
                 return QueryAnalysis(
                     rawQuery = rawQuery,
                     effectiveQuery = effective,
                     normalizedQuery = normalized,
                     queryKind = QueryKind.ACKNOWLEDGEMENT,
                     language = language,
-                    directSuggestedReply = reply
+                    directSuggestedReply = VanieOfflineChatEngine.generateReply(
+                        topic = OfflineChatTopic.ACKNOWLEDGEMENT,
+                        language = language,
+                        userName = cleanName,
+                        userCity = cleanCity,
+                        history = history
+                    )
                 )
             }
         }
@@ -329,9 +347,10 @@ object VanieQueryUnderstanding {
         val isImperativeDeviceAction = (!isConceptualQ || isLiveTool) &&
             !Regex("(?i)^(?:translate|summarize\\s+https?://|read\\s+https?://)").containsMatchIn(effective.trim()) &&
             (explicitActionCommandRegex.containsMatchIn(effective) ||
-                Regex("(?i)\\b(torch|flashlight|wifi|bluetooth|hotspot|airplane|dnd|silent mode|vibrate mode|ring mode|" +
+                Regex("(?i)\\b(torch|flashlight|wifi|bluetooth|hotspot|airplane|mobile data|data on|data off|dark mode|dark theme|battery saver|power saving|auto brightness|nfc|developer options|dnd|silent mode|vibrate mode|ring mode|" +
                     "brightness|volume|screenshot|lock screen|alarm|timer|stopwatch|scroll down|scroll up|swipe left|swipe right|" +
-                    "read screen|split screen|go back|recent apps|power menu|auto rotate|rotation on|rotation off|speaker on|speaker off|" +
+                    "read screen|inspect screen|split screen|go back|recent apps|power menu|auto rotate|rotation on|rotation off|speaker on|speaker off|" +
+                    "toggle|switch on screen|item \\d+|option \\d+|" +
                     "pause music|pause song|play music|play song|next song|previous song|auto answer|auto pickup|" +
                     "auto reply|auto read message|missed call reply|background voice|bg voice|background control|always on voice|" +
                     "system api|control api|local api|control server|" +
@@ -351,6 +370,32 @@ object VanieQueryUnderstanding {
                 queryKind = QueryKind.DEVICE_OR_UTILITY,
                 language = language,
                 isInformationalQuestion = false
+            )
+        }
+
+        val dailyTopic = if (!isConceptualQ &&
+            !informationalQuestionStartRegex.containsMatchIn(effective.trim()) &&
+            !informationalHinglishQuestionRegex.containsMatchIn(lowerEff)
+        ) {
+            VanieOfflineChatEngine.detectTopic(effective)
+        } else {
+            null
+        }
+        if (dailyTopic != null) {
+            return QueryAnalysis(
+                rawQuery = rawQuery,
+                effectiveQuery = effective,
+                normalizedQuery = normalized,
+                queryKind = QueryKind.CONVERSATIONAL,
+                language = language,
+                isInformationalQuestion = false,
+                directSuggestedReply = VanieOfflineChatEngine.generateReply(
+                    topic = dailyTopic,
+                    language = language,
+                    userName = cleanName,
+                    userCity = cleanCity,
+                    history = history
+                )
             )
         }
 
@@ -455,12 +500,11 @@ object VanieQueryUnderstanding {
     }
 
     private fun buildGreetingReply(userName: String?, language: DetectedLanguage): String {
-        val namePart = if (userName != null) " $userName" else ""
-        return if (language == DetectedLanguage.HINGLISH) {
-            "Namaste$namePart. Main VANIE hoon. Batayein, aaj main aapki kya madad kar sakti hoon?"
-        } else {
-            "Hello$namePart. How can I help you today?"
-        }
+        return VanieOfflineChatEngine.generateReply(
+            topic = OfflineChatTopic.GREETING,
+            language = language,
+            userName = userName
+        )
     }
 
     private fun buildPersonalSlotReply(

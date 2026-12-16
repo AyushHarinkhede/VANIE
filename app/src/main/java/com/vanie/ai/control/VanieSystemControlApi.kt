@@ -208,10 +208,25 @@ class VanieSystemControlApi(
         return when (action) {
             ActionCommand.TORCH_ON -> if (deviceController.setTorchMode(true)) "Flashlight turned ON." else "Could not turn on flashlight."
             ActionCommand.TORCH_OFF -> if (deviceController.setTorchMode(false)) "Flashlight turned OFF." else "Could not turn off flashlight."
-            ActionCommand.WIFI_ON, ActionCommand.WIFI_OFF -> {
-                deviceController.openWifiPanel()
-                "Opened Wi-Fi control panel."
-            }
+            ActionCommand.WIFI_ON -> deviceController.setWifiMode(true)
+            ActionCommand.WIFI_OFF -> deviceController.setWifiMode(false)
+            ActionCommand.MOBILE_DATA_ON -> deviceController.setMobileDataMode(true)
+            ActionCommand.MOBILE_DATA_OFF -> deviceController.setMobileDataMode(false)
+            ActionCommand.LOCATION_ON -> deviceController.setLocationMode(true)
+            ActionCommand.LOCATION_OFF -> deviceController.setLocationMode(false)
+            ActionCommand.HOTSPOT_ON -> deviceController.setHotspotMode(true)
+            ActionCommand.HOTSPOT_OFF -> deviceController.setHotspotMode(false)
+            ActionCommand.AIRPLANE_ON -> deviceController.setAirplaneMode(true)
+            ActionCommand.AIRPLANE_OFF -> deviceController.setAirplaneMode(false)
+            ActionCommand.DARK_MODE_ON -> deviceController.setDarkMode(true)
+            ActionCommand.DARK_MODE_OFF -> deviceController.setDarkMode(false)
+            ActionCommand.BATTERY_SAVER_ON -> deviceController.setBatterySaverMode(true)
+            ActionCommand.BATTERY_SAVER_OFF -> deviceController.setBatterySaverMode(false)
+            ActionCommand.AUTO_BRIGHTNESS_ON -> deviceController.setAutoBrightness(true).second
+            ActionCommand.AUTO_BRIGHTNESS_OFF -> deviceController.setAutoBrightness(false).second
+            ActionCommand.OPEN_DEVICE_SETTING -> deviceController.openDeviceSetting(targetName ?: messageBody ?: "")
+            ActionCommand.TOGGLE_SCREEN_SWITCH -> deviceController.triggerAccessibilityAction("toggle_screen", targetName ?: messageBody, messageBody).second
+            ActionCommand.TAP_SCREEN_INDEX -> deviceController.triggerAccessibilityAction("tap_index", targetName ?: messageBody).second
             ActionCommand.INTERNET_PANEL -> {
                 deviceController.openInternetPanel()
                 "Opened Internet & Mobile Data panel."
@@ -377,7 +392,7 @@ class VanieSystemControlApi(
             ActionCommand.TAP_TEXT -> deviceController.triggerAccessibilityAction("tap_text", targetName ?: messageBody).second
             ActionCommand.LONG_PRESS_TEXT -> deviceController.triggerAccessibilityAction("long_press_text", targetName ?: messageBody).second
             ActionCommand.SCROLL_TO_TAP -> deviceController.triggerAccessibilityAction("scroll_to_tap", targetName ?: messageBody).second
-            ActionCommand.TYPE_TEXT -> deviceController.triggerAccessibilityAction("type_text", messageBody ?: targetName).second
+            ActionCommand.TYPE_TEXT -> deviceController.triggerAccessibilityAction("type_text", messageBody ?: targetName, targetName).second
             ActionCommand.READ_SCREEN -> deviceController.triggerAccessibilityAction("read_screen").second
             ActionCommand.WAIT_MS -> {
                 val ms = targetName?.filter { it.isDigit() }?.toLongOrNull()?.coerceIn(100L, 10_000L) ?: 1000L
@@ -493,7 +508,7 @@ class VanieSystemControlApi(
                 if (cmd == ActionCommand.NONE) {
                     false to "Unsupported step action: ${step.action}"
                 } else {
-                    val reply = withContext(Dispatchers.Main) {
+                    val reply = withContext(Dispatchers.IO) {
                         executeAction(cmd, step.target, step.message)
                     } ?: "Executed ${step.action}"
                     val failed = reply.startsWith("Could not", ignoreCase = true) ||

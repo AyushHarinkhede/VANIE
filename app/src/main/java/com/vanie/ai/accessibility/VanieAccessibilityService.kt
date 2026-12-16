@@ -19,7 +19,8 @@ data class InteractiveScreenNode(
     val editable: Boolean,
     val scrollable: Boolean,
     val centerX: Int,
-    val centerY: Int
+    val centerY: Int,
+    val stateLabel: String = ""
 )
 
 data class ScreenInspectionSnapshot(
@@ -147,6 +148,118 @@ class VanieAccessibilityService : AccessibilityService() {
             return false
         }
 
+        fun tapNodeByIndex(indexOneBased: Int): Boolean {
+            if (indexOneBased <= 0) return false
+            val snapshot = inspectInteractiveNodes(limit = 45)
+            val node = snapshot.nodes.firstOrNull { it.index == indexOneBased } ?: return false
+            return tapByCoordinates(node.centerX.toFloat(), node.centerY.toFloat())
+        }
+
+        fun toggleSwitchByLabel(
+            targetText: String,
+            desiredState: Boolean? = null,
+            aliases: List<String> = emptyList()
+        ): Pair<Boolean, String> {
+            val queries = (listOf(targetText) + aliases)
+                .map { it.trim().lowercase() }
+                .filter { it.isNotBlank() }
+                .distinct()
+            if (queries.isEmpty()) return Pair(false, "No toggle name specified.")
+            val service = instance ?: return Pair(false, "VANIE Accessibility Service is not enabled.")
+            val root = service.rootInActiveWindow ?: return Pair(false, "No active screen detected.")
+            val displayHeight = service.resources.displayMetrics.heightPixels.coerceAtLeast(1)
+
+            val allNodes = mutableListOf<AccessibilityNodeInfo>()
+            collectAllNodes(root, allNodes)
+
+            for (query in queries) {
+                val labelNode = findBestMatchingNode(allNodes, query) ?: continue
+                val labelName = (labelNode.text?.toString()?.takeIf { it.isNotBlank() }
+                    ?: labelNode.contentDescription?.toString()?.takeIf { it.isNotBlank() }
+                    ?: targetText).trim().take(60)
+                val controlNode = findAssociatedToggleControl(labelNode, displayHeight) ?: labelNode
+                val currentState = readNodeToggleState(controlNode) ?: readNodeToggleState(labelNode)
+
+                if (desiredState != null && currentState != null && currentState == desiredState) {
+                    val stateWord = if (desiredState) "ON" else "OFF"
+                    return Pair(true, "$labelName is already $stateWord.")
+                }
+
+                val clicked = performClickOrTap(service, controlNode) ||
+                    (controlNode !== labelNode && performClickOrTap(service, labelNode))
+                if (clicked) {
+                    val resultWord = when {
+                        desiredState != null -> if (desiredState) "ON" else "OFF"
+                        currentState != null -> if (!currentState) "ON" else "OFF"
+                        else -> "toggled"
+                    }
+                    return Pair(true, "$labelName set to $resultWord.")
+                }
+            }
+            return Pair(false, "Could not find toggle '$targetText' on the current screen.")
+        }
+
+        fun scrollToAndToggle(
+            targetText: String,
+            desiredState: Boolean? = null,
+            maxScrolls: Int = 4,
+            aliases: List<String> = emptyList()
+        ): Pair<Boolean, String> {
+            val firstTry = toggleSwitchByLabel(targetText, desiredState, aliases)
+            if (firstTry.first) return firstTry
+            repeat(maxScrolls.coerceIn(1, 8)) {
+                if (!scrollScreen(forward = true)) return firstTry
+                try {
+                    Thread.sleep(360L)
+                } catch (_: InterruptedException) {
+                    return firstTry
+                }
+                val attempt = toggleSwitchByLabel(targetText, desiredState, aliases)
+                if (attempt.first) return attempt
+            }
+            return Pair(false, "Could not find toggle '$targetText' after scrolling.")
+        }
+
+        fun openAndToggleQuickSettingTile(
+            tileDisplayName: String,
+            aliases: List<String>,
+            desiredState: Boolean? = null
+        ): Pair<Boolean, String> {
+            val service = instance ?: return Pair(
+                false,
+                "Enable VANIE Accessibility Service in Settings so VANIE can toggle $tileDisplayName directly."
+            )
+            val prevPkg = currentForegroundPackage()
+            val opened = service.performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)
+            if (!opened) {
+                return Pair(false, "Could not open Quick Settings for $tileDisplayName.")
+            }
+            try {
+                Thread.sleep(560L)
+                var result = toggleSwitchByLabel(tileDisplayName, desiredState, aliases)
+                if (!result.first) {
+                    service.performSwipeDirection("left")
+                    Thread.sleep(420L)
+                    result = toggleSwitchByLabel(tileDisplayName, desiredState, aliases)
+                }
+                if (!result.first) {
+                    service.performSwipeDirection("up")
+                    Thread.sleep(420L)
+                    result = toggleSwitchByLabel(tileDisplayName, desiredState, aliases)
+                }
+                if (result.first) {
+                    Thread.sleep(240L)
+                    val curPkg = currentForegroundPackage()
+                    if (curPkg != prevPkg || curPkg.contains("systemui")) {
+                        service.performGlobalAction(GLOBAL_ACTION_BACK)
+                    }
+                }
+                return result
+            } catch (_: InterruptedException) {
+                return Pair(false, "Quick Settings toggle interrupted.")
+            }
+        }
+
         fun scrollToTextAndTap(targetText: String, maxScrolls: Int = 4): Boolean {
             if (targetText.isBlank()) return false
             if (tapNodeByText(targetText)) return true
@@ -162,11 +275,13 @@ class VanieAccessibilityService : AccessibilityService() {
             return false
         }
 
-        fun typeTextOnScreen(text: String, submitIme: Boolean = false): Boolean {
+        fun typeTextOnScreen(text: String, submitIme: Boolean = false, fieldHint: String? = null): Boolean {
             val service = instance ?: return false
             val root = service.rootInActiveWindow ?: return false
-            val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeIf { it.isEditable }
-            val targetField = focused ?: findFirstEditableNode(root) ?: return false
+            val targetField = findEditableFieldByHint(root, fieldHint)
+                ?: root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeIf { it.isEditable }
+                ?: findFirstEditableNode(root)
+                ?: return false
 
             targetField.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
             val args = Bundle().apply {
@@ -189,9 +304,17 @@ class VanieAccessibilityService : AccessibilityService() {
             for (node in nodes) {
                 val txt = node.text?.toString()?.trim().orEmpty()
                 val desc = node.contentDescription?.toString()?.trim().orEmpty()
-                if (txt.isNotBlank() && txt.length >= 2) lines.add(txt)
-                else if (desc.isNotBlank() && desc.length >= 2) lines.add(desc)
-                if (lines.size >= 16) break
+                val baseLabel = if (txt.length >= 2) txt else desc
+                if (baseLabel.length >= 2) {
+                    val state = readNodeToggleState(node)
+                    val formatted = if (state != null) {
+                        "$baseLabel [${if (state) "ON" else "OFF"}]"
+                    } else {
+                        baseLabel
+                    }
+                    lines.add(formatted)
+                }
+                if (lines.size >= 18) break
             }
             return if (lines.isEmpty()) {
                 "No readable text elements detected on the current screen."
@@ -233,9 +356,16 @@ class VanieAccessibilityService : AccessibilityService() {
                 val key = "${label.lowercase()}|${bounds.centerX()}|${bounds.centerY()}"
                 if (!seen.add(key)) continue
 
+                val toggleState = readNodeToggleState(node)
+                val stateLabel = when {
+                    toggleState == true -> "ON"
+                    toggleState == false -> "OFF"
+                    node.isCheckable -> if (node.isChecked) "ON" else "OFF"
+                    else -> ""
+                }
                 val role = when {
                     node.isEditable -> "input"
-                    node.isCheckable -> "toggle"
+                    node.isCheckable || toggleState != null -> "toggle"
                     node.isClickable -> "button"
                     node.isScrollable -> "scrollable"
                     else -> "text"
@@ -249,7 +379,8 @@ class VanieAccessibilityService : AccessibilityService() {
                         editable = node.isEditable,
                         scrollable = node.isScrollable,
                         centerX = bounds.centerX(),
-                        centerY = bounds.centerY()
+                        centerY = bounds.centerY(),
+                        stateLabel = stateLabel
                     )
                 )
                 if (parsed.size >= limit) break
@@ -335,6 +466,112 @@ class VanieAccessibilityService : AccessibilityService() {
                 if (found != null) return found
             }
             return null
+        }
+
+        private fun findEditableFieldByHint(root: AccessibilityNodeInfo, fieldHint: String?): AccessibilityNodeInfo? {
+            val cleanHint = fieldHint?.trim()?.lowercase()?.takeIf { it.isNotBlank() } ?: return null
+            val allNodes = mutableListOf<AccessibilityNodeInfo>()
+            collectAllNodes(root, allNodes)
+            val editables = allNodes.filter { it.isEditable }
+            if (editables.isEmpty()) return null
+
+            editables.firstOrNull { node ->
+                val hintTxt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    node.hintText?.toString()?.lowercase().orEmpty()
+                } else ""
+                val txt = node.text?.toString()?.lowercase().orEmpty()
+                val desc = node.contentDescription?.toString()?.lowercase().orEmpty()
+                hintTxt.contains(cleanHint) || txt.contains(cleanHint) || desc.contains(cleanHint)
+            }?.let { return it }
+
+            val labelNode = findBestMatchingNode(allNodes, cleanHint) ?: return null
+            val labelRect = Rect()
+            labelNode.getBoundsInScreen(labelRect)
+            return editables.minByOrNull { ed ->
+                val edRect = Rect()
+                ed.getBoundsInScreen(edRect)
+                kotlin.math.abs(edRect.centerY() - labelRect.centerY()) +
+                    kotlin.math.abs(edRect.centerX() - labelRect.centerX()) / 4
+            }
+        }
+
+        private fun findBestMatchingNode(nodes: List<AccessibilityNodeInfo>, queryLower: String): AccessibilityNodeInfo? {
+            val exact = nodes.firstOrNull { node ->
+                val t = node.text?.toString()?.trim()?.lowercase().orEmpty()
+                val d = node.contentDescription?.toString()?.trim()?.lowercase().orEmpty()
+                t == queryLower || d == queryLower
+            }
+            if (exact != null) return exact
+
+            val wordRegex = Regex("\\b${Regex.escape(queryLower)}\\b")
+            return nodes.firstOrNull { node ->
+                val t = node.text?.toString()?.trim()?.lowercase().orEmpty()
+                val d = node.contentDescription?.toString()?.trim()?.lowercase().orEmpty()
+                wordRegex.containsMatchIn(t) || wordRegex.containsMatchIn(d)
+            } ?: nodes.firstOrNull { node ->
+                val t = node.text?.toString()?.trim()?.lowercase().orEmpty()
+                val d = node.contentDescription?.toString()?.trim()?.lowercase().orEmpty()
+                t.contains(queryLower) || d.contains(queryLower)
+            }
+        }
+
+        private fun findAssociatedToggleControl(labelNode: AccessibilityNodeInfo, displayHeight: Int): AccessibilityNodeInfo? {
+            if (labelNode.isCheckable) return labelNode
+            val directKids = mutableListOf<AccessibilityNodeInfo>()
+            collectAllNodes(labelNode, directKids)
+            directKids.firstOrNull { it.isCheckable }?.let { return it }
+
+            val labelBounds = Rect()
+            labelNode.getBoundsInScreen(labelBounds)
+            var container: AccessibilityNodeInfo? = labelNode.parent
+            var steps = 0
+            while (container != null && steps < 4) {
+                val rowBounds = Rect()
+                container.getBoundsInScreen(rowBounds)
+                if (!rowBounds.isEmpty && rowBounds.height() <= (displayHeight * 0.28f).toInt()) {
+                    val rowNodes = mutableListOf<AccessibilityNodeInfo>()
+                    collectAllNodes(container, rowNodes)
+                    val alignedToggle = rowNodes.filter { it.isCheckable }.minByOrNull { sw ->
+                        val swBounds = Rect()
+                        sw.getBoundsInScreen(swBounds)
+                        kotlin.math.abs(swBounds.centerY() - labelBounds.centerY())
+                    }
+                    if (alignedToggle != null) return alignedToggle
+                }
+                container = container.parent
+                steps++
+            }
+            return null
+        }
+
+        private fun readNodeToggleState(node: AccessibilityNodeInfo): Boolean? {
+            if (node.isCheckable) return node.isChecked
+            val stateDesc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                node.stateDescription?.toString()?.trim()?.lowercase().orEmpty()
+            } else ""
+            if (stateDesc.isNotBlank()) {
+                if (Regex("\\b(on|enabled|active|activated|connected|true|yes)\\b").containsMatchIn(stateDesc)) return true
+                if (Regex("\\b(off|disabled|inactive|disconnected|false|no)\\b").containsMatchIn(stateDesc)) return false
+            }
+            val desc = node.contentDescription?.toString()?.trim()?.lowercase().orEmpty()
+            if (desc.isNotBlank()) {
+                if (Regex("(?:,\\s*|\\bturned\\s+|\\bstate\\s*:?\\s*)(on|enabled|activated)\\b").containsMatchIn(desc)) return true
+                if (Regex("(?:,\\s*|\\bturned\\s+|\\bstate\\s*:?\\s*)(off|disabled|deactivated)\\b").containsMatchIn(desc)) return false
+            }
+            return null
+        }
+
+        private fun performClickOrTap(service: VanieAccessibilityService, node: AccessibilityNodeInfo): Boolean {
+            var clickableNode: AccessibilityNodeInfo? = node
+            while (clickableNode != null && !clickableNode.isClickable) {
+                clickableNode = clickableNode.parent
+            }
+            if (clickableNode != null && clickableNode.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                return true
+            }
+            val bounds = Rect()
+            node.getBoundsInScreen(bounds)
+            return !bounds.isEmpty && service.performTapGesture(bounds.centerX().toFloat(), bounds.centerY().toFloat())
         }
     }
 

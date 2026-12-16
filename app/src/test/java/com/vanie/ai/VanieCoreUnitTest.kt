@@ -15,7 +15,9 @@ import com.vanie.ai.api.VanieOnlineApiClient
 import com.vanie.ai.api.WebSearchProvider
 import com.vanie.ai.brain.ApiRouteCategory
 import com.vanie.ai.brain.InMemoryLearningStore
+import com.vanie.ai.brain.OfflineChatTopic
 import com.vanie.ai.brain.VanieAgentOrchestrator
+import com.vanie.ai.brain.VanieOfflineChatEngine
 import com.vanie.ai.brain.VanieSelfLearningEngine
 import com.vanie.ai.cloud.CloudProfileData
 import com.vanie.ai.cloud.CloudSyncPayload
@@ -29,6 +31,7 @@ import com.vanie.ai.control.VanieStopwatch
 import com.vanie.ai.control.VanieTaskManager
 import com.vanie.ai.control.VanieSystemControlApi
 import com.vanie.ai.nlp.ActionCommand
+import com.vanie.ai.nlp.DetectedLanguage
 import com.vanie.ai.nlp.KnowledgeIntent
 import com.vanie.ai.nlp.NlpResult
 import com.vanie.ai.nlp.PersonalSlot
@@ -50,6 +53,7 @@ import com.vanie.ai.util.VanieUserProfile
 import com.vanie.ai.util.VanieVoiceTranscriptProcessor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -1376,5 +1380,112 @@ class VanieCoreUnitTest {
                 "write a python function to sort a list"
             )
         )
+    }
+
+    @Test
+    fun offlineDailyChatDeviceTogglesAndContinuousVoiceWork() = runBlocking {
+        // 1. Offline daily chat varies across repeated turns without exact back-to-back repeats
+        val greet1 = VanieOfflineChatEngine.generateReply(OfflineChatTopic.GREETING, DetectedLanguage.HINGLISH, userName = "Ayush")
+        val greet2 = VanieOfflineChatEngine.generateReply(OfflineChatTopic.GREETING, DetectedLanguage.HINGLISH, userName = "Ayush")
+        val greet3 = VanieOfflineChatEngine.generateReply(OfflineChatTopic.GREETING, DetectedLanguage.HINGLISH, userName = "Ayush")
+        assertTrue(greet1 != greet2 && greet2 != greet3)
+        assertTrue(greet1.contains("Ayush"))
+
+        val bored1 = VanieQueryUnderstanding.analyze("bore ho raha hoon", userName = "Ayush")
+        val bored2 = VanieQueryUnderstanding.analyze("bore ho raha hoon", userName = "Ayush")
+        assertEquals(QueryKind.CONVERSATIONAL, bored1.queryKind)
+        assertFalse(bored1.isSearchableKnowledgeQuery)
+        assertNotEquals(bored1.directSuggestedReply, bored2.directSuggestedReply)
+
+        val meal1 = VanieQueryUnderstanding.analyze("khana khaya?", userName = "Ayush")
+        val meal2 = VanieQueryUnderstanding.analyze("khana khaya?", userName = "Ayush")
+        assertEquals(QueryKind.CONVERSATIONAL, meal1.queryKind)
+        assertNotEquals(meal1.directSuggestedReply, meal2.directSuggestedReply)
+
+        // Orchestrator offline resolution never drops casual Hinglish chats into generic clarification
+        val learner = VanieSelfLearningEngine(InMemoryLearningStore())
+        val mockTransport = HttpTransport { _, _, _, _ -> HttpResponseData(0, "") }
+        val onlineClient = VanieOnlineApiClient(null, mockTransport)
+        val toolSuite = ToolerApiSuite(mockTransport)
+        val orchestrator = VanieAgentOrchestrator(onlineClient, toolSuite, learner)
+
+        val offlineChat1 = orchestrator.processQuery(
+            query = "thak gaya aaj bahut",
+            offlineNlp = NlpResult("general", 0.35f, "neutral", 0.5f, "fallback"),
+            settings = ApiSettingsSnapshot(onlineAiEnabled = false),
+            hasInternet = false,
+            history = emptyList(),
+            deviceContextSummary = "",
+            nluActionResolver = { ActionCommand.NONE }
+        )
+        val offlineChat2 = orchestrator.processQuery(
+            query = "thak gaya aaj bahut",
+            offlineNlp = NlpResult("general", 0.35f, "neutral", 0.5f, "fallback"),
+            settings = ApiSettingsSnapshot(onlineAiEnabled = false),
+            hasInternet = false,
+            history = emptyList(),
+            deviceContextSummary = "",
+            nluActionResolver = { ActionCommand.NONE }
+        )
+        assertEquals("offline_npu", offlineChat1.sourceTag)
+        assertNotEquals(offlineChat1.responseText, offlineChat2.responseText)
+
+        // 2. Full live-screen and device-setting routing & action tags
+        assertEquals(QueryKind.DEVICE_OR_UTILITY, VanieQueryUnderstanding.analyze("turn on dark mode").queryKind)
+        assertEquals(QueryKind.DEVICE_OR_UTILITY, VanieQueryUnderstanding.analyze("mobile data on").queryKind)
+        assertEquals(QueryKind.DEVICE_OR_UTILITY, VanieQueryUnderstanding.analyze("open nfc settings").queryKind)
+        assertEquals(QueryKind.DEVICE_OR_UTILITY, VanieQueryUnderstanding.analyze("toggle auto sync switch").queryKind)
+        assertEquals(QueryKind.DEVICE_OR_UTILITY, VanieQueryUnderstanding.analyze("tap option 2").queryKind)
+        assertEquals(QueryKind.DEVICE_OR_UTILITY, VanieQueryUnderstanding.analyze("type hello in search box").queryKind)
+        assertEquals(QueryKind.FACTUAL_QUESTION, VanieQueryUnderstanding.analyze("what is dark mode?").queryKind)
+
+        val expectedTags = mapOf(
+            "MOBILE_DATA_ON" to ActionCommand.MOBILE_DATA_ON,
+            "MOBILE_DATA_OFF" to ActionCommand.MOBILE_DATA_OFF,
+            "LOCATION_ON" to ActionCommand.LOCATION_ON,
+            "LOCATION_OFF" to ActionCommand.LOCATION_OFF,
+            "HOTSPOT_ON" to ActionCommand.HOTSPOT_ON,
+            "HOTSPOT_OFF" to ActionCommand.HOTSPOT_OFF,
+            "AIRPLANE_ON" to ActionCommand.AIRPLANE_ON,
+            "AIRPLANE_OFF" to ActionCommand.AIRPLANE_OFF,
+            "DARK_MODE_ON" to ActionCommand.DARK_MODE_ON,
+            "DARK_MODE_OFF" to ActionCommand.DARK_MODE_OFF,
+            "BATTERY_SAVER_ON" to ActionCommand.BATTERY_SAVER_ON,
+            "BATTERY_SAVER_OFF" to ActionCommand.BATTERY_SAVER_OFF,
+            "AUTO_BRIGHTNESS_ON" to ActionCommand.AUTO_BRIGHTNESS_ON,
+            "AUTO_BRIGHTNESS_OFF" to ActionCommand.AUTO_BRIGHTNESS_OFF,
+            "OPEN_DEVICE_SETTING" to ActionCommand.OPEN_DEVICE_SETTING,
+            "TOGGLE_SCREEN_SWITCH" to ActionCommand.TOGGLE_SCREEN_SWITCH,
+            "TAP_SCREEN_INDEX" to ActionCommand.TAP_SCREEN_INDEX
+        )
+        expectedTags.forEach { (tag, cmd) ->
+            assertEquals(cmd, VaniePythonBridge.resolveExactActionTag(tag))
+        }
+
+        // 3. Continuous voice exit command detector + farewell greeting variety
+        assertTrue(VanieVoiceTranscriptProcessor.isVoiceExitCommand("bye"))
+        assertTrue(VanieVoiceTranscriptProcessor.isVoiceExitCommand("Ok bye bye Vanie"))
+        assertTrue(VanieVoiceTranscriptProcessor.isVoiceExitCommand("thanks"))
+        assertTrue(VanieVoiceTranscriptProcessor.isVoiceExitCommand("Thank you so much"))
+        assertTrue(VanieVoiceTranscriptProcessor.isVoiceExitCommand("ab ho gaya"))
+        assertTrue(VanieVoiceTranscriptProcessor.isVoiceExitCommand("abb ho gaya Vanie"))
+        assertTrue(VanieVoiceTranscriptProcessor.isVoiceExitCommand("bas karo"))
+        assertTrue(VanieVoiceTranscriptProcessor.isVoiceExitCommand("stop listening"))
+        assertTrue(VanieVoiceTranscriptProcessor.isVoiceExitCommand("shukriya"))
+
+        assertFalse(VanieVoiceTranscriptProcessor.isVoiceExitCommand("thanks open youtube"))
+        assertFalse(VanieVoiceTranscriptProcessor.isVoiceExitCommand("what does thank you mean"))
+        assertFalse(VanieVoiceTranscriptProcessor.isVoiceExitCommand("turn on dark mode"))
+
+        val byeVoice1 = VanieOfflineChatEngine.generateVoiceClosingGreeting(DetectedLanguage.HINGLISH, "Ayush")
+        val byeVoice2 = VanieOfflineChatEngine.generateVoiceClosingGreeting(DetectedLanguage.HINGLISH, "Ayush")
+        assertTrue(byeVoice1.isNotBlank() && byeVoice2.isNotBlank())
+        assertNotEquals(byeVoice1, byeVoice2)
+
+        // 4. Seamless continuous-voice migration default in storage profile parser
+        val upgradedProfile = VanieChatStorage.parseProfileJsonSafe("""{"name":"Ayush","autoListenAfterReply":false}""")
+        assertTrue(upgradedProfile.autoListenAfterReply)
+        val explicitOffProfile = VanieChatStorage.parseProfileJsonSafe("""{"name":"Ayush","continuousVoiceV2":true,"autoListenAfterReply":false}""")
+        assertFalse(explicitOffProfile.autoListenAfterReply)
     }
 }

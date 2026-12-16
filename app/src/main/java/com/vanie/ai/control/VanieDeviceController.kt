@@ -114,44 +114,163 @@ class VanieDeviceController(private val context: Context) {
 
     fun setBluetoothMode(enable: Boolean): String {
         return try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !hasPermission(Manifest.permission.BLUETOOTH_CONNECT)) {
-                openBluetoothSettings()
-                return "Bluetooth permission (Nearby Devices) required. Opened Bluetooth settings."
-            }
-            @Suppress("DEPRECATION")
             val adapter = BluetoothAdapter.getDefaultAdapter()
-                ?: return "Bluetooth is not supported on this device."
-            if (enable) {
-                if (!adapter.isEnabled) {
-                    @Suppress("DEPRECATION")
-                    val changed = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) adapter.enable() else false
-                    if (changed) {
-                        "Bluetooth turned ON directly."
-                    } else {
-                        openBluetoothSettings()
-                        "Opened Bluetooth settings to turn ON Bluetooth (Android security restriction)."
-                    }
-                } else {
-                    "Bluetooth is already ON."
-                }
-            } else {
-                if (adapter.isEnabled) {
-                    @Suppress("DEPRECATION")
-                    val changed = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) adapter.disable() else false
-                    if (changed) {
-                        "Bluetooth turned OFF directly."
-                    } else {
-                        openBluetoothSettings()
-                        "Opened Bluetooth settings to turn OFF Bluetooth (Android security restriction)."
-                    }
-                } else {
-                    "Bluetooth is already OFF."
+            val canDirect = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU &&
+                (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || hasPermission(Manifest.permission.BLUETOOTH_CONNECT))
+            if (canDirect && adapter != null) {
+                if (enable && adapter.isEnabled) return "Bluetooth is already ON."
+                if (!enable && !adapter.isEnabled) return "Bluetooth is already OFF."
+                @Suppress("DEPRECATION")
+                val changed = if (enable) adapter.enable() else adapter.disable()
+                if (changed) {
+                    return if (enable) "Bluetooth turned ON directly." else "Bluetooth turned OFF directly."
                 }
             }
-        } catch (e: Exception) {
+            toggleSystemSettingLive(
+                displayName = "Bluetooth",
+                quickTileAliases = listOf("Bluetooth", "BT"),
+                settingsAliases = listOf("Use Bluetooth", "Bluetooth"),
+                desiredState = enable,
+                openFallback = { openBluetoothSettings() },
+                fallbackLabel = "Bluetooth settings"
+            )
+        } catch (_: Exception) {
             openBluetoothSettings()
-            "Opening Bluetooth settings..."
+            "Opened Bluetooth settings."
         }
+    }
+
+    fun setWifiMode(enable: Boolean): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            try {
+                val wifiManager = appContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+                if (wifiManager != null) {
+                    @Suppress("DEPRECATION")
+                    if (wifiManager.setWifiEnabled(enable)) {
+                        return if (enable) "Wi-Fi turned ON directly." else "Wi-Fi turned OFF directly."
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+        return toggleSystemSettingLive(
+            displayName = "Wi-Fi",
+            quickTileAliases = listOf("Wi-Fi", "WiFi", "WLAN"),
+            settingsAliases = listOf("Wi-Fi", "WiFi", "Use Wi-Fi"),
+            desiredState = enable,
+            openFallback = { openWifiPanel() },
+            fallbackLabel = "Wi-Fi panel"
+        )
+    }
+
+    fun setMobileDataMode(enable: Boolean): String = toggleSystemSettingLive(
+        displayName = "Mobile Data",
+        quickTileAliases = listOf("Mobile data", "Cellular data", "Data connection", "Mobile network"),
+        settingsAliases = listOf("Mobile data", "Cellular data", "SIM", "Use SIM"),
+        desiredState = enable,
+        openFallback = { openInternetPanel() },
+        fallbackLabel = "Internet & Mobile Data panel"
+    )
+
+    fun setLocationMode(enable: Boolean): String = toggleSystemSettingLive(
+        displayName = "Location",
+        quickTileAliases = listOf("Location", "GPS"),
+        settingsAliases = listOf("Use location", "Location"),
+        desiredState = enable,
+        openFallback = { openLocationSettings() },
+        fallbackLabel = "Location & GPS settings"
+    )
+
+    fun setHotspotMode(enable: Boolean): String = toggleSystemSettingLive(
+        displayName = "Hotspot",
+        quickTileAliases = listOf("Hotspot", "Mobile Hotspot", "Personal hotspot", "Wi-Fi hotspot"),
+        settingsAliases = listOf("Use Wi-Fi hotspot", "Wi-Fi hotspot", "Mobile Hotspot", "Portable hotspot"),
+        desiredState = enable,
+        openFallback = { openHotspotSettings() },
+        fallbackLabel = "Hotspot & Tethering settings"
+    )
+
+    fun setAirplaneMode(enable: Boolean): String = toggleSystemSettingLive(
+        displayName = "Airplane Mode",
+        quickTileAliases = listOf("Airplane mode", "Flight mode"),
+        settingsAliases = listOf("Airplane mode", "Flight mode"),
+        desiredState = enable,
+        openFallback = { openAirplaneSettings() },
+        fallbackLabel = "Airplane Mode settings"
+    )
+
+    fun setDarkMode(enable: Boolean): String = toggleSystemSettingLive(
+        displayName = "Dark Mode",
+        quickTileAliases = listOf("Dark theme", "Dark mode", "Night mode"),
+        settingsAliases = listOf("Dark theme", "Dark mode", "Use Dark theme", "Dark appearance"),
+        desiredState = enable,
+        openFallback = { openDeviceSetting("display") },
+        fallbackLabel = "Display settings"
+    )
+
+    fun setBatterySaverMode(enable: Boolean): String = toggleSystemSettingLive(
+        displayName = "Battery Saver",
+        quickTileAliases = listOf("Battery Saver", "Power saving", "Power saving mode", "Battery saver"),
+        settingsAliases = listOf("Use Battery Saver", "Battery Saver", "Power saving", "Turn on now"),
+        desiredState = enable,
+        openFallback = { openDeviceSetting("battery_saver") },
+        fallbackLabel = "Battery Saver settings"
+    )
+
+    fun setAutoBrightness(enabled: Boolean): Pair<Boolean, String> {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.System.canWrite(appContext)) {
+            openSpecialPermissionSetting("write_settings")
+            return false to "Grant Write Settings permission to change Auto-Brightness."
+        }
+        return try {
+            Settings.System.putInt(
+                appContext.contentResolver,
+                Settings.System.SCREEN_BRIGHTNESS_MODE,
+                if (enabled) Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
+                else Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+            )
+            true to if (enabled) "Auto-Brightness enabled." else "Auto-Brightness disabled (manual mode)."
+        } catch (e: Exception) {
+            false to "Could not change Auto-Brightness: ${e.message}"
+        }
+    }
+
+    private fun toggleSystemSettingLive(
+        displayName: String,
+        quickTileAliases: List<String>,
+        settingsAliases: List<String>,
+        desiredState: Boolean,
+        openFallback: () -> Unit,
+        fallbackLabel: String
+    ): String {
+        if (VanieAccessibilityService.isConnected()) {
+            val qsResult = VanieAccessibilityService.openAndToggleQuickSettingTile(
+                tileDisplayName = displayName,
+                aliases = quickTileAliases,
+                desiredState = desiredState
+            )
+            if (qsResult.first) {
+                return qsResult.second
+            }
+            openFallback()
+            try {
+                Thread.sleep(620L)
+            } catch (_: InterruptedException) {
+                return "Opened $fallbackLabel."
+            }
+            val screenResult = VanieAccessibilityService.scrollToAndToggle(
+                targetText = displayName,
+                desiredState = desiredState,
+                maxScrolls = 3,
+                aliases = settingsAliases
+            )
+            if (screenResult.first) {
+                return screenResult.second
+            }
+            return "Opened $fallbackLabel (tap '$displayName' if restricted by OEM policy)."
+        }
+        openFallback()
+        return "Opened $fallbackLabel to ${if (desiredState) "enable" else "disable"} $displayName (enable VANIE Accessibility Service for automatic one-tap control)."
     }
 
     fun isWifiEnabled(): Boolean {
@@ -719,7 +838,11 @@ class VanieDeviceController(private val context: Context) {
         }
     }
 
-    fun triggerAccessibilityAction(action: String, argument: String? = null): Pair<Boolean, String> {
+    fun triggerAccessibilityAction(
+        action: String,
+        argument: String? = null,
+        secondaryArgument: String? = null
+    ): Pair<Boolean, String> {
         if (!VanieAccessibilityService.isConnected()) {
             openSpecialPermissionSetting("accessibility")
             return false to "VANIE Accessibility Service is OFF. Opened Accessibility Settings — enable it for full offline app & screen control."
@@ -747,40 +870,71 @@ class VanieDeviceController(private val context: Context) {
                 val ok = VanieAccessibilityService.scrollScreen(forward = false)
                 ok to if (ok) "Scrolled up." else "No scrollable area found on current screen."
             }
-            "read_screen" -> true to VanieAccessibilityService.readVisibleScreenText()
+            "read_screen" -> {
+                val snapshot = VanieAccessibilityService.inspectInteractiveNodes(limit = 16)
+                val controlsBlock = if (snapshot.nodes.isNotEmpty()) {
+                    val items = snapshot.nodes.joinToString("\n") { n ->
+                        val stateTag = if (n.stateLabel.isNotBlank()) " [${n.stateLabel}]" else ""
+                        "${n.index}. [${n.role}] ${n.label}$stateTag"
+                    }
+                    "\n\n**Interactive Controls (say 'tap item N' or 'toggle <name>'):**\n$items"
+                } else ""
+                true to "${snapshot.summaryText}$controlsBlock"
+            }
+            "tap_index" -> {
+                val idx = argument?.filter { it.isDigit() }?.toIntOrNull() ?: 0
+                if (idx <= 0) return false to "Please specify a valid screen item number."
+                val ok = VanieAccessibilityService.tapNodeByIndex(idx)
+                ok to if (ok) "Tapped item #$idx." else "Could not find interactive item #$idx on screen."
+            }
+            "toggle_screen" -> {
+                val target = argument?.trim().orEmpty()
+                if (target.isBlank()) return false to "Please specify which switch or option to toggle."
+                val desired = when (secondaryArgument?.lowercase()?.trim()) {
+                    "on", "true", "enable" -> true
+                    "off", "false", "disable" -> false
+                    else -> null
+                }
+                VanieAccessibilityService.scrollToAndToggle(target, desiredState = desired)
+            }
             "tap_text" -> {
                 val target = argument?.trim().orEmpty()
                 if (target.isBlank()) return false to "Please specify which button or text to tap."
                 val ok = VanieAccessibilityService.tapNodeByText(target)
                 ok to if (ok) "Tapped '$target'." else "Could not find '$target' on the current screen."
             }
-                "type_text" -> {
-                    val text = argument?.trim().orEmpty()
-                    if (text.isBlank()) return false to "Please specify text to type."
-                    val ok = VanieAccessibilityService.typeTextOnScreen(text)
-                    ok to if (ok) "Typed text into active input field." else "No editable input field found on the current screen."
+            "type_text" -> {
+                val text = argument?.trim().orEmpty()
+                if (text.isBlank()) return false to "Please specify text to type."
+                val fieldHint = secondaryArgument?.trim()?.takeIf { it.isNotBlank() && it != text }
+                val ok = VanieAccessibilityService.typeTextOnScreen(text = text, fieldHint = fieldHint)
+                ok to if (ok) {
+                    if (fieldHint != null) "Typed text into '$fieldHint'." else "Typed text into active input field."
+                } else {
+                    "No matching editable input field found on the current screen."
                 }
-                "long_press_text" -> {
-                    val target = argument?.trim().orEmpty()
-                    if (target.isBlank()) return false to "Please specify which element to long-press."
-                    val ok = VanieAccessibilityService.tapNodeByText(target, longPress = true)
-                    ok to if (ok) "Long-pressed '$target'." else "Could not find '$target' on screen."
-                }
-                "scroll_to_tap" -> {
-                    val target = argument?.trim().orEmpty()
-                    if (target.isBlank()) return false to "Please specify which text to scroll to and tap."
-                    val ok = VanieAccessibilityService.scrollToTextAndTap(target)
-                    ok to if (ok) "Found and tapped '$target'." else "Could not locate '$target' after scrolling."
-                }
-                "swipe_left" -> VanieAccessibilityService.swipeDirection("left") to "Swiped left."
-                "swipe_right" -> VanieAccessibilityService.swipeDirection("right") to "Swiped right."
-                "split_screen" -> {
-                    val ok = VanieAccessibilityService.toggleSplitScreen()
-                    ok to if (ok) "Toggled split-screen mode." else "Split screen is unsupported or unavailable here."
-                }
-                else -> false to "Unknown accessibility action: $action"
             }
+            "long_press_text" -> {
+                val target = argument?.trim().orEmpty()
+                if (target.isBlank()) return false to "Please specify which element to long-press."
+                val ok = VanieAccessibilityService.tapNodeByText(target, longPress = true)
+                ok to if (ok) "Long-pressed '$target'." else "Could not find '$target' on screen."
+            }
+            "scroll_to_tap" -> {
+                val target = argument?.trim().orEmpty()
+                if (target.isBlank()) return false to "Please specify which text to scroll to and tap."
+                val ok = VanieAccessibilityService.scrollToTextAndTap(target)
+                ok to if (ok) "Found and tapped '$target'." else "Could not locate '$target' after scrolling."
+            }
+            "swipe_left" -> VanieAccessibilityService.swipeDirection("left") to "Swiped left."
+            "swipe_right" -> VanieAccessibilityService.swipeDirection("right") to "Swiped right."
+            "split_screen" -> {
+                val ok = VanieAccessibilityService.toggleSplitScreen()
+                ok to if (ok) "Toggled split-screen mode." else "Split screen is unsupported or unavailable here."
+            }
+            else -> false to "Unknown accessibility action: $action"
         }
+    }
 
     fun getStorageAndMemorySummary(): String {
         return try {
@@ -961,6 +1115,51 @@ class VanieDeviceController(private val context: Context) {
             true
         } catch (e: Exception) {
             false
+        }
+    }
+
+    fun openDeviceSetting(settingQuery: String): String {
+        val clean = settingQuery.lowercase().trim()
+        if (clean.contains("hotspot") || clean.contains("tethering")) {
+            return if (openHotspotSettings()) "Opened Hotspot & Tethering settings." else "Could not open Hotspot settings."
+        }
+        val settingsTable = listOf(
+            listOf("wifi", "wi-fi", "wlan") to ("Wi-Fi Settings" to Settings.ACTION_WIFI_SETTINGS),
+            listOf("bluetooth", "bt") to ("Bluetooth Settings" to Settings.ACTION_BLUETOOTH_SETTINGS),
+            listOf("mobile data", "cellular", "network", "sim") to ("Network & SIM Settings" to Settings.ACTION_WIRELESS_SETTINGS),
+            listOf("data usage") to ("Data Usage Settings" to if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) Settings.ACTION_DATA_USAGE_SETTINGS else Settings.ACTION_WIRELESS_SETTINGS),
+            listOf("airplane", "flight") to ("Airplane Mode Settings" to Settings.ACTION_AIRPLANE_MODE_SETTINGS),
+            listOf("nfc") to ("NFC Settings" to Settings.ACTION_NFC_SETTINGS),
+            listOf("vpn") to ("VPN Settings" to Settings.ACTION_VPN_SETTINGS),
+            listOf("cast", "wireless display", "screen cast") to ("Cast & Display Settings" to Settings.ACTION_CAST_SETTINGS),
+            listOf("night light", "eye comfort", "blue light") to ("Night Light Settings" to Settings.ACTION_NIGHT_DISPLAY_SETTINGS),
+            listOf("display", "screen", "dark mode", "dark theme") to ("Display Settings" to Settings.ACTION_DISPLAY_SETTINGS),
+            listOf("sound", "volume", "ringtone", "audio") to ("Sound & Vibration Settings" to Settings.ACTION_SOUND_SETTINGS),
+            listOf("battery saver", "battery_saver", "power saving") to ("Battery Saver Settings" to Settings.ACTION_BATTERY_SAVER_SETTINGS),
+            listOf("battery", "power", "charging") to ("Battery Settings" to Intent.ACTION_POWER_USAGE_SUMMARY),
+            listOf("default apps") to ("Default Apps Settings" to Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS),
+            listOf("apps", "app manager", "application") to ("Apps Settings" to Settings.ACTION_APPLICATION_SETTINGS),
+            listOf("notification") to ("Notification Settings" to "android.settings.NOTIFICATION_SETTINGS"),
+            listOf("storage") to ("Storage Settings" to Settings.ACTION_INTERNAL_STORAGE_SETTINGS),
+            listOf("privacy") to ("Privacy Settings" to if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) Settings.ACTION_PRIVACY_SETTINGS else Settings.ACTION_SECURITY_SETTINGS),
+            listOf("security", "biometric", "fingerprint") to ("Security & Biometrics Settings" to Settings.ACTION_SECURITY_SETTINGS),
+            listOf("location", "gps") to ("Location Settings" to Settings.ACTION_LOCATION_SOURCE_SETTINGS),
+            listOf("accessibility") to ("Accessibility Settings" to Settings.ACTION_ACCESSIBILITY_SETTINGS),
+            listOf("developer") to ("Developer Options" to Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS),
+            listOf("about phone", "device info", "system update") to ("Device Info & Update" to Settings.ACTION_DEVICE_INFO_SETTINGS),
+            listOf("date", "time") to ("Date & Time Settings" to Settings.ACTION_DATE_SETTINGS),
+            listOf("language", "locale") to ("Language Settings" to Settings.ACTION_LOCALE_SETTINGS),
+            listOf("keyboard", "input") to ("Keyboard & Input Settings" to Settings.ACTION_INPUT_METHOD_SETTINGS),
+            listOf("account", "sync") to ("Accounts & Sync Settings" to Settings.ACTION_SYNC_SETTINGS)
+        )
+        val match = settingsTable.firstOrNull { (keys, _) -> keys.any { clean.contains(it) } }
+        val (label, action) = match?.second ?: ("System Settings" to Settings.ACTION_SETTINGS)
+        return try {
+            appContext.startActivity(Intent(action).apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK })
+            "Opened $label."
+        } catch (_: Exception) {
+            openSettings()
+            "Opened System Settings (direct $label screen is restricted by this ROM)."
         }
     }
     fun openMaps(): Boolean = launchApp("maps")

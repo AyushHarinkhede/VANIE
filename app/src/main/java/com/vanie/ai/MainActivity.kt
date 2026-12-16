@@ -31,6 +31,7 @@ import com.vanie.ai.api.ToolerApiSuite
 import com.vanie.ai.api.VanieApiConfig
 import com.vanie.ai.api.VanieOnlineApiClient
 import com.vanie.ai.brain.VanieAgentOrchestrator
+import com.vanie.ai.brain.VanieOfflineChatEngine
 import com.vanie.ai.brain.VanieSelfLearningEngine
 import com.vanie.ai.cloud.CloudProfileData
 import com.vanie.ai.cloud.CloudSyncPayload
@@ -108,12 +109,29 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private val chatMessages = mutableStateListOf<ChatMessage>()
     private val isThinkingState = mutableStateOf(false)
     private val isVoiceListeningState = mutableStateOf(false)
+    private val isContinuousVoiceSessionState = mutableStateOf(false)
     private val voicePartialTextState = mutableStateOf("")
     private val voiceRmsLevelState = mutableStateOf(0f)
     private val voiceRmsDbState = mutableStateOf(0)
     private val isVanieSpeakingState = mutableStateOf(false)
     private var lastPartialUpdateAtMs = 0L
     private var accumulatedPauseDraft = ""
+    @Volatile
+    private var pendingVoiceAutoResumeAfterReply = false
+    @Volatile
+    private var endVoiceSessionAfterSpeech = false
+    private var voiceHardErrorCount = 0
+    private val restartVoiceRunnable = Runnable {
+        if (isContinuousVoiceSessionState.value &&
+            !isVoiceListeningState.value &&
+            !isThinkingState.value &&
+            !isVanieSpeakingState.value &&
+            !isDestroyed &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        ) {
+            startVoiceListening()
+        }
+    }
     private val userProfileState = mutableStateOf(VanieUserProfile())
     private val apiSettingsState = mutableStateOf(ApiSettingsSnapshot())
     private val automationSettingsState = mutableStateOf(AutomationSettingsSnapshot())
@@ -200,6 +218,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
+            isContinuousVoiceSessionState.value = userProfileState.value.autoListenAfterReply
+            voiceHardErrorCount = 0
             startVoiceListening()
         } else {
             Toast.makeText(this, "Microphone permission is needed for voice input", Toast.LENGTH_SHORT).show()
@@ -271,6 +291,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     messages = chatMessages,
                     isThinking = isThinkingState.value,
                     isVoiceListening = isVoiceListeningState.value,
+                    isContinuousVoiceActive = isContinuousVoiceSessionState.value,
                     voicePartialText = voicePartialTextState.value,
                     voiceRmsLevel = voiceRmsLevelState.value,
                     voiceRmsDb = voiceRmsDbState.value,
@@ -284,8 +305,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     googleSyncStatus = googleSyncStatusState.value,
                     customGoogleClientId = customGoogleClientIdState.value,
                     apiTestStatus = apiTestStatusState.value,
-                    onSendMessage = { query -> handleUserMessage(query) },
+                    onSendMessage = { query -> handleUserMessage(query, fromVoice = false) },
                     onMicClick = { toggleVoiceInput() },
+                    onStopVoiceSession = { stopContinuousVoiceSession() },
                     onStopSpeaking = { stopVanieSpeaking() },
                     onNewChat = { startNewChatSession() },
                     onClearChat = { clearChatHistory() },
@@ -376,10 +398,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         return SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
     }
 
-    private fun handleUserMessage(rawQuery: String) {
+    private fun handleUserMessage(rawQuery: String, fromVoice: Boolean = false) {
         val query = rawQuery.trim()
         if (query.isEmpty() || isThinkingState.value) return
 
+        mainHandler.removeCallbacks(restartVoiceRunnable)
         chatMessages.add(
             ChatMessage(
                 sender = "user",
@@ -388,6 +411,52 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             )
         )
         VanieChatStorage.saveMessages(this, chatMessages)
+
+        // End continuous voice mode gracefully on farewell / thanks / done spoken phrases
+        if (fromVoice && isContinuousVoiceSessionState.value && VanieVoiceTranscriptProcessor.isVoiceExitCommand(query)) {
+            isContinuousVoiceSessionState.value = false
+            pendingVoiceAutoResumeAfterReply = false
+            endVoiceSessionAfterSpeech = true
+            val lang = VanieQueryUnderstanding.detectLanguage(query)
+            val closingGreeting = VanieResponseFormatter.sanitizeResponse(
+                VanieOfflineChatEngine.generateVoiceClosingGreeting(
+                    language = lang,
+                    userName = userProfileState.value.name
+                )
+            ).ifBlank { "Take care. Talk to you again whenever you need me." }
+
+            synchronized(aiChatHistory) {
+                aiChatHistory.add(ChatHistoryTurn("user", query))
+                aiChatHistory.add(ChatHistoryTurn("assistant", closingGreeting))
+                while (aiChatHistory.size > 12) aiChatHistory.removeAt(0)
+            }
+            chatMessages.add(
+                ChatMessage(
+                    sender = "vanie",
+                    text = closingGreeting,
+                    timestamp = currentTimeLabel(),
+                    animateTyping = userProfileState.value.typingAnimationEnabled
+                )
+            )
+            VanieChatStorage.saveMessages(this, chatMessages)
+            VanieHaptics.performDoubleTick(this)
+            if (isTtsReady && (userProfileState.value.ttsEnabled || fromVoice)) {
+                VanieTtsUtils.speakExpressive(
+                    tts = textToSpeech,
+                    text = closingGreeting,
+                    utteranceId = "VANIE_CHAT_REPLY",
+                    speechSpeed = userProfileState.value.speechRate
+                )
+            } else {
+                endVoiceSessionAfterSpeech = false
+                VanieVoiceService.isForegroundUiListening = false
+            }
+            return
+        }
+
+        val resumeVoiceForThisTurn = isContinuousVoiceSessionState.value
+        pendingVoiceAutoResumeAfterReply = resumeVoiceForThisTurn
+        endVoiceSessionAfterSpeech = false
         isThinkingState.value = true
 
         lifecycleScope.launch(Dispatchers.IO) {
@@ -454,13 +523,16 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                         VanieChatStorage.saveMessages(this@MainActivity, chatMessages)
                         VanieHaptics.performDoubleTick(this@MainActivity)
                         if (userProfileState.value.isGoogleLinked) scheduleCloudBackupUpload()
-                        if (userProfileState.value.ttsEnabled && isTtsReady) {
+                        val shouldSpeakCompound = isTtsReady && (userProfileState.value.ttsEnabled || fromVoice)
+                        if (shouldSpeakCompound) {
                             VanieTtsUtils.speakExpressive(
                                 tts = textToSpeech,
                                 text = "Completed ${compoundSteps.size} live steps.",
                                 utteranceId = "VANIE_CHAT_REPLY",
                                 speechSpeed = userProfileState.value.speechRate
                             )
+                        } else {
+                            scheduleNextVoiceTurnIfSessionActive(delayMs = 450L)
                         }
                     }
                     return@launch
@@ -488,20 +560,19 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     finalResponse = listOf(resolution.responseText, stepReport)
                         .filter { it.isNotBlank() }
                         .joinToString("\n\n")
+                } else {
+                    val actionFeedback = executeAction(
+                        resolution.actionCommand,
+                        resolution.targetName,
+                        resolution.messageBody
+                    )
+                    if (!actionFeedback.isNullOrBlank()) {
+                        finalResponse = actionFeedback
+                    }
                 }
 
                 withContext(Dispatchers.Main) {
                     try {
-                        if (resolution.plannedSteps.isEmpty()) {
-                            val actionFeedback = executeAction(
-                                resolution.actionCommand,
-                                resolution.targetName,
-                                resolution.messageBody
-                            )
-                            if (!actionFeedback.isNullOrBlank()) {
-                                finalResponse = actionFeedback
-                            }
-                        }
                         syncAutomationState()
                     } catch (e: Exception) {
                         e.printStackTrace()
@@ -535,13 +606,16 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
                     val quietMuteAction = resolution.actionCommand == ActionCommand.MUTE_CALL &&
                         VanieCallReceiver.currentCallPhase == com.vanie.ai.receiver.CallPhase.RINGING
-                    if (userProfileState.value.ttsEnabled && isTtsReady && !quietMuteAction) {
+                    val shouldSpeak = isTtsReady && !quietMuteAction && (userProfileState.value.ttsEnabled || fromVoice)
+                    if (shouldSpeak) {
                         VanieTtsUtils.speakExpressive(
                             tts = textToSpeech,
                             text = finalResponse,
                             utteranceId = "VANIE_CHAT_REPLY",
                             speechSpeed = userProfileState.value.speechRate
                         )
+                    } else {
+                        scheduleNextVoiceTurnIfSessionActive(delayMs = 450L)
                     }
                 }
             } catch (e: Exception) {
@@ -557,6 +631,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                         )
                     )
                     VanieChatStorage.saveMessages(this@MainActivity, chatMessages)
+                    scheduleNextVoiceTurnIfSessionActive(delayMs = 500L)
                 }
             }
         }
@@ -1016,6 +1091,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     private fun updateAutoListenAfterReply(enabled: Boolean) {
         updateProfilePreference { it.copy(autoListenAfterReply = enabled) }
+        if (!enabled) {
+            stopContinuousVoiceSession()
+        }
     }
 
     private fun saveApiSettings(snapshot: ApiSettingsSnapshot) {
@@ -1087,8 +1165,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     }
 
     private fun toggleVoiceInput() {
-        if (isVoiceListeningState.value) {
-            stopVoiceListening()
+        if (isContinuousVoiceSessionState.value || isVoiceListeningState.value) {
+            stopContinuousVoiceSession()
             return
         }
         val granted = ContextCompat.checkSelfPermission(
@@ -1098,7 +1176,55 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         if (!granted) {
             audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         } else {
+            isContinuousVoiceSessionState.value = userProfileState.value.autoListenAfterReply
+            voiceHardErrorCount = 0
             startVoiceListening()
+        }
+    }
+
+    private fun stopContinuousVoiceSession() {
+        mainHandler.removeCallbacks(restartVoiceRunnable)
+        val buffered = accumulatedPauseDraft
+        accumulatedPauseDraft = ""
+        lastPartialUpdateAtMs = 0L
+        isContinuousVoiceSessionState.value = false
+        pendingVoiceAutoResumeAfterReply = false
+        endVoiceSessionAfterSpeech = false
+        voiceRmsLevelState.value = 0f
+        voiceRmsDbState.value = 0
+        isVoiceListeningState.value = false
+        voicePartialTextState.value = ""
+        VanieVoiceService.isForegroundUiListening = false
+        stopVanieSpeaking()
+        try {
+            speechRecognizer?.stopListening()
+            speechRecognizer?.cancel()
+            speechRecognizer?.destroy()
+            speechRecognizer = null
+        } catch (_: Exception) {
+        }
+        if (buffered.isNotBlank()) {
+            val formatted = VanieVoiceTranscriptProcessor.finalizeSpokenSentence(buffered)
+            if (formatted.isNotBlank() && !VanieVoiceTranscriptProcessor.isVoiceExitCommand(formatted)) {
+                handleUserMessage(formatted, fromVoice = false)
+            }
+        }
+    }
+
+    private fun scheduleNextVoiceTurnIfSessionActive(delayMs: Long = 380L) {
+        mainHandler.removeCallbacks(restartVoiceRunnable)
+        if (!isContinuousVoiceSessionState.value && !pendingVoiceAutoResumeAfterReply) {
+            VanieVoiceService.isForegroundUiListening = false
+            return
+        }
+        pendingVoiceAutoResumeAfterReply = false
+        if (isContinuousVoiceSessionState.value &&
+            !isDestroyed &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        ) {
+            mainHandler.postDelayed(restartVoiceRunnable, delayMs.coerceAtLeast(220L))
+        } else {
+            VanieVoiceService.isForegroundUiListening = false
         }
     }
 
@@ -1112,10 +1238,14 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     private fun startVoiceListening() {
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            isContinuousVoiceSessionState.value = false
+            VanieVoiceService.isForegroundUiListening = false
             Toast.makeText(this, "Speech recognition unavailable on this device", Toast.LENGTH_SHORT).show()
             return
         }
+        if (isVoiceListeningState.value) return
         try {
+            mainHandler.removeCallbacks(restartVoiceRunnable)
             stopVanieSpeaking()
             lastPartialUpdateAtMs = 0L
             accumulatedPauseDraft = ""
@@ -1126,6 +1256,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
                 setRecognitionListener(object : RecognitionListener {
                     override fun onReadyForSpeech(params: Bundle?) {
+                        voiceHardErrorCount = 0
                         isVoiceListeningState.value = true
                         voicePartialTextState.value = ""
                     }
@@ -1148,22 +1279,53 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                         lastPartialUpdateAtMs = 0L
                         voiceRmsLevelState.value = 0f
                         voiceRmsDbState.value = 0
-                        VanieVoiceService.isForegroundUiListening = false
                         isVoiceListeningState.value = false
                         voicePartialTextState.value = ""
+                        try {
+                            speechRecognizer?.destroy()
+                            speechRecognizer = null
+                        } catch (_: Exception) {
+                        }
+
                         if (buffered.isNotBlank() &&
                             (error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT || error == SpeechRecognizer.ERROR_NO_MATCH)
                         ) {
                             val recovered = VanieVoiceTranscriptProcessor.finalizeSpokenSentence(buffered)
                             if (recovered.isNotBlank()) {
-                                handleUserMessage(recovered)
+                                handleUserMessage(recovered, fromVoice = true)
                                 return
                             }
                         }
+
+                        if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+                            isContinuousVoiceSessionState.value = false
+                            VanieVoiceService.isForegroundUiListening = false
+                            Toast.makeText(this@MainActivity, "Microphone permission required", Toast.LENGTH_SHORT).show()
+                            return
+                        }
+
+                        if (isContinuousVoiceSessionState.value) {
+                            val isIdleTimeout = error == SpeechRecognizer.ERROR_NO_MATCH ||
+                                error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+                            if (isIdleTimeout) {
+                                mainHandler.postDelayed(restartVoiceRunnable, 420L)
+                            } else {
+                                voiceHardErrorCount++
+                                if (voiceHardErrorCount <= 6) {
+                                    mainHandler.postDelayed(restartVoiceRunnable, 850L)
+                                } else {
+                                    isContinuousVoiceSessionState.value = false
+                                    VanieVoiceService.isForegroundUiListening = false
+                                    Toast.makeText(this@MainActivity, "Voice paused due to recognizer error ($error)", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                            return
+                        }
+
+                        VanieVoiceService.isForegroundUiListening = false
                         val msg = when (error) {
                             SpeechRecognizer.ERROR_NO_MATCH,
                             SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Didn't catch that, try again"
-                            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission required"
                             else -> "Voice input error ($error)"
                         }
                         Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
@@ -1186,11 +1348,15 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                         lastPartialUpdateAtMs = 0L
                         voiceRmsLevelState.value = 0f
                         voiceRmsDbState.value = 0
-                        VanieVoiceService.isForegroundUiListening = false
                         isVoiceListeningState.value = false
                         voicePartialTextState.value = ""
+                        if (!isContinuousVoiceSessionState.value) {
+                            VanieVoiceService.isForegroundUiListening = false
+                        }
                         if (finalSentence.isNotBlank()) {
-                            handleUserMessage(finalSentence)
+                            handleUserMessage(finalSentence, fromVoice = true)
+                        } else if (isContinuousVoiceSessionState.value) {
+                            mainHandler.postDelayed(restartVoiceRunnable, 320L)
                         }
                     }
 
@@ -1229,30 +1395,12 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             lastPartialUpdateAtMs = 0L
             voiceRmsLevelState.value = 0f
             voiceRmsDbState.value = 0
-            VanieVoiceService.isForegroundUiListening = false
             isVoiceListeningState.value = false
-            Toast.makeText(this, "Could not start voice input: ${e.message}", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    private fun stopVoiceListening() {
-        val buffered = accumulatedPauseDraft
-        accumulatedPauseDraft = ""
-        lastPartialUpdateAtMs = 0L
-        voiceRmsLevelState.value = 0f
-        voiceRmsDbState.value = 0
-        VanieVoiceService.isForegroundUiListening = false
-        isVoiceListeningState.value = false
-        voicePartialTextState.value = ""
-        try {
-            speechRecognizer?.stopListening()
-            speechRecognizer?.cancel()
-        } catch (_: Exception) {
-        }
-        if (buffered.isNotBlank()) {
-            val formatted = VanieVoiceTranscriptProcessor.finalizeSpokenSentence(buffered)
-            if (formatted.isNotBlank()) {
-                handleUserMessage(formatted)
+            if (!isContinuousVoiceSessionState.value) {
+                VanieVoiceService.isForegroundUiListening = false
+                Toast.makeText(this, "Could not start voice input: ${e.message}", Toast.LENGTH_SHORT).show()
+            } else {
+                mainHandler.postDelayed(restartVoiceRunnable, 800L)
             }
         }
     }
@@ -1284,31 +1432,55 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 }
                 @Deprecated("Deprecated in Java")
                 override fun onError(utteranceId: String?) {
-                    mainHandler.post { isVanieSpeakingState.value = textToSpeech?.isSpeaking == true }
+                    mainHandler.post {
+                        isVanieSpeakingState.value = textToSpeech?.isSpeaking == true
+                        if (utteranceId != null && utteranceId.startsWith("VANIE_CHAT_REPLY")) {
+                            handlePostReplyVoiceTransition()
+                        }
+                    }
                 }
                 override fun onError(utteranceId: String?, errorCode: Int) {
-                    mainHandler.post { isVanieSpeakingState.value = textToSpeech?.isSpeaking == true }
+                    mainHandler.post {
+                        isVanieSpeakingState.value = textToSpeech?.isSpeaking == true
+                        if (utteranceId != null && utteranceId.startsWith("VANIE_CHAT_REPLY")) {
+                            handlePostReplyVoiceTransition()
+                        }
+                    }
                 }
                 override fun onDone(utteranceId: String?) {
                     if (utteranceId != null && utteranceId.startsWith("VANIE_CHAT_REPLY")) {
                         mainHandler.postDelayed({
-                            val ttsBusy = textToSpeech?.isSpeaking == true
-                            if (!ttsBusy) {
-                                isVanieSpeakingState.value = false
-                            }
-                            if (!ttsBusy &&
-                                userProfileState.value.autoListenAfterReply &&
-                                !isVoiceListeningState.value &&
-                                !isDestroyed &&
-                                ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-                            ) {
-                                startVoiceListening()
-                            }
-                        }, 320L)
+                            handlePostReplyVoiceTransition()
+                        }, 340L)
                     }
                 }
             })
             isTtsReady = true
+        }
+    }
+
+    private fun handlePostReplyVoiceTransition() {
+        val ttsBusy = textToSpeech?.isSpeaking == true
+        if (ttsBusy) return
+        isVanieSpeakingState.value = false
+        if (endVoiceSessionAfterSpeech) {
+            endVoiceSessionAfterSpeech = false
+            pendingVoiceAutoResumeAfterReply = false
+            isContinuousVoiceSessionState.value = false
+            VanieVoiceService.isForegroundUiListening = false
+            return
+        }
+        if ((isContinuousVoiceSessionState.value || pendingVoiceAutoResumeAfterReply) &&
+            userProfileState.value.autoListenAfterReply &&
+            !isVoiceListeningState.value &&
+            !isThinkingState.value &&
+            !isDestroyed &&
+            ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingVoiceAutoResumeAfterReply = false
+            startVoiceListening()
+        } else if (!isContinuousVoiceSessionState.value) {
+            VanieVoiceService.isForegroundUiListening = false
         }
     }
 
@@ -1371,12 +1543,12 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         return try {
             when (action) {
                 ActionCommand.CHECK_APP_UPDATE -> {
-                    openUpdateTriggerState.value += 1
+                    mainHandler.post { openUpdateTriggerState.value += 1 }
                     appUpdater.checkForUpdate(autoDownloadIfAvailable = false)
                     "Opening VANIE Update panel and checking GitHub for the latest APK..."
                 }
                 ActionCommand.INSTALL_APP_UPDATE -> {
-                    openUpdateTriggerState.value += 1
+                    mainHandler.post { openUpdateTriggerState.value += 1 }
                     val curState = appUpdater.getCurrentUiState()
                     if (curState.readyToInstall) {
                         appUpdater.installDownloadedUpdate()
