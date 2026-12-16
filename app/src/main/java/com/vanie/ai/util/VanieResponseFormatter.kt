@@ -75,6 +75,8 @@ object VanieResponseFormatter {
             .replace(Regex("(?i)<(i|em)>(.*?)</\\1>"), "*$2*")
             .replace(Regex("(?i)<(u|ins)>(.*?)</\\1>"), "__$2__")
             .replace(Regex("(?i)<(s|del|strike)>(.*?)</\\1>"), "~~$2~~")
+            // Convert raw Markdown links [Title](https://...) to clean readable Title
+            .replace(Regex("\\[([^\\]\\n]{1,120})]\\(https?://[^)\\s]+\\)"), "$1")
 
         // Strip emojis for a mature, calm presentation
         cleaned = stripEmojis(cleaned)

@@ -10,7 +10,9 @@ import com.vanie.ai.api.HttpTransport
 import com.vanie.ai.api.InMemoryFxCache
 import com.vanie.ai.api.ToolerApiSuite
 import com.vanie.ai.api.VanieApiConfig
+import com.vanie.ai.api.VanieExtendedApis
 import com.vanie.ai.api.VanieOnlineApiClient
+import com.vanie.ai.api.WebSearchProvider
 import com.vanie.ai.brain.ApiRouteCategory
 import com.vanie.ai.brain.InMemoryLearningStore
 import com.vanie.ai.brain.VanieAgentOrchestrator
@@ -440,6 +442,9 @@ class VanieCoreUnitTest {
         assertEquals("Good afternoon,", VanieChatStorage.timeGreeting(14))
         assertEquals("Good evening,", VanieChatStorage.timeGreeting(19))
         assertEquals("Good night,", VanieChatStorage.timeGreeting(23))
+        assertEquals("Good morning,", VanieChatStorage.extendedHeroGreeting(8).first)
+        assertTrue(VanieChatStorage.extendedHeroGreeting(14).second.length >= 20)
+        assertTrue(VanieChatStorage.extendedHeroGreeting(19).second.contains("tuned in"))
 
         val profile = VanieUserProfile(name = "Ayush", city = "Bhopal", bio = "Android Engineer")
         val transcript = VanieChatStorage.buildExportTranscript(
@@ -1096,5 +1101,280 @@ class VanieCoreUnitTest {
         assertNotNull(parsedNews)
         assertTrue(parsedNews!!.contains("Kotlin Multiplatform 2.1 Released"))
         assertTrue(parsedNews.contains("420 pts"))
+    }
+
+    @Test
+    fun expandedAiProvidersWebSearchAndAnthropicPerplexityWork() {
+        assertEquals(ApiProvider.ANTHROPIC, ApiProvider.fromId("anthropic"))
+        assertEquals("claude-3-5-haiku-latest", ApiProvider.ANTHROPIC.defaultModel)
+        assertEquals(ApiProvider.PERPLEXITY, ApiProvider.fromId("perplexity"))
+        assertEquals(ApiProvider.DEEPSEEK, ApiProvider.fromId("deepseek"))
+        assertEquals(ApiProvider.MISTRAL, ApiProvider.fromId("mistral"))
+        assertEquals(ApiProvider.CEREBRAS, ApiProvider.fromId("cerebras"))
+        assertEquals(ApiProvider.XAI, ApiProvider.fromId("xai"))
+        assertEquals(WebSearchProvider.TAVILY, WebSearchProvider.fromId("tavily"))
+        assertEquals(WebSearchProvider.AUTO_FREE, WebSearchProvider.fromId("unknown_search"))
+
+        val snap = ApiSettingsSnapshot(
+            provider = ApiProvider.ANTHROPIC.id,
+            apiKey = "sk-ant-1234567890abcd",
+            webSearchProvider = WebSearchProvider.TAVILY.id,
+            webSearchApiKey = "tvly-secret-99887766"
+        )
+        assertEquals("tvly••••7766", snap.maskedWebSearchKey())
+        val pubMap = VanieApiConfig.buildPublicConfigMap(snap)
+        assertEquals("tavily", pubMap["webSearchProvider"])
+        assertEquals(true, pubMap["hasWebSearchKey"])
+        assertNull("Raw web search key must never appear in public map", pubMap["webSearchApiKey"])
+
+        // Anthropic Messages API payload & response extraction
+        val anthropicPayload = VanieOnlineApiClient.buildAnthropicPayload(
+            model = "claude-3-5-haiku-latest",
+            systemPrompt = "You are VANIE.",
+            history = listOf(
+                ChatHistoryTurn("assistant", "Old assistant lead should be skipped"),
+                ChatHistoryTurn("user", "Hi"),
+                ChatHistoryTurn("user", "How are you?")
+            ),
+            userQuery = "Tell me about Kotlin"
+        )
+        assertTrue(anthropicPayload.contains("\"system\":\"You are VANIE.\""))
+        assertEquals(
+            "https://api.anthropic.com/v1/messages",
+            VanieOnlineApiClient.resolveAnthropicMessagesUrl("https://api.anthropic.com/v1")
+        )
+        val anthropicResp = """{"content":[{"type":"text","text":"{\"reply\":\"Kotlin is modern and concise.\",\"action\":\"NONE\"}"}]}"""
+        assertEquals(
+            "{\"reply\":\"Kotlin is modern and concise.\",\"action\":\"NONE\"}",
+            VanieOnlineApiClient.extractModelText(ApiProvider.ANTHROPIC, anthropicResp)
+        )
+
+        // Perplexity citations + Tavily / Serper / Brave parsing
+        val pplxMock = HttpTransport { url, _, _, _ ->
+            when {
+                url.contains("api.perplexity.ai") -> HttpResponseData(
+                    200,
+                    """{"choices":[{"message":{"content":"{\"reply\":\"India won the match.\",\"action\":\"NONE\"}"}}],"citations":["https://www.espncricinfo.com/story/123","https://bbc.com/sport"]}"""
+                )
+                url.contains("api.tavily.com") -> HttpResponseData(
+                    200,
+                    """{"answer":"Bitcoin is trading near 95,000 USD.","results":[{"title":"BTC Price","url":"https://coingecko.com/btc","content":"Live BTC market update"}]}"""
+                )
+                url.contains("google.serper.dev") -> HttpResponseData(
+                    200,
+                    """{"answerBox":{"answer":"New Delhi"},"organic":[{"title":"India Capital","link":"https://en.wikipedia.org/wiki/New_Delhi","snippet":"New Delhi is the capital of India."}]}"""
+                )
+                url.contains("api.search.brave.com") -> HttpResponseData(
+                    200,
+                    """{"web":{"results":[{"title":"Kotlin 2.1","url":"https://kotlinlang.org","description":"Latest Kotlin release notes"}]}}"""
+                )
+                else -> HttpResponseData(404, "{}")
+            }
+        }
+        val client = VanieOnlineApiClient(null, pplxMock)
+        val pplxOut = client.queryOnlineAi(
+            query = "Who won?",
+            settings = ApiSettingsSnapshot(provider = ApiProvider.PERPLEXITY.id, apiKey = "pplx-key")
+        )
+        assertTrue(pplxOut.success)
+        assertTrue(pplxOut.reply.contains("India won the match."))
+        assertTrue(pplxOut.reply.contains("espncricinfo.com"))
+
+        val tavilyRes = client.executeWebSearchApi("btc price", ApiSettingsSnapshot(webSearchProvider = "tavily", webSearchApiKey = "tvly-k"))
+        assertTrue(tavilyRes.success)
+        assertTrue(tavilyRes.directAnswer.contains("95,000"))
+
+        val serperRes = client.executeWebSearchApi("capital of india", ApiSettingsSnapshot(webSearchProvider = "serper", webSearchApiKey = "srp-k"))
+        assertTrue(serperRes.success)
+        assertEquals("New Delhi", serperRes.directAnswer)
+
+        val braveRes = client.executeWebSearchApi("kotlin release", ApiSettingsSnapshot(webSearchProvider = "brave", webSearchApiKey = "brv-k"))
+        assertTrue(braveRes.success)
+        assertEquals("kotlinlang.org", braveRes.snippets.first().sourceName)
+
+        // Markdown link sanitization keeps clean readable label
+        assertEquals(
+            "Check Kotlin Docs for details.",
+            VanieResponseFormatter.sanitizeResponse("Check [Kotlin Docs](https://kotlinlang.org/docs) for details.")
+        )
+    }
+
+    @Test
+    fun extendedInternetApisAndUnifiedSearchGroundingWorkEndToEnd() {
+        val mockTransport = HttpTransport { url, _, _, body ->
+            when {
+                url.contains("news.google.com/rss") -> HttpResponseData(
+                    200,
+                    """
+                    <rss><channel>
+                      <item><title>ISRO launches new navigation satellite - The Hindu</title><source>The Hindu</source><pubDate>Thu, 17 Dec 2026 04:00:00 GMT</pubDate></item>
+                      <item><title>India AI Mission expands GPU cluster</title><source>LiveMint</source><pubDate>Thu, 17 Dec 2026 03:00:00 GMT</pubDate></item>
+                    </channel></rss>
+                    """.trimIndent()
+                )
+                url.contains("api.spaceflightnewsapi.net") -> HttpResponseData(
+                    200,
+                    """{"results":[{"title":"ISRO Gaganyaan Test Flight Success","news_site":"SpaceNews","summary":"Uncrewed orbital test completed safely."}]}"""
+                )
+                url.contains("api.coingecko.com/api/v3/simple/price") -> HttpResponseData(
+                    200,
+                    """{"bitcoin":{"usd":95200.5,"inr":8105000.0,"usd_24h_change":3.42,"usd_market_cap":1880000000000}}"""
+                )
+                url.contains("restcountries.com/v3.1/name/") -> HttpResponseData(
+                    200,
+                    """[{"name":{"common":"Japan","official":"Japan"},"capital":["Tokyo"],"region":"Asia","subregion":"Eastern Asia","population":123294513,"area":377930,"currencies":{"JPY":{"name":"Japanese yen","symbol":"¥"}},"languages":{"jpn":"Japanese"},"timezones":["UTC+09:00"]}]"""
+                )
+                url.contains("geocoding-api.open-meteo.com") && url.contains("tokyo", ignoreCase = true) -> HttpResponseData(
+                    200,
+                    """{"results":[{"name":"Tokyo","country":"Japan","latitude":35.68,"longitude":139.69,"timezone":"Asia/Tokyo"}]}"""
+                )
+                url.contains("date.nager.at/api/v3/NextPublicHolidays/IN") -> HttpResponseData(
+                    200,
+                    """[{"date":"2026-12-25","name":"Christmas Day"},{"date":"2027-01-26","name":"Republic Day"}]"""
+                )
+                url.contains("api.mymemory.translated.net") -> HttpResponseData(
+                    200,
+                    """{"responseData":{"translatedText":"सुप्रभात"}}"""
+                )
+                url.contains("api.datamuse.com") -> HttpResponseData(
+                    200,
+                    """[{"word":"joyful"},{"word":"cheerful"},{"word":"content"}]"""
+                )
+                url.contains("themealdb.com") -> HttpResponseData(
+                    200,
+                    """{"meals":[{"strMeal":"Arrabiata Penne","strCategory":"Vegetarian","strArea":"Italian","strInstructions":"Boil pasta. Simmer garlic and tomatoes. Toss together.","strIngredient1":"Penne","strMeasure1":"250g","strIngredient2":"Tomatoes","strMeasure2":"400g"}]}"""
+                )
+                url.contains("openlibrary.org/search.json") -> HttpResponseData(
+                    200,
+                    """{"docs":[{"title":"Atomic Habits","author_name":["James Clear"],"first_publish_year":2018,"number_of_pages_median":320}]}"""
+                )
+                url.contains("api.tvmaze.com") -> HttpResponseData(
+                    200,
+                    """[{"show":{"name":"Breaking Bad","status":"Ended","premiered":"2008-01-20","rating":{"average":9.5},"genres":["Drama","Crime"],"summary":"<p>A chemistry teacher turns to making meth.</p>"}}]"""
+                )
+                url.contains("api.wheretheiss.at") -> HttpResponseData(
+                    200,
+                    """{"latitude":23.25,"longitude":77.41,"altitude":418.4,"velocity":27598.0,"visibility":"daylight"}"""
+                )
+                url.contains("api.openalex.org") -> HttpResponseData(
+                    200,
+                    """{"results":[{"title":"Attention Is All You Need","publication_year":2017,"cited_by_count":125000,"authorships":[{"author":{"display_name":"Ashish Vaswani"}}]}]}"""
+                )
+                url.contains("api.github.com/search/repositories") -> HttpResponseData(
+                    200,
+                    """{"items":[{"full_name":"langchain-ai/langchain","stargazers_count":98000,"language":"Python","description":"Build context-aware reasoning apps"}]}"""
+                )
+                url.contains("pypi.org/pypi/fastapi/json") -> HttpResponseData(
+                    200,
+                    """{"info":{"name":"fastapi","version":"0.115.6","summary":"FastAPI framework, high performance","license":"MIT"}}"""
+                )
+                url.contains("r.jina.ai/") -> HttpResponseData(
+                    200,
+                    "Title: Kotlin Language\nMarkdown Content:\nKotlin is a concise multiplatform programming language."
+                )
+                url.contains("world.openfoodfacts.org/cgi/search.pl") -> HttpResponseData(
+                    200,
+                    """{"products":[{"product_name":"Oreo Original","brands":"Mondelez","nutriments":{"energy-kcal_100g":480.0,"proteins_100g":5.0,"carbohydrates_100g":68.0}}]}"""
+                )
+                url.contains("generativelanguage.googleapis.com") -> {
+                    val hasGrounding = body?.contains("ISRO") == true &&
+                        (body.contains("Gaganyaan") || body.contains("navigation satellite"))
+                    val reply = if (hasGrounding) "Based on live internet news, ISRO mission update confirmed." else "Un-grounded reply."
+                    HttpResponseData(
+                        200,
+                        """{"candidates":[{"content":{"parts":[{"text":"{\"reply\":\"$reply\",\"action\":\"NONE\"}"}]}}]}"""
+                    )
+                }
+                else -> HttpResponseData(404, "{}")
+            }
+        }
+
+        val toolSuite = ToolerApiSuite(mockTransport, InMemoryFxCache())
+        val ext = toolSuite.extended
+
+        assertTrue(ext.fetchLiveNews("latest news today").reply.contains("ISRO launches new navigation satellite"))
+        assertTrue(ext.fetchLiveNews("ISRO space news").reply.contains("Gaganyaan"))
+        assertTrue(ext.fetchCryptoPrice("bitcoin price today").reply.contains("8,105,000.00"))
+        assertTrue(ext.fetchCountryInfo("population of Japan").reply.contains("Tokyo"))
+        assertTrue(ext.fetchWorldTime("current time in Tokyo").reply.contains("Asia/Tokyo"))
+        assertTrue(ext.fetchPublicHolidays("upcoming holidays in India").reply.contains("Republic Day"))
+        assertTrue(ext.translateText("translate good morning to hindi").reply.contains("सुप्रभात"))
+        assertTrue(ext.fetchWordSynonymsOrAntonyms("synonyms of happy").reply.contains("joyful"))
+        assertTrue(ext.fetchRecipe("pasta recipe").reply.contains("Arrabiata Penne"))
+        assertTrue(ext.searchBooks("books by James Clear").reply.contains("Atomic Habits"))
+        assertTrue(ext.searchEntertainment("tv show Breaking Bad").reply.contains("9.5/10"))
+        assertTrue(ext.fetchIssLocation().reply.contains("418.4 km"))
+        assertTrue(ext.searchResearchPapers("research papers on transformers").reply.contains("Attention Is All You Need"))
+        assertTrue(ext.searchGitHubAndPackages("github repo langchain").reply.contains("langchain-ai/langchain"))
+        assertTrue(ext.searchGitHubAndPackages("pypi package fastapi").reply.contains("0.115.6"))
+        assertTrue(ext.fetchWebpageContent("summarize https://kotlinlang.org").reply.contains("Kotlin Language"))
+        assertTrue(toolSuite.searchFoodNutrition("calories in oreo").reply.contains("480 kcal"))
+
+        // Route classification checks + conceptual guards
+        assertEquals(ApiRouteCategory.CRYPTO, VanieAgentOrchestrator.classifyApiRoute("bitcoin price in inr", "general"))
+        assertEquals(ApiRouteCategory.OPEN_QUERY, VanieAgentOrchestrator.classifyApiRoute("what is bitcoin?", "general"))
+        assertEquals(ApiRouteCategory.OPEN_QUERY, VanieAgentOrchestrator.classifyApiRoute("explain how exchange rate works", "general"))
+        assertEquals(ApiRouteCategory.TRANSLATE, VanieAgentOrchestrator.classifyApiRoute("translate good morning to hindi", "general"))
+        assertEquals(ApiRouteCategory.WORLD_TIME, VanieAgentOrchestrator.classifyApiRoute("current time in Tokyo", "time"))
+        assertEquals(ApiRouteCategory.LIVE_NEWS, VanieAgentOrchestrator.classifyApiRoute("latest news today", "general"))
+        assertEquals(ApiRouteCategory.RECIPE, VanieAgentOrchestrator.classifyApiRoute("how to make butter chicken recipe", "general"))
+        assertEquals(ApiRouteCategory.WEB_READER, VanieAgentOrchestrator.classifyApiRoute("summarize https://kotlinlang.org", "general"))
+
+        // Orchestrator feeds live internet news grounding into Online AI for fresh questions
+        val learner = VanieSelfLearningEngine(InMemoryLearningStore())
+        val onlineClient = VanieOnlineApiClient(null, mockTransport)
+        val orchestrator = VanieAgentOrchestrator(onlineClient, toolSuite, learner)
+
+        val groundedAiRes = orchestrator.processQuery(
+            query = "What happened with ISRO satellite today?",
+            offlineNlp = NlpResult("general", 0.35f, "neutral", 0.5f, "fallback"),
+            settings = ApiSettingsSnapshot(onlineAiEnabled = true, provider = "gemini", apiKey = "AIza-fake-key"),
+            hasInternet = true,
+            history = emptyList(),
+            deviceContextSummary = "",
+            nluActionResolver = { ActionCommand.NONE }
+        )
+        assertEquals("online_ai", groundedAiRes.sourceTag)
+        assertTrue(groundedAiRes.apiUsed.contains("web_search"))
+        assertTrue(groundedAiRes.responseText.contains("ISRO mission update confirmed"))
+
+        // Zero-key mode still answers current/fresh queries via live Spaceflight / Google News RSS
+        val freeFreshRes = orchestrator.processQuery(
+            query = "What happened with ISRO satellite today?",
+            offlineNlp = NlpResult("general", 0.35f, "neutral", 0.5f, "fallback"),
+            settings = ApiSettingsSnapshot(onlineAiEnabled = false),
+            hasInternet = true,
+            history = emptyList(),
+            deviceContextSummary = "",
+            nluActionResolver = { ActionCommand.NONE }
+        )
+        assertEquals("web_api", freeFreshRes.sourceTag)
+        assertTrue(freeFreshRes.responseText.contains("Gaganyaan"))
+
+        val freeGeneralNewsRes = orchestrator.processQuery(
+            query = "What happened in India AI Mission today?",
+            offlineNlp = NlpResult("general", 0.35f, "neutral", 0.5f, "fallback"),
+            settings = ApiSettingsSnapshot(onlineAiEnabled = false),
+            hasInternet = true,
+            history = emptyList(),
+            deviceContextSummary = "",
+            nluActionResolver = { ActionCommand.NONE }
+        )
+        assertEquals("web_api", freeGeneralNewsRes.sourceTag)
+        assertTrue(freeGeneralNewsRes.responseText.contains("ISRO launches new navigation satellite"))
+
+        // Volatile live sources must NOT be stale-cached in offline learned memory
+        learner.learnSuccessfulAnswer("bitcoin price today", "old btc price", "crypto_api")
+        assertNull(learner.recallLearnedAnswer("bitcoin price today"))
+
+        // Pure coding prompts skip internet search grounding
+        val codeAnalysis = VanieQueryUnderstanding.analyze("Write a python function to sort a list")
+        assertFalse(
+            VanieAgentOrchestrator.shouldFetchInternetGrounding(
+                ApiRouteCategory.OPEN_QUERY,
+                codeAnalysis,
+                "write a python function to sort a list"
+            )
+        )
     }
 }

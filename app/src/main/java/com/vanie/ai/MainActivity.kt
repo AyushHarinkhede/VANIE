@@ -723,7 +723,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     email = updated.email.ifBlank { null }
                 )
                 googleSyncBusyState.value = false
-                googleSyncStatusState.value = "Connected as $email"
+                googleSyncStatusState.value = "Cloud backup linked & active"
                 if (!quiet) {
                     Toast.makeText(this@MainActivity, "Google account connected", Toast.LENGTH_SHORT).show()
                 }

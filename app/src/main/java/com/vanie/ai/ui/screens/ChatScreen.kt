@@ -158,6 +158,7 @@ import com.vanie.ai.ui.components.LiquidGlassConfirmationDialog
 import com.vanie.ai.ui.components.LiquidGlassContainer
 import com.vanie.ai.ui.components.LiquidGlassUpdateDialog
 import com.vanie.ai.ui.components.VanieAvatarGraphic
+import com.vanie.ai.ui.components.VanieBrandWordmark
 import com.vanie.ai.ui.components.VanieChatControlsSheet
 import com.vanie.ai.ui.components.VanieNeuralGridBackground
 import com.vanie.ai.ui.components.VanieSendIcon
@@ -171,6 +172,7 @@ import com.vanie.ai.ui.theme.VanieLavenderBeam
 import com.vanie.ai.ui.theme.VanieMicBlueEnd
 import com.vanie.ai.ui.theme.VanieMicBlueStart
 import com.vanie.ai.ui.theme.VanieNeonViolet
+import com.vanie.ai.ui.theme.VaniePeriwinkleMid
 import com.vanie.ai.ui.theme.VaniePeriwinkleSoft
 import com.vanie.ai.ui.theme.VaniePeriwinkleStart
 import com.vanie.ai.ui.theme.VanieSoftLavender
@@ -457,7 +459,8 @@ fun ChatScreen(
                 ) {
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(24.dp))
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(26.dp))
                             .clickable {
                                 VanieHaptics.performClick(context)
                                 showProfileSheet = true
@@ -465,38 +468,104 @@ fun ChatScreen(
                             .padding(vertical = 8.dp, horizontal = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        val greetingCapitalAccent = remember(greetingLine) {
-                            buildCapitalAccentedText(
-                                text = greetingLine,
-                                baseColor = Color.White.copy(alpha = 0.88f),
-                                accents = listOf(VaniePeriwinkleStart, VanieLavenderBeam)
+                        val (heroTitle, heroExtension) = remember(messages.size) {
+                            VanieChatStorage.extendedHeroGreeting()
+                        }
+                        val fullAccentBrush = remember {
+                            Brush.horizontalGradient(
+                                colors = listOf(
+                                    VaniePeriwinkleStart,
+                                    VaniePeriwinkleMid,
+                                    VanieLavenderBeam,
+                                    VanieNeonViolet
+                                )
                             )
                         }
-                        val nameCapitalAccent = remember(displayName) {
-                            buildCapitalAccentedText(
-                                text = displayName,
-                                baseColor = Color.White.copy(alpha = 0.96f),
-                                accents = listOf(VaniePeriwinkleStart, VanieLavenderBeam, VanieSoftLavender)
+                        val greetingTitleBrush = remember {
+                            Brush.horizontalGradient(
+                                colors = listOf(
+                                    VaniePeriwinkleStart,
+                                    VaniePeriwinkleSoft,
+                                    Color.White
+                                )
+                            )
+                        }
+                        val greetingSubBrush = remember {
+                            Brush.horizontalGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = 0.92f),
+                                    VanieSoftLavender.copy(alpha = 0.86f)
+                                )
                             )
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = greetingCapitalAccent,
-                                fontSize = 33.sp,
+                                text = heroTitle,
+                                fontSize = 35.sp,
                                 fontFamily = FontFamily.SansSerif,
-                                fontWeight = FontWeight.ExtraLight,
-                                lineHeight = 40.sp,
-                                letterSpacing = (-0.4).sp
+                                fontWeight = FontWeight.Bold,
+                                lineHeight = 42.sp,
+                                letterSpacing = 0.6.sp,
+                                style = TextStyle(brush = greetingTitleBrush),
+                                modifier = Modifier.graphicsLayer {
+                                    scaleX = 1.04f
+                                    transformOrigin = TransformOrigin(0f, 0.5f)
+                                }
                             )
-                            Spacer(modifier = Modifier.height(2.dp))
+                            Spacer(modifier = Modifier.height(3.dp))
                             Text(
-                                text = nameCapitalAccent,
-                                fontSize = 39.sp,
-                                fontFamily = FontFamily.Serif,
-                                fontWeight = FontWeight.Light,
-                                lineHeight = 46.sp,
-                                letterSpacing = 0.4.sp
+                                text = heroExtension,
+                                fontSize = 21.sp,
+                                fontFamily = FontFamily.SansSerif,
+                                fontWeight = FontWeight.SemiBold,
+                                lineHeight = 28.sp,
+                                letterSpacing = 0.45.sp,
+                                style = TextStyle(brush = greetingSubBrush)
                             )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = displayName,
+                                fontSize = 46.sp,
+                                fontFamily = FontFamily.Serif,
+                                fontWeight = FontWeight.Bold,
+                                lineHeight = 54.sp,
+                                letterSpacing = 1.6.sp,
+                                style = TextStyle(brush = fullAccentBrush),
+                                modifier = Modifier.graphicsLayer {
+                                    scaleX = 1.06f
+                                    transformOrigin = TransformOrigin(0f, 0.5f)
+                                }
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            val profileHint = if (userProfile.city.isNotBlank()) {
+                                "${userProfile.city} • Tap to personalize profile & Google sync"
+                            } else {
+                                "Tap to customize profile & Google sync"
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(Color.White.copy(alpha = 0.06f))
+                                    .border(0.8.dp, VaniePeriwinkleStart.copy(alpha = 0.28f), RoundedCornerShape(999.dp))
+                                    .padding(horizontal = 11.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(VaniePeriwinkleStart)
+                                )
+                                Spacer(modifier = Modifier.width(7.dp))
+                                Text(
+                                    text = profileHint,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = VaniePeriwinkleSoft.copy(alpha = 0.90f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
 
@@ -914,19 +983,12 @@ private fun VanieTopControlBar(
                     } else {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(
-                                text = "VANIE",
-                                fontSize = 17.sp,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 2.6.sp,
-                                style = TextStyle(
-                                    brush = Brush.horizontalGradient(
-                                        colors = listOf(Color.White, VanieSoftLavender)
-                                    )
-                                )
+                            VanieBrandWordmark(
+                                modifier = Modifier
+                                    .width(98.dp)
+                                    .height(22.dp)
                             )
                             if (bgVoiceActive) {
                                 Box(
@@ -1468,27 +1530,6 @@ private fun ThinkingLiquidBubble() {
                     )
                 }
             }
-        }
-    }
-}
-
-private fun buildCapitalAccentedText(
-    text: String,
-    baseColor: Color,
-    accents: List<Color>
-): AnnotatedString = buildAnnotatedString {
-    var accentIdx = 0
-    for (ch in text) {
-        if (ch.isUpperCase()) {
-            val accent = accents[accentIdx % accents.size]
-            accentIdx++
-            pushStyle(SpanStyle(color = accent, fontWeight = FontWeight.Medium))
-            append(ch)
-            pop()
-        } else {
-            pushStyle(SpanStyle(color = baseColor))
-            append(ch)
-            pop()
         }
     }
 }

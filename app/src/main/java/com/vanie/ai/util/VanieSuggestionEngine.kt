@@ -27,14 +27,20 @@ object VanieSuggestionEngine {
         StarterSuggestion("dev_storage", "device", "devices", "Check free storage and RAM memory"),
         StarterSuggestion("dev_bg_voice", "device", "notifications", "Turn on background voice control"),
 
-        // Live Utilities
+        // Live Utilities & Internet Knowledge
         StarterSuggestion("util_fx", "utility", "explore", "Convert 100 USD to INR right now"),
+        StarterSuggestion("util_crypto", "utility", "explore", "Check live Bitcoin and Ethereum price in INR"),
         StarterSuggestion("util_speed", "utility", "bolt", "Test my internet speed right now"),
         StarterSuggestion("util_define", "utility", "psychology", "Define serendipity with an example"),
+        StarterSuggestion("util_translate", "utility", "psychology", "Translate Good morning have a great day to Hindi"),
         StarterSuggestion("util_timer", "utility", "timer", "Set a 15 minute focus timer"),
         StarterSuggestion("util_task", "utility", "timer", "Show my pending tasks list"),
         StarterSuggestion("util_weather_in", "utility", "cloud", "Check today's weather & AQI in Delhi"),
+        StarterSuggestion("util_live_news", "utility", "explore", "Top live India & world news headlines today"),
         StarterSuggestion("util_tech_news", "utility", "explore", "Summarize trending tech news from today"),
+        StarterSuggestion("util_country", "utility", "explore", "Population, capital, and currency of Japan"),
+        StarterSuggestion("util_world_time", "utility", "timer", "What is the current time in Tokyo right now?"),
+        StarterSuggestion("util_iss", "utility", "explore", "Where is the International Space Station right now?"),
 
         // Learning & Ideas
         StarterSuggestion("learn_quantum", "learning", "psychology", "Explain quantum computing in simple words"),

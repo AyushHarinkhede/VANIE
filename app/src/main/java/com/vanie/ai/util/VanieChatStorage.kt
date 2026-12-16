@@ -239,6 +239,15 @@ object VanieChatStorage {
         }
     }
 
+    fun extendedHeroGreeting(hourOfDay: Int = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)): Pair<String, String> {
+        return when (hourOfDay) {
+            in 5..11 -> "Good morning," to "Everything is lined up & ready for you,"
+            in 12..16 -> "Good afternoon," to "Ready to take effortless command today,"
+            in 17..21 -> "Good evening," to "All systems tuned in & standing by for you,"
+            else -> "Good night," to "Quiet, hands-free control whenever you need,"
+        }
+    }
+
     fun buildExportTranscript(profile: VanieUserProfile, messages: List<ChatMessage>): String {
         val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date())
         val userName = profile.name.trim().ifBlank { "User" }

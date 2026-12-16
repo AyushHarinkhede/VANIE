@@ -14,6 +14,9 @@ import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.roundToInt
 
 data class HttpResponseData(
@@ -51,6 +54,22 @@ data class ApiTestResult(
     val model: String,
     val message: String,
     val latencyMs: Long = 0L
+)
+
+data class WebSearchSnippet(
+    val title: String,
+    val snippet: String,
+    val url: String = "",
+    val sourceName: String = ""
+)
+
+data class WebSearchApiResponse(
+    val success: Boolean,
+    val providerLabel: String,
+    val directAnswer: String = "",
+    val snippets: List<WebSearchSnippet> = emptyList(),
+    val latencyMs: Long = 0L,
+    val error: String? = null
 )
 
 fun interface HttpTransport {
@@ -131,7 +150,106 @@ class VanieOnlineApiClient(
             )
         }
 
-        return parseStructuredAiResponse(rawText, source = "online_ai")
+        val parsed = parseStructuredAiResponse(rawText, source = "online_ai")
+        if (provider == ApiProvider.PERPLEXITY && parsed.success) {
+            val citations = extractPerplexityCitations(response.body)
+            if (citations.isNotEmpty() && !parsed.reply.contains("Sources:", ignoreCase = true)) {
+                val cleanSources = citations.take(3).joinToString(", ") { url ->
+                    extractDomainHostLabel(url)
+                }
+                if (cleanSources.isNotBlank()) {
+                    return parsed.copy(reply = "${parsed.reply}\n\nSources: $cleanSources")
+                }
+            }
+        }
+        return parsed
+    }
+
+    fun executeWebSearchApi(query: String, settings: ApiSettingsSnapshot): WebSearchApiResponse {
+        val searchProvider = settings.effectiveWebSearchProvider()
+        val key = settings.webSearchApiKey.trim()
+        if (!searchProvider.requiresKey || key.isBlank()) {
+            return WebSearchApiResponse(false, searchProvider.displayName, error = "No external search key configured.")
+        }
+
+        val cleanQuery = query.trim()
+        if (cleanQuery.isBlank()) {
+            return WebSearchApiResponse(false, searchProvider.displayName, error = "Empty query.")
+        }
+
+        val start = System.currentTimeMillis()
+        val resp = when (searchProvider) {
+            WebSearchProvider.TAVILY -> {
+                val payload = gson.toJson(
+                    mapOf(
+                        "api_key" to key,
+                        "query" to cleanQuery,
+                        "search_depth" to "basic",
+                        "include_answer" to true,
+                        "max_results" to 5
+                    )
+                )
+                transport.execute(
+                    url = "https://api.tavily.com/search",
+                    method = "POST",
+                    headers = mapOf("Content-Type" to "application/json", "Accept" to "application/json"),
+                    body = payload
+                )
+            }
+            WebSearchProvider.SERPER -> {
+                val payload = gson.toJson(
+                    mapOf(
+                        "q" to cleanQuery,
+                        "gl" to "in",
+                        "hl" to "en",
+                        "num" to 5
+                    )
+                )
+                transport.execute(
+                    url = "https://google.serper.dev/search",
+                    method = "POST",
+                    headers = mapOf(
+                        "Content-Type" to "application/json",
+                        "Accept" to "application/json",
+                        "X-API-KEY" to key
+                    ),
+                    body = payload
+                )
+            }
+            WebSearchProvider.BRAVE -> {
+                val url = "https://api.search.brave.com/res/v1/web/search?q=${URLEncoder.encode(cleanQuery, "UTF-8")}&count=5"
+                transport.execute(
+                    url = url,
+                    method = "GET",
+                    headers = mapOf(
+                        "Accept" to "application/json",
+                        "X-Subscription-Token" to key
+                    ),
+                    body = null
+                )
+            }
+            WebSearchProvider.AUTO_FREE -> {
+                return WebSearchApiResponse(false, searchProvider.displayName, error = "Free provider uses ToolerApiSuite.")
+            }
+        }
+        val elapsed = System.currentTimeMillis() - start
+        if (resp.statusCode !in 200..299) {
+            val apiErr = extractApiError(resp.body).ifBlank { resp.error ?: "HTTP ${resp.statusCode}" }
+            return WebSearchApiResponse(false, searchProvider.displayName, latencyMs = elapsed, error = apiErr)
+        }
+
+        val parsed = when (searchProvider) {
+            WebSearchProvider.TAVILY -> parseTavilySearchResponse(resp.body, elapsed)
+            WebSearchProvider.SERPER -> parseSerperSearchResponse(resp.body, elapsed)
+            WebSearchProvider.BRAVE -> parseBraveSearchResponse(resp.body, elapsed)
+            WebSearchProvider.AUTO_FREE -> null
+        }
+        return parsed ?: WebSearchApiResponse(
+            false,
+            searchProvider.displayName,
+            latencyMs = elapsed,
+            error = "No search results returned."
+        )
     }
 
     fun testApiConnection(settings: ApiSettingsSnapshot): ApiTestResult {
@@ -265,29 +383,46 @@ class VanieOnlineApiClient(
         history: List<ChatHistoryTurn>,
         userQuery: String
     ): HttpResponseData {
-        return if (provider == ApiProvider.GEMINI) {
-            val baseUrl = settings.effectiveBaseUrl().trimEnd('/')
-            val model = settings.effectiveModel().removePrefix("models/")
-            val url = "$baseUrl/models/$model:generateContent?key=${URLEncoder.encode(settings.apiKey.trim(), "UTF-8")}"
-            val payload = buildGeminiPayload(systemPrompt, history, userQuery)
-            transport.execute(
-                url = url,
-                method = "POST",
-                headers = mapOf("Content-Type" to "application/json"),
-                body = payload
-            )
-        } else {
-            val url = resolveOpenAiCompletionsUrl(settings.effectiveBaseUrl())
-            val payload = buildOpenAiPayload(settings.effectiveModel(), systemPrompt, history, userQuery)
-            val headers = mutableMapOf("Content-Type" to "application/json")
-            if (settings.apiKey.isNotBlank()) {
-                headers["Authorization"] = "Bearer ${settings.apiKey.trim()}"
+        return when (provider) {
+            ApiProvider.GEMINI -> {
+                val baseUrl = settings.effectiveBaseUrl().trimEnd('/')
+                val model = settings.effectiveModel().removePrefix("models/")
+                val url = "$baseUrl/models/$model:generateContent?key=${URLEncoder.encode(settings.apiKey.trim(), "UTF-8")}"
+                val payload = buildGeminiPayload(systemPrompt, history, userQuery)
+                transport.execute(
+                    url = url,
+                    method = "POST",
+                    headers = mapOf("Content-Type" to "application/json"),
+                    body = payload
+                )
             }
-            if (provider == ApiProvider.OPENROUTER) {
-                headers["HTTP-Referer"] = "https://vanie-ai.local"
-                headers["X-Title"] = "VANIE Android Assistant"
+            ApiProvider.ANTHROPIC -> {
+                val url = resolveAnthropicMessagesUrl(settings.effectiveBaseUrl())
+                val payload = buildAnthropicPayload(settings.effectiveModel(), systemPrompt, history, userQuery)
+                transport.execute(
+                    url = url,
+                    method = "POST",
+                    headers = mapOf(
+                        "Content-Type" to "application/json",
+                        "x-api-key" to settings.apiKey.trim(),
+                        "anthropic-version" to "2023-06-01"
+                    ),
+                    body = payload
+                )
             }
-            transport.execute(url = url, method = "POST", headers = headers, body = payload)
+            else -> {
+                val url = resolveOpenAiCompletionsUrl(settings.effectiveBaseUrl())
+                val payload = buildOpenAiPayload(settings.effectiveModel(), systemPrompt, history, userQuery)
+                val headers = mutableMapOf("Content-Type" to "application/json")
+                if (settings.apiKey.isNotBlank()) {
+                    headers["Authorization"] = "Bearer ${settings.apiKey.trim()}"
+                }
+                if (provider == ApiProvider.OPENROUTER) {
+                    headers["HTTP-Referer"] = "https://vanie-ai.local"
+                    headers["X-Title"] = "VANIE Android Assistant"
+                }
+                transport.execute(url = url, method = "POST", headers = headers, body = payload)
+            }
         }
     }
 
@@ -333,18 +468,22 @@ class VanieOnlineApiClient(
             personalizationContext: String = "",
             toolGroundingContext: String = ""
         ): String {
+            val dateLabel = SimpleDateFormat("yyyy-MM-dd (EEEE)", Locale.US).format(Date())
             val extraBlock = if (extraPrompt.isNotBlank()) "\nUser preference: $extraPrompt" else ""
             val ctxBlock = if (deviceContextSummary.isNotBlank()) "\nLive Device State: $deviceContextSummary" else ""
             val personaBlock = if (personalizationContext.isNotBlank()) "\nUser Profile & Personalization: $personalizationContext" else ""
-            val toolBlock = if (toolGroundingContext.isNotBlank()) "\nVerified Live Telemetry / Grounding Context (prioritize these facts):\n$toolGroundingContext" else ""
+            val toolBlock = if (toolGroundingContext.isNotBlank()) {
+                "\nVerified Live Internet / Telemetry Context (prioritize these real-time facts and synthesize clearly):\n$toolGroundingContext"
+            } else ""
             return """
 You are VANIE, a primary Android Device Controller and intelligent bilingual (English and Hinglish) assistant created by Aayush Harinkhede. Always refer to yourself strictly as VANIE (never as VANIE AI).
+Current Date: $dateLabel
 Core behavior rules:
-1. Understand the user's EXACT intent from their message and recent conversation history before answering. VANIE is built primarily for hands-free live device control, call/message management, and step-by-step screen automation, as well as answering questions accurately.
-2. Answer directly and concisely first, then add brief supporting context only when useful.
+1. Understand the user's EXACT intent from their message and recent conversation history before answering. VANIE is built primarily for hands-free live device control, call/message management, step-by-step screen automation, and accurate real-world answers.
+2. Answer directly and clearly first, then give structured supporting details, key facts, numbers, or actionable steps when helpful. When Verified Live Internet / Telemetry Context is supplied, synthesize those live facts accurately and mention source names cleanly without raw URL clutter.
 3. For personal questions (name, city, preferences), rely on User Profile & Personalization.
 4. Language matching: reply in crisp, clear English for English prompts, and natural, mature Hinglish for Hinglish prompts.
-5. Formatting & tone: calm, mature tone. Do NOT use emojis, decorative divider lines (---- or ____), or filler chatter. Use clean Markdown ONLY when helpful (**bold**, *italic*, __underline__, `- ` bullets).
+5. Formatting & tone: calm, mature tone. Do NOT use emojis, decorative divider lines (---- or ____), or filler chatter. Use clean Markdown ONLY when helpful (**bold**, *italic*, __underline__, `- ` bullets, `code`).
 6. For single device/call/message actions, set "action", optional "target", and optional "message".
 7. For multi-step device workflows (e.g. "open Settings and tap Battery", "turn on DND, lower brightness to 20%, and mute volume"), provide an ordered "steps" array so VANIE executes them step-by-step live!
 8. Do NOT trigger device actions for purely informational questions (e.g., "what is open source" is NONE).
@@ -361,6 +500,13 @@ $ctxBlock$personaBlock$toolBlock$extraBlock
             if (clean.endsWith("/chat/completions")) return clean
             if (clean.endsWith("/v1")) return "$clean/chat/completions"
             return "$clean/chat/completions"
+        }
+
+        fun resolveAnthropicMessagesUrl(baseUrl: String): String {
+            val clean = baseUrl.trim().trimEnd('/')
+            if (clean.endsWith("/messages")) return clean
+            if (clean.endsWith("/v1")) return "$clean/messages"
+            return "$clean/v1/messages"
         }
 
         fun buildGeminiPayload(
@@ -382,7 +528,7 @@ $ctxBlock$personaBlock$toolBlock$extraBlock
                 "contents" to contents,
                 "generationConfig" to mapOf(
                     "temperature" to 0.35,
-                    "maxOutputTokens" to 1024,
+                    "maxOutputTokens" to 2048,
                     "responseMimeType" to "application/json"
                 )
             )
@@ -407,7 +553,42 @@ $ctxBlock$personaBlock$toolBlock$extraBlock
                 "model" to model,
                 "messages" to messages,
                 "temperature" to 0.35,
-                "max_tokens" to 1024
+                "max_tokens" to 2048
+            )
+            return gson.toJson(root)
+        }
+
+        fun buildAnthropicPayload(
+            model: String,
+            systemPrompt: String,
+            history: List<ChatHistoryTurn>,
+            userQuery: String
+        ): String {
+            val messages = mutableListOf<MutableMap<String, String>>()
+            history.takeLast(10).forEach { turn ->
+                val role = if (turn.role.equals("assistant", ignoreCase = true)) "assistant" else "user"
+                val text = turn.text.trim()
+                if (text.isNotEmpty()) {
+                    if (messages.isEmpty() && role != "user") return@forEach
+                    if (messages.isNotEmpty() && messages.last()["role"] == role) {
+                        messages.last()["content"] = "${messages.last()["content"]}\n$text"
+                    } else {
+                        messages.add(mutableMapOf("role" to role, "content" to text))
+                    }
+                }
+            }
+            if (messages.isNotEmpty() && messages.last()["role"] == "user") {
+                messages.last()["content"] = "${messages.last()["content"]}\n$userQuery"
+            } else {
+                messages.add(mutableMapOf("role" to "user", "content" to userQuery))
+            }
+
+            val root = mapOf(
+                "model" to model,
+                "max_tokens" to 2048,
+                "temperature" to 0.35,
+                "system" to systemPrompt,
+                "messages" to messages
             )
             return gson.toJson(root)
         }
@@ -415,38 +596,138 @@ $ctxBlock$personaBlock$toolBlock$extraBlock
         fun extractModelText(provider: ApiProvider, responseBody: String): String {
             return try {
                 val root = JsonParser.parseString(responseBody).asJsonObject
-                if (provider == ApiProvider.GEMINI) {
-                    val parts = root.getAsJsonArray("candidates")
-                        ?.firstOrNull()
-                        ?.asJsonObject
-                        ?.getAsJsonObject("content")
-                        ?.getAsJsonArray("parts")
-                        ?: return ""
-                    // Skip Gemini 2.5 thinking parts (thought=true) so only the real reply is extracted
-                    val visibleParts = parts.mapNotNull { el ->
-                        val partObj = el.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
-                        val isThought = partObj.get("thought")?.takeIf { !it.isJsonNull }?.asBoolean == true
-                        if (isThought) return@mapNotNull null
-                        partObj.get("text")?.takeIf { !it.isJsonNull }?.asString
+                when (provider) {
+                    ApiProvider.GEMINI -> {
+                        val parts = root.getAsJsonArray("candidates")
+                            ?.firstOrNull()
+                            ?.asJsonObject
+                            ?.getAsJsonObject("content")
+                            ?.getAsJsonArray("parts")
+                            ?: return ""
+                        // Skip Gemini 2.5 thinking parts (thought=true) so only the real reply is extracted
+                        val visibleParts = parts.mapNotNull { el ->
+                            val partObj = el.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+                            val isThought = partObj.get("thought")?.takeIf { !it.isJsonNull }?.asBoolean == true
+                            if (isThought) return@mapNotNull null
+                            partObj.get("text")?.takeIf { !it.isJsonNull }?.asString
+                        }
+                        visibleParts.joinToString("\n").trim()
                     }
-                    visibleParts.joinToString("\n").trim()
-                } else {
-                    val msgObj = root.getAsJsonArray("choices")
-                        ?.firstOrNull()
-                        ?.asJsonObject
-                        ?.getAsJsonObject("message")
-                        ?: return ""
-                    val contentEl = msgObj.get("content") ?: return ""
-                    when {
-                        contentEl.isJsonPrimitive -> contentEl.asString.trim()
-                        contentEl.isJsonArray -> contentEl.asJsonArray.mapNotNull { item ->
-                            item.takeIf { it.isJsonObject }?.asJsonObject?.get("text")?.takeIf { !it.isJsonNull }?.asString
+                    ApiProvider.ANTHROPIC -> {
+                        val contentArr = root.getAsJsonArray("content") ?: return ""
+                        contentArr.mapNotNull { el ->
+                            val obj = el.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+                            val type = obj.get("type")?.takeIf { !it.isJsonNull }?.asString ?: "text"
+                            if (type != "text") return@mapNotNull null
+                            obj.get("text")?.takeIf { !it.isJsonNull }?.asString
                         }.joinToString("\n").trim()
-                        else -> ""
+                    }
+                    else -> {
+                        val msgObj = root.getAsJsonArray("choices")
+                            ?.firstOrNull()
+                            ?.asJsonObject
+                            ?.getAsJsonObject("message")
+                            ?: return ""
+                        val contentEl = msgObj.get("content") ?: return ""
+                        when {
+                            contentEl.isJsonPrimitive -> contentEl.asString.trim()
+                            contentEl.isJsonArray -> contentEl.asJsonArray.mapNotNull { item ->
+                                item.takeIf { it.isJsonObject }?.asJsonObject?.get("text")?.takeIf { !it.isJsonNull }?.asString
+                            }.joinToString("\n").trim()
+                            else -> ""
+                        }
                     }
                 }
             } catch (_: Exception) {
                 ""
+            }
+        }
+
+        fun extractPerplexityCitations(responseBody: String): List<String> {
+            return try {
+                val arr = JsonParser.parseString(responseBody).asJsonObject.getAsJsonArray("citations")
+                    ?: return emptyList()
+                arr.mapNotNull { it.takeIf { el -> el.isJsonPrimitive }?.asString?.trim() }
+                    .filter { it.isNotBlank() }
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
+
+        fun extractDomainHostLabel(rawUrl: String): String {
+            return try {
+                val host = URL(rawUrl).host.removePrefix("www.")
+                host.ifBlank { rawUrl.take(40) }
+            } catch (_: Exception) {
+                rawUrl.removePrefix("https://").removePrefix("http://").substringBefore("/").removePrefix("www.")
+            }
+        }
+
+        fun parseTavilySearchResponse(jsonStr: String, latencyMs: Long = 0L): WebSearchApiResponse? {
+            return try {
+                val obj = JsonParser.parseString(jsonStr).asJsonObject
+                val answer = obj.get("answer")?.takeIf { !it.isJsonNull }?.asString?.trim().orEmpty()
+                val snippets = obj.getAsJsonArray("results")?.mapNotNull { el ->
+                    val r = el.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+                    val title = r.get("title")?.takeIf { !it.isJsonNull }?.asString?.trim().orEmpty()
+                    val content = r.get("content")?.takeIf { !it.isJsonNull }?.asString?.trim().orEmpty()
+                    val url = r.get("url")?.takeIf { !it.isJsonNull }?.asString?.trim().orEmpty()
+                    if (title.isBlank() && content.isBlank()) null
+                    else WebSearchSnippet(title, content, url, extractDomainHostLabel(url))
+                }.orEmpty()
+                if (answer.isBlank() && snippets.isEmpty()) null
+                else WebSearchApiResponse(true, "Tavily AI Search", answer, snippets, latencyMs)
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+        fun parseSerperSearchResponse(jsonStr: String, latencyMs: Long = 0L): WebSearchApiResponse? {
+            return try {
+                val obj = JsonParser.parseString(jsonStr).asJsonObject
+                val answerBox = obj.getAsJsonObject("answerBox")
+                val kg = obj.getAsJsonObject("knowledgeGraph")
+                val direct = listOfNotNull(
+                    answerBox?.get("answer")?.takeIf { !it.isJsonNull }?.asString?.trim(),
+                    answerBox?.get("snippet")?.takeIf { !it.isJsonNull }?.asString?.trim(),
+                    kg?.let { k ->
+                        val t = k.get("title")?.takeIf { !it.isJsonNull }?.asString?.trim().orEmpty()
+                        val d = k.get("description")?.takeIf { !it.isJsonNull }?.asString?.trim().orEmpty()
+                        listOf(t, d).filter { it.isNotBlank() }.joinToString(": ")
+                    }
+                ).firstOrNull { it.isNotBlank() }.orEmpty()
+
+                val snippets = obj.getAsJsonArray("organic")?.mapNotNull { el ->
+                    val r = el.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+                    val title = r.get("title")?.takeIf { !it.isJsonNull }?.asString?.trim().orEmpty()
+                    val snippet = r.get("snippet")?.takeIf { !it.isJsonNull }?.asString?.trim().orEmpty()
+                    val link = r.get("link")?.takeIf { !it.isJsonNull }?.asString?.trim().orEmpty()
+                    if (title.isBlank() && snippet.isBlank()) null
+                    else WebSearchSnippet(title, snippet, link, extractDomainHostLabel(link))
+                }.orEmpty()
+                if (direct.isBlank() && snippets.isEmpty()) null
+                else WebSearchApiResponse(true, "Serper Google Search", direct, snippets, latencyMs)
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+        fun parseBraveSearchResponse(jsonStr: String, latencyMs: Long = 0L): WebSearchApiResponse? {
+            return try {
+                val obj = JsonParser.parseString(jsonStr).asJsonObject
+                val results = obj.getAsJsonObject("web")?.getAsJsonArray("results") ?: return null
+                val snippets = results.mapNotNull { el ->
+                    val r = el.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+                    val title = r.get("title")?.takeIf { !it.isJsonNull }?.asString?.trim().orEmpty()
+                    val desc = r.get("description")?.takeIf { !it.isJsonNull }?.asString?.trim().orEmpty()
+                    val url = r.get("url")?.takeIf { !it.isJsonNull }?.asString?.trim().orEmpty()
+                    if (title.isBlank() && desc.isBlank()) null
+                    else WebSearchSnippet(title, desc, url, extractDomainHostLabel(url))
+                }
+                if (snippets.isEmpty()) null
+                else WebSearchApiResponse(true, "Brave Web Search", "", snippets, latencyMs)
+            } catch (_: Exception) {
+                null
             }
         }
 
@@ -624,16 +905,34 @@ $ctxBlock$personaBlock$toolBlock$extraBlock
         fun parseDuckDuckGoAnswer(jsonStr: String): String? {
             return try {
                 val obj = JsonParser.parseString(jsonStr).asJsonObject
-                val answer = obj.get("Answer")?.asString?.trim()
-                if (!answer.isNullOrBlank() && !isDisambiguationText(answer)) return trimAtSentenceBoundary(answer, 440)
-                val abstractText = obj.get("AbstractText")?.asString?.trim()
-                if (!abstractText.isNullOrBlank() && !isDisambiguationText(abstractText)) return trimAtSentenceBoundary(abstractText, 440)
-                val definition = obj.get("Definition")?.asString?.trim()
-                if (!definition.isNullOrBlank() && !isDisambiguationText(definition)) return trimAtSentenceBoundary(definition, 440)
+                val answer = obj.get("Answer")?.takeIf { !it.isJsonNull }?.asString?.trim()
+                if (!answer.isNullOrBlank() && !isDisambiguationText(answer)) return trimAtSentenceBoundary(answer, 520)
+                val abstractText = obj.get("AbstractText")?.takeIf { !it.isJsonNull }?.asString?.trim()
+                if (!abstractText.isNullOrBlank() && !isDisambiguationText(abstractText)) return trimAtSentenceBoundary(abstractText, 520)
+                val definition = obj.get("Definition")?.takeIf { !it.isJsonNull }?.asString?.trim()
+                if (!definition.isNullOrBlank() && !isDisambiguationText(definition)) return trimAtSentenceBoundary(definition, 520)
+
+                val infoboxArr = obj.getAsJsonObject("Infobox")?.getAsJsonArray("content")
+                if (infoboxArr != null && infoboxArr.size() > 0) {
+                    val facts = infoboxArr.mapNotNull { item ->
+                        val itemObj = item.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+                        val label = itemObj.get("label")?.takeIf { !it.isJsonNull }?.asString?.trim() ?: return@mapNotNull null
+                        val value = itemObj.get("value")?.takeIf { it.isJsonPrimitive }?.asString?.trim() ?: return@mapNotNull null
+                        if (label.isNotBlank() && value.isNotBlank()) "• **$label**: $value" else null
+                    }.take(5)
+                    if (facts.isNotEmpty()) {
+                        val heading = obj.get("Heading")?.takeIf { !it.isJsonNull }?.asString?.trim().orEmpty()
+                        return buildString {
+                            if (heading.isNotBlank()) append("**$heading**\n")
+                            append(facts.joinToString("\n"))
+                        }
+                    }
+                }
+
                 val related = obj.getAsJsonArray("RelatedTopics")
                 if (related != null && related.size() > 0) {
-                    val firstText = related[0]?.asJsonObject?.get("Text")?.asString?.trim()
-                    if (!firstText.isNullOrBlank() && !isDisambiguationText(firstText)) return trimAtSentenceBoundary(firstText, 440)
+                    val firstText = related[0]?.takeIf { it.isJsonObject }?.asJsonObject?.get("Text")?.takeIf { !it.isJsonNull }?.asString?.trim()
+                    if (!firstText.isNullOrBlank() && !isDisambiguationText(firstText)) return trimAtSentenceBoundary(firstText, 520)
                 }
                 null
             } catch (_: Exception) {

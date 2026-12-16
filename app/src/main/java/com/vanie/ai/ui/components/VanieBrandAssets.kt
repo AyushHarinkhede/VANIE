@@ -50,6 +50,7 @@ import com.vanie.ai.ui.theme.VanieAuroraRoyalBlue
 import com.vanie.ai.ui.theme.VanieAuroraVioletGlow
 import com.vanie.ai.ui.theme.VanieElectricPurple
 import com.vanie.ai.ui.theme.VanieGridLine
+import com.vanie.ai.ui.theme.VanieLavenderBeam
 import com.vanie.ai.ui.theme.VanieNeonViolet
 import com.vanie.ai.ui.theme.VaniePeriwinkleMid
 import com.vanie.ai.ui.theme.VaniePeriwinkleStart
@@ -257,6 +258,123 @@ fun VanieSendIcon(
             scale(scaleFactor, scaleFactor, pivot = Offset.Zero)
         }) {
             drawPath(path = sendPath, color = tint)
+        }
+    }
+}
+
+/**
+ * Bespoke futuristic architectural geometric VANIE wordmark with crossbar-less delta 'A',
+ * orbital-node 'I', and chamfered floating-bar 'E' under a luminous aurora gradient.
+ */
+@Composable
+fun VanieBrandWordmark(
+    modifier: Modifier = Modifier
+) {
+    val paths = remember {
+        val letterV = Path().apply {
+            moveTo(6f, 8f)
+            lineTo(22f, 36f)
+            lineTo(38f, 8f)
+        }
+        val letterA = Path().apply {
+            moveTo(50f, 36f)
+            lineTo(66f, 8f)
+            lineTo(82f, 36f)
+        }
+        val letterACore = Path().apply {
+            moveTo(59.5f, 25.5f)
+            lineTo(72.5f, 25.5f)
+        }
+        val letterN = Path().apply {
+            moveTo(96f, 36f)
+            lineTo(96f, 8f)
+            lineTo(124f, 36f)
+            lineTo(124f, 8f)
+        }
+        val letterI = Path().apply {
+            moveTo(142f, 16.5f)
+            lineTo(142f, 36f)
+        }
+        val letterEOuter = Path().apply {
+            moveTo(188f, 8f)
+            lineTo(166f, 8f)
+            quadraticBezierTo(160f, 8f, 160f, 14f)
+            lineTo(160f, 30f)
+            quadraticBezierTo(160f, 36f, 166f, 36f)
+            lineTo(188f, 36f)
+        }
+        val letterEMid = Path().apply {
+            moveTo(169f, 22f)
+            lineTo(184f, 22f)
+        }
+        listOf(letterV, letterA, letterACore, letterN, letterI, letterEOuter, letterEMid)
+    }
+
+    Canvas(modifier = modifier) {
+        val scale = min(size.width / 196f, size.height / 44f)
+        val dx = 0f
+        val dy = (size.height - 44f * scale) / 2f
+
+        val wordmarkBrush = Brush.horizontalGradient(
+            colors = listOf(
+                Color.White,
+                VanieSoftLavender,
+                VaniePeriwinkleStart,
+                VanieLavenderBeam
+            ),
+            startX = 0f,
+            endX = 196f
+        )
+
+        withTransform({
+            translate(dx, dy)
+            scale(scale, scale, pivot = Offset.Zero)
+        }) {
+            val glowStroke = Stroke(
+                width = 6.2f,
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round
+            )
+            val mainStroke = Stroke(
+                width = 3.7f,
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round
+            )
+            paths.forEachIndexed { idx, p ->
+                drawPath(
+                    path = p,
+                    color = VanieNeonViolet.copy(alpha = if (idx == 2 || idx == 6) 0.42f else 0.24f),
+                    style = glowStroke
+                )
+                drawPath(
+                    path = p,
+                    brush = if (idx == 2 || idx == 6) {
+                        Brush.horizontalGradient(
+                            colors = listOf(VaniePeriwinkleStart, VanieNeonViolet),
+                            startX = 50f,
+                            endX = 190f
+                        )
+                    } else {
+                        wordmarkBrush
+                    },
+                    style = mainStroke
+                )
+            }
+            // Floating neural orb crowning the 'I'
+            drawCircle(
+                color = VanieNeonViolet.copy(alpha = 0.42f),
+                radius = 5.4f,
+                center = Offset(142f, 8.2f)
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color.White, VaniePeriwinkleStart),
+                    center = Offset(142f, 8.2f),
+                    radius = 3.4f
+                ),
+                radius = 3.2f,
+                center = Offset(142f, 8.2f)
+            )
         }
     }
 }

@@ -455,13 +455,19 @@ class VanieAppUpdater(
                     return@thread
                 }
 
-                // Discard stale staged APK if remote has moved to a newer blob/commit
+                // Discard stale staged APK if remote has moved to a newer version/blob/commit
+                val stagedCommitSha = prefs.getString(KEY_STAGED_COMMIT_SHA, "").orEmpty()
                 val stagedMatchesRemote = stagedMeta != null &&
                     stagedMeta.second >= remote.versionCode &&
-                    (remote.blobSha.isBlank() || stagedBlobSha.equals(remote.blobSha, ignoreCase = true)) &&
+                    (
+                        (remote.blobSha.isNotBlank() && stagedBlobSha.equals(remote.blobSha, ignoreCase = true)) ||
+                            (remote.commitSha.isNotBlank() && stagedCommitSha.equals(remote.commitSha, ignoreCase = true))
+                    ) &&
                     (remote.totalBytes <= 0L || staged.length() == remote.totalBytes)
 
-                if (stagedMeta != null && !stagedMatchesRemote && remote.blobSha.isNotBlank()) {
+                if (stagedMeta != null && !stagedMatchesRemote &&
+                    (remote.blobSha.isNotBlank() || remote.commitSha.isNotBlank() || remote.versionCode > stagedMeta.second)
+                ) {
                     cleanupStagedArtifacts(deleteApk = true, deletePart = false)
                     pendingApkPath = null
                     stagedMeta = null
@@ -1048,7 +1054,7 @@ class VanieAppUpdater(
         }
         thread(name = "VanieMainCommit", isDaemon = true) {
             try {
-                branchSha = fetchLatestMainSha()
+                branchSha = fetchLatestDefaultOrMainSha()
             } finally {
                 latch1.countDown()
             }
@@ -1212,12 +1218,24 @@ class VanieAppUpdater(
     }
 
     private fun fetchLatestApkCommitFromAtom(): RemoteApkCommitInfo? {
-        val urls = listOf(
-            "$WEB_HOST/$REPO_OWNER/$REPO_NAME/commits/main/$APK_REPO_PATH.atom",
+        val pathFeedUrls = listOf(
             "$WEB_HOST/$REPO_OWNER/$REPO_NAME/commits/master/$APK_REPO_PATH.atom",
-            "$WEB_HOST/$REPO_OWNER/$REPO_NAME/commits/main.atom",
-            "$WEB_HOST/$REPO_OWNER/$REPO_NAME/commits/master.atom"
+            "$WEB_HOST/$REPO_OWNER/$REPO_NAME/commits/main/$APK_REPO_PATH.atom",
+            "$WEB_HOST/$REPO_OWNER/$REPO_NAME/commits/master/$APK_ROOT_FALLBACK.atom",
+            "$WEB_HOST/$REPO_OWNER/$REPO_NAME/commits/main/$APK_ROOT_FALLBACK.atom"
         )
+        var best = findLatestAtomCommit(pathFeedUrls)
+        if (best != null) return best
+
+        val branchFeedUrls = listOf(
+            "$WEB_HOST/$REPO_OWNER/$REPO_NAME/commits/master.atom",
+            "$WEB_HOST/$REPO_OWNER/$REPO_NAME/commits/main.atom"
+        )
+        best = findLatestAtomCommit(branchFeedUrls)
+        return best
+    }
+
+    private fun findLatestAtomCommit(urls: List<String>): RemoteApkCommitInfo? {
         var best: RemoteApkCommitInfo? = null
         for (url in urls) {
             try {
@@ -1280,71 +1298,91 @@ class VanieAppUpdater(
         }
     }
 
-    private fun fetchLatestMainSha(): String {
-        return try {
-            val conn = openConnectionWithRedirects(
-                appendCacheBuster("$API_HOST/repos/$REPO_OWNER/$REPO_NAME/commits/main?per_page=1"),
-                "GET",
-                accept = "application/vnd.github+json",
-                timeoutMs = 7000
-            )
+    private fun fetchLatestDefaultOrMainSha(): String {
+        var bestSha = ""
+        var bestDate = ""
+        for (branch in listOf("master", "main")) {
             try {
-                if (conn.responseCode !in 200..299) return ""
-                val body = conn.inputStream.bufferedReader().use { it.readText() }
-                JsonParser.parseString(body).asJsonObject.get("sha")?.asString?.trim() ?: ""
-            } finally {
-                conn.disconnect()
+                val conn = openConnectionWithRedirects(
+                    appendCacheBuster("$API_HOST/repos/$REPO_OWNER/$REPO_NAME/commits/$branch?per_page=1"),
+                    "GET",
+                    accept = "application/vnd.github+json",
+                    timeoutMs = 7000
+                )
+                try {
+                    if (conn.responseCode in 200..299) {
+                        val body = conn.inputStream.bufferedReader().use { it.readText() }
+                        val root = JsonParser.parseString(body).asJsonObject
+                        val sha = root.get("sha")?.takeIf { !it.isJsonNull }?.asString?.trim().orEmpty()
+                        val date = root.getAsJsonObject("commit")?.getAsJsonObject("committer")
+                            ?.get("date")?.takeIf { !it.isJsonNull }?.asString?.trim().orEmpty()
+                        if (sha.isNotBlank() && (bestSha.isBlank() || date > bestDate)) {
+                            bestSha = sha
+                            bestDate = date
+                        }
+                    }
+                } finally {
+                    conn.disconnect()
+                }
+            } catch (_: Exception) {
             }
-        } catch (_: Exception) {
-            ""
         }
+        return bestSha
     }
 
     private fun fetchRemoteGradleMetadata(sha: String): RemoteVersionInfo {
-        val ref = sha.ifBlank { "main" }
-        val url = "$RAW_HOST/$REPO_OWNER/$REPO_NAME/$ref/$GRADLE_FILE_PATH"
-        return try {
-            val reqUrl = if (sha.isNotBlank()) url else appendCacheBuster(url)
-            val conn = openConnectionWithRedirects(reqUrl, "GET", timeoutMs = 8000)
+        val refs = if (sha.isNotBlank()) listOf(sha) else listOf("master", "main")
+        for (ref in refs) {
+            val url = "$RAW_HOST/$REPO_OWNER/$REPO_NAME/$ref/$GRADLE_FILE_PATH"
             try {
-                if (conn.responseCode !in 200..299) return RemoteVersionInfo()
-                val text = conn.inputStream.bufferedReader().use { it.readText() }
-                parseGradleVersionMetadata(text)
-            } finally {
-                conn.disconnect()
+                val reqUrl = if (sha.isNotBlank()) url else appendCacheBuster(url)
+                val conn = openConnectionWithRedirects(reqUrl, "GET", timeoutMs = 8000)
+                try {
+                    if (conn.responseCode in 200..299) {
+                        val text = conn.inputStream.bufferedReader().use { it.readText() }
+                        val parsed = parseGradleVersionMetadata(text)
+                        if (parsed.versionCode > 0L || parsed.versionName.isNotBlank()) return parsed
+                    }
+                } finally {
+                    conn.disconnect()
+                }
+            } catch (_: Exception) {
             }
-        } catch (_: Exception) {
-            RemoteVersionInfo()
         }
+        return RemoteVersionInfo()
     }
 
     /**
      * Fetches exact (gitBlobSha, byteSize) from GitHub Contents API using ?ref=<sha>
-     * (and falls back to Git Trees API if Contents fails).
+     * (and falls back to root VANIE.apk and Git Trees API if Contents fails).
      */
     private fun fetchContentApkMeta(sha: String): Pair<String, Long>? {
-        val ref = sha.ifBlank { "main" }
-        try {
-            val conn = openConnectionWithRedirects(
-                "$API_HOST/repos/$REPO_OWNER/$REPO_NAME/contents/$APK_REPO_PATH?ref=$ref",
-                "GET",
-                accept = "application/vnd.github+json",
-                timeoutMs = 7000
-            )
-            try {
-                if (conn.responseCode in 200..299) {
-                    val body = conn.inputStream.bufferedReader().use { it.readText() }
-                    val obj = JsonParser.parseString(body).asJsonObject
-                    val blobSha = obj.get("sha")?.takeIf { !it.isJsonNull }?.asString?.trim().orEmpty()
-                    val size = obj.get("size")?.takeIf { !it.isJsonNull }?.asLong ?: -1L
-                    if (blobSha.isNotBlank() || size > MIN_APK_BYTES) {
-                        return blobSha to size
+        val refs = if (sha.isNotBlank()) listOf(sha) else listOf("master", "main")
+        for (ref in refs) {
+            for (path in listOf(APK_REPO_PATH, APK_ROOT_FALLBACK)) {
+                try {
+                    val conn = openConnectionWithRedirects(
+                        "$API_HOST/repos/$REPO_OWNER/$REPO_NAME/contents/$path?ref=$ref",
+                        "GET",
+                        accept = "application/vnd.github+json",
+                        timeoutMs = 7000
+                    )
+                    try {
+                        if (conn.responseCode in 200..299) {
+                            val body = conn.inputStream.bufferedReader().use { it.readText() }
+                            val obj = JsonParser.parseString(body).asJsonObject
+                            val blobSha = obj.get("sha")?.takeIf { !it.isJsonNull }?.asString?.trim().orEmpty()
+                            val size = obj.get("size")?.takeIf { !it.isJsonNull }?.asLong ?: -1L
+                            if (blobSha.isNotBlank() || size > MIN_APK_BYTES) {
+                                return blobSha to size
+                            }
+                        }
+                    } finally {
+                        conn.disconnect()
                     }
+                } catch (_: Exception) {
                 }
-            } finally {
-                conn.disconnect()
             }
-        } catch (_: Exception) {
         }
 
         if (sha.isNotBlank()) {
@@ -1362,7 +1400,8 @@ class VanieAppUpdater(
                         if (tree != null) {
                             for (el in tree) {
                                 val entry = el.asJsonObject
-                                if (entry.get("path")?.asString == APK_REPO_PATH) {
+                                val p = entry.get("path")?.asString
+                                if (p == APK_REPO_PATH || p == APK_ROOT_FALLBACK) {
                                     val blobSha = entry.get("sha")?.asString?.trim().orEmpty()
                                     val size = entry.get("size")?.asLong ?: -1L
                                     return blobSha to size
@@ -1698,14 +1737,14 @@ class VanieAppUpdater(
             val src = appContext.applicationInfo?.sourceDir.orEmpty()
             val len = src.takeIf { it.isNotBlank() }?.let { File(it).takeIf { f -> f.exists() }?.length() } ?: -1L
             InstalledPackageSnapshot(
-                versionName = info.versionName ?: "3.4.0",
+                versionName = info.versionName ?: "3.5.0",
                 versionCode = code,
                 lastUpdateTime = info.lastUpdateTime,
                 installedBytes = len,
                 sourcePath = src
             )
         } catch (_: Exception) {
-            InstalledPackageSnapshot("3.4.0", 1L, 0L, -1L, "")
+            InstalledPackageSnapshot("3.5.0", 1L, 0L, -1L, "")
         }
     }
 
@@ -1805,7 +1844,7 @@ class VanieAppUpdater(
         val commitSha = prefs.getString(KEY_PENDING_INSTALL_COMMIT_SHA, "").orEmpty()
         val blobSha = prefs.getString(KEY_PENDING_INSTALL_BLOB_SHA, "").orEmpty()
         val verName = snap.versionName.ifBlank {
-            prefs.getString(KEY_PENDING_INSTALL_VER_NAME, "3.4.0").orEmpty()
+            prefs.getString(KEY_PENDING_INSTALL_VER_NAME, "3.5.0").orEmpty()
         }
         val verCode = snap.versionCode.takeIf { it > 0L }
             ?: prefs.getLong(KEY_PENDING_INSTALL_VER_CODE, 0L)

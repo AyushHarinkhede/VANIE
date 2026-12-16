@@ -78,6 +78,8 @@ class ToolerApiSuite(
         fxCache = SharedPrefsFxCache(context)
     )
 
+    val extended: VanieExtendedApis = VanieExtendedApis(transport)
+
     fun detectAutoLocationCity(): ToolApiResult {
         val start = System.currentTimeMillis()
         val ipWhoResp = transport.execute("https://ipwho.is/", "GET", jsonHeaders, null)
@@ -522,6 +524,49 @@ class ToolerApiSuite(
         )
     }
 
+    fun searchFoodNutrition(query: String): ToolApiResult {
+        val start = System.currentTimeMillis()
+        val item = query.lowercase(Locale.US)
+            .replace(Regex("\\b(calories|calorie|nutrition|nutritional|protein|carbs|sugar|fat|facts|info|in|of|for|how many|kitni|me|mein)\\b"), " ")
+            .replace(Regex("[^a-z0-9\\s]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        if (item.length < 2) {
+            return ToolApiResult(false, "food_nutrition", "OpenFoodFacts Search", "", "product_api", error = "No food item detected.")
+        }
+        val url = "https://world.openfoodfacts.org/cgi/search.pl?search_terms=${URLEncoder.encode(item, "UTF-8")}" +
+            "&search_simple=1&action=process&json=1&page_size=3"
+        val resp = transport.execute(
+            url,
+            "GET",
+            mapOf("User-Agent" to "VANIE-AI/3.4", "Accept" to "application/json"),
+            null
+        )
+        if (resp.statusCode in 200..299) {
+            val parsed = parseOpenFoodSearch(resp.body, item)
+            if (!parsed.isNullOrBlank()) {
+                return ToolApiResult(
+                    success = true,
+                    apiId = "food_nutrition",
+                    apiLabel = "OpenFoodFacts Nutrition API",
+                    reply = parsed,
+                    sourceTag = "product_api",
+                    rawContextForLlm = parsed,
+                    latencyMs = System.currentTimeMillis() - start
+                )
+            }
+        }
+        return ToolApiResult(
+            success = false,
+            apiId = "food_nutrition",
+            apiLabel = "OpenFoodFacts Nutrition API",
+            reply = "",
+            sourceTag = "product_api",
+            latencyMs = System.currentTimeMillis() - start,
+            error = "No nutrition facts found for '$item'."
+        )
+    }
+
     fun lookupDictionaryDefinition(query: String): ToolApiResult {
         val start = System.currentTimeMillis()
         val word = extractDictionaryWord(query)
@@ -654,72 +699,89 @@ class ToolerApiSuite(
         targetEntity: String,
         intent: KnowledgeIntent
     ): String? {
-        val lookupTarget = when (intent) {
+        val primaryTarget = when (intent) {
             KnowledgeIntent.CAPITAL_OF, KnowledgeIntent.WHO_FOUNDER -> targetEntity.ifBlank { searchTopic }
             KnowledgeIntent.WHO_OFFICEHOLDER -> searchTopic
             else -> searchTopic
         }.trim()
-        if (lookupTarget.isBlank()) return null
+        if (primaryTarget.isBlank()) return null
 
-        val searchUrl = "https://www.wikidata.org/w/api.php?action=wbsearchentities" +
-            "&search=${URLEncoder.encode(lookupTarget, "UTF-8")}&language=en&format=json&limit=3"
-        val searchResp = transport.execute(searchUrl, "GET", jsonHeaders, null)
-        if (searchResp.statusCode !in 200..299) return null
+        val lookupTargets = buildList {
+            add(primaryTarget)
+            if (intent == KnowledgeIntent.WHO_OFFICEHOLDER &&
+                targetEntity.isNotBlank() &&
+                !targetEntity.equals(primaryTarget, ignoreCase = true)
+            ) {
+                add(targetEntity.trim())
+            }
+        }
 
-        val candidateIds = parseWikidataSearchIds(searchResp.body)
-        if (candidateIds.isEmpty()) return null
-
+        val topicLower = searchTopic.lowercase(Locale.US)
         val propertyPriority = when (intent) {
-            KnowledgeIntent.WHO_OFFICEHOLDER -> listOf("P1308", "P169", "P6", "P35", "P1037")
+            KnowledgeIntent.WHO_OFFICEHOLDER -> when {
+                topicLower.contains("ceo") || topicLower.contains("chief executive") -> listOf("P169", "P1308", "P6", "P35", "P1037")
+                topicLower.contains("president") -> listOf("P1308", "P35", "P6", "P169", "P1037")
+                else -> listOf("P1308", "P169", "P6", "P35", "P1037")
+            }
             KnowledgeIntent.WHO_FOUNDER -> listOf("P112", "P170", "P50", "P61")
             KnowledgeIntent.CAPITAL_OF -> listOf("P36")
             else -> emptyList()
         }
 
-        for (qid in candidateIds) {
-            val entityUrl = "https://www.wikidata.org/w/api.php?action=wbgetentities" +
-                "&ids=${URLEncoder.encode(qid, "UTF-8")}&props=claims|labels|descriptions&languages=en&format=json"
-            val entityResp = transport.execute(entityUrl, "GET", jsonHeaders, null)
-            if (entityResp.statusCode !in 200..299) continue
+        for (lookupTarget in lookupTargets) {
+            val searchUrl = "https://www.wikidata.org/w/api.php?action=wbsearchentities" +
+                "&search=${URLEncoder.encode(lookupTarget, "UTF-8")}&language=en&format=json&limit=3"
+            val searchResp = transport.execute(searchUrl, "GET", jsonHeaders, null)
+            if (searchResp.statusCode !in 200..299) continue
 
-            val targetQids = extractWikidataClaimEntityIds(entityResp.body, qid, propertyPriority)
-            if (targetQids.isEmpty()) continue
+            val candidateIds = parseWikidataSearchIds(searchResp.body)
+            if (candidateIds.isEmpty()) continue
 
-            val answerQid = targetQids.first()
-            val labelUrl = "https://www.wikidata.org/w/api.php?action=wbgetentities" +
-                "&ids=${URLEncoder.encode(answerQid, "UTF-8")}&props=labels|descriptions&languages=en&format=json"
-            val labelResp = transport.execute(labelUrl, "GET", jsonHeaders, null)
-            if (labelResp.statusCode !in 200..299) continue
+            for (qid in candidateIds) {
+                val entityUrl = "https://www.wikidata.org/w/api.php?action=wbgetentities" +
+                    "&ids=${URLEncoder.encode(qid, "UTF-8")}&props=claims|labels|descriptions&languages=en&format=json"
+                val entityResp = transport.execute(entityUrl, "GET", jsonHeaders, null)
+                if (entityResp.statusCode !in 200..299) continue
 
-            val resolved = parseWikidataEntityLabelAndDesc(labelResp.body, answerQid) ?: continue
-            val (answerName, answerDesc) = resolved
+                val targetQids = extractWikidataClaimEntityIds(entityResp.body, qid, propertyPriority)
+                if (targetQids.isEmpty()) continue
 
-            // Optionally enrich with a brief Wikipedia sentence on the resolved entity
-            val slug = URLEncoder.encode(answerName.replace(" ", "_"), "UTF-8").replace("+", "%20")
-            val sumResp = transport.execute(
-                "https://en.wikipedia.org/api/rest_v1/page/summary/$slug",
-                "GET",
-                jsonHeaders,
-                null
-            )
-            val extraSummary = if (sumResp.statusCode in 200..299) {
-                VanieOnlineApiClient.parseWikipediaSummary(sumResp.body)
-            } else null
+                val answerQid = targetQids.first()
+                val labelUrl = "https://www.wikidata.org/w/api.php?action=wbgetentities" +
+                    "&ids=${URLEncoder.encode(answerQid, "UTF-8")}&props=labels|descriptions&languages=en&format=json"
+                val labelResp = transport.execute(labelUrl, "GET", jsonHeaders, null)
+                if (labelResp.statusCode !in 200..299) continue
 
-            return buildString {
-                when (intent) {
-                    KnowledgeIntent.WHO_OFFICEHOLDER -> append("**$answerName** is the current $searchTopic.")
-                    KnowledgeIntent.CAPITAL_OF -> append("The capital of $lookupTarget is **$answerName**.")
-                    KnowledgeIntent.WHO_FOUNDER -> append("**$answerName** is associated with creating/founding $lookupTarget.")
-                    else -> append("**$answerName**")
-                }
-                if (!extraSummary.isNullOrBlank()) {
-                    val trimmedExtra = VanieOnlineApiClient.trimAtSentenceBoundary(extraSummary, 320)
-                    append("\n$trimmedExtra")
-                } else if (answerDesc.isNotBlank()) {
-                    append("\n${answerDesc.replaceFirstChar { it.uppercase() }}.")
-                }
-            }.trim()
+                val resolved = parseWikidataEntityLabelAndDesc(labelResp.body, answerQid) ?: continue
+                val (answerName, answerDesc) = resolved
+
+                // Optionally enrich with a brief Wikipedia sentence on the resolved entity
+                val slug = URLEncoder.encode(answerName.replace(" ", "_"), "UTF-8").replace("+", "%20")
+                val sumResp = transport.execute(
+                    "https://en.wikipedia.org/api/rest_v1/page/summary/$slug",
+                    "GET",
+                    jsonHeaders,
+                    null
+                )
+                val extraSummary = if (sumResp.statusCode in 200..299) {
+                    VanieOnlineApiClient.parseWikipediaSummary(sumResp.body)
+                } else null
+
+                return buildString {
+                    when (intent) {
+                        KnowledgeIntent.WHO_OFFICEHOLDER -> append("**$answerName** is the current $searchTopic.")
+                        KnowledgeIntent.CAPITAL_OF -> append("The capital of $lookupTarget is **$answerName**.")
+                        KnowledgeIntent.WHO_FOUNDER -> append("**$answerName** is associated with creating/founding $lookupTarget.")
+                        else -> append("**$answerName**")
+                    }
+                    if (!extraSummary.isNullOrBlank()) {
+                        val trimmedExtra = VanieOnlineApiClient.trimAtSentenceBoundary(extraSummary, 360)
+                        append("\n$trimmedExtra")
+                    } else if (answerDesc.isNotBlank()) {
+                        append("\n${answerDesc.replaceFirstChar { it.uppercase() }}.")
+                    }
+                }.trim()
+            }
         }
         return null
     }
@@ -1074,6 +1136,36 @@ class ToolerApiSuite(
             }
         }
 
+        fun parseOpenFoodSearch(jsonStr: String, query: String): String? {
+            return try {
+                val products = JsonParser.parseString(jsonStr).asJsonObject.getAsJsonArray("products") ?: return null
+                val lines = mutableListOf<String>()
+                for (el in products) {
+                    val prod = el.asJsonObject
+                    val name = prod.get("product_name")?.takeIf { !it.isJsonNull }?.asString?.trim()
+                        ?: prod.get("generic_name")?.takeIf { !it.isJsonNull }?.asString?.trim()
+                        ?: continue
+                    if (name.isBlank()) continue
+                    val brand = prod.get("brands")?.takeIf { !it.isJsonNull }?.asString?.trim().orEmpty()
+                    val nutriments = prod.getAsJsonObject("nutriments")
+                    val kcal = nutriments?.get("energy-kcal_100g")?.takeIf { !it.isJsonNull && it.isJsonPrimitive }?.asDouble
+                    val protein = nutriments?.get("proteins_100g")?.takeIf { !it.isJsonNull && it.isJsonPrimitive }?.asDouble
+                    val carbs = nutriments?.get("carbohydrates_100g")?.takeIf { !it.isJsonNull && it.isJsonPrimitive }?.asDouble
+                    val title = if (brand.isNotBlank()) "$brand — $name" else name
+                    val macros = listOfNotNull(
+                        kcal?.let { "${it.roundToInt()} kcal" },
+                        protein?.let { "${String.format(Locale.US, "%.1f", it)}g protein" },
+                        carbs?.let { "${String.format(Locale.US, "%.1f", it)}g carbs" }
+                    ).joinToString(" • ")
+                    lines.add("• **$title**${if (macros.isNotBlank()) " ($macros per 100g)" else ""}")
+                    if (lines.size >= 3) break
+                }
+                if (lines.isEmpty()) null else "**Nutrition Info ($query):**\n${lines.joinToString("\n")}"
+            } catch (_: Exception) {
+                null
+            }
+        }
+
         fun parseUpcItemDbProduct(jsonStr: String, barcode: String): String? {
             return try {
                 val root = JsonParser.parseString(jsonStr).asJsonObject
@@ -1101,17 +1193,38 @@ class ToolerApiSuite(
                 val first = arr.firstOrNull()?.asJsonObject ?: return null
                 val word = first.get("word")?.asString ?: return null
                 val phonetic = first.get("phonetic")?.takeIf { !it.isJsonNull }?.asString ?: ""
-                val meaning = first.getAsJsonArray("meanings")?.firstOrNull()?.asJsonObject ?: return null
-                val pos = meaning.get("partOfSpeech")?.asString ?: ""
-                val defObj = meaning.getAsJsonArray("definitions")?.firstOrNull()?.asJsonObject ?: return null
-                val def = defObj.get("definition")?.asString ?: return null
-                val example = defObj.get("example")?.takeIf { !it.isJsonNull }?.asString
+                val meanings = first.getAsJsonArray("meanings") ?: return null
+                if (meanings.size() == 0) return null
+
+                val meaningLines = mutableListOf<String>()
+                val collectedSyns = mutableListOf<String>()
+                for (mEl in meanings) {
+                    val mObj = mEl.asJsonObject
+                    val pos = mObj.get("partOfSpeech")?.takeIf { !it.isJsonNull }?.asString.orEmpty()
+                    val defObj = mObj.getAsJsonArray("definitions")?.firstOrNull()?.asJsonObject ?: continue
+                    val def = defObj.get("definition")?.takeIf { !it.isJsonNull }?.asString ?: continue
+                    val example = defObj.get("example")?.takeIf { !it.isJsonNull }?.asString
+                    mObj.getAsJsonArray("synonyms")?.forEach { s ->
+                        s.takeIf { it.isJsonPrimitive }?.asString?.trim()?.takeIf { it.isNotBlank() }?.let { collectedSyns.add(it) }
+                    }
+                    meaningLines.add(buildString {
+                        if (pos.isNotBlank()) append("*($pos)* ")
+                        append(def)
+                        if (!example.isNullOrBlank()) append("\n  Example: *\"$example\"*")
+                    })
+                    if (meaningLines.size >= 2) break
+                }
+                if (meaningLines.isEmpty()) return null
+
                 buildString {
                     append("**$word**")
                     if (phonetic.isNotBlank()) append(" `$phonetic`")
-                    if (pos.isNotBlank()) append(" *($pos)*")
-                    append(":\n$def")
-                    if (!example.isNullOrBlank()) append("\nExample: *\"$example\"*")
+                    append(":\n")
+                    append(meaningLines.joinToString("\n"))
+                    val syns = collectedSyns.distinct().take(5)
+                    if (syns.isNotEmpty()) {
+                        append("\nSynonyms: ${syns.joinToString(", ")}")
+                    }
                 }
             } catch (_: Exception) {
                 null
