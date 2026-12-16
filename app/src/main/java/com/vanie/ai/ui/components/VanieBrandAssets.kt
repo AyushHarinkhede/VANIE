@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import java.io.File
 import com.vanie.ai.ui.theme.VanieAuroraBlueHighlight
 import com.vanie.ai.ui.theme.VanieAuroraIndigo
@@ -291,20 +292,20 @@ fun VanieNeuralGridBackground(modifier: Modifier = Modifier) {
     )
 
     Box(modifier = modifier.fillMaxSize()) {
-        // Layer 1: Deep dark base + blurred drifting liquid aurora orbs
+        // Layer 1: Deep dark base + heavier blurred drifting liquid aurora orbs
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
-                .blur(54.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
+                .blur(64.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
         ) {
             drawRect(color = VanieVoidBlack)
 
             drawRect(
                 brush = Brush.verticalGradient(
                     colorStops = arrayOf(
-                        0.00f to Color(0xFF070A1C),
-                        0.32f to Color(0xFF060714),
-                        0.68f to Color(0xFF04040B),
+                        0.00f to Color(0xFF050714),
+                        0.32f to Color(0xFF04050E),
+                        0.68f to Color(0xFF030308),
                         1.00f to VanieVoidBlack
                     )
                 )
@@ -490,70 +491,112 @@ fun VanieNeuralGridBackground(modifier: Modifier = Modifier) {
 }
 
 /**
- * Shared translucent Liquid Glass container with internal caustic depth,
- * top specular sheen, and luminous gradient rim.
+ * Isolated dark-blurred frosted liquid caustic backdrop layer.
+ * Applies RenderEffect blur strictly to the internal gradient/glow canvas so foreground
+ * text and controls inside the container remain razor-sharp.
+ */
+@Composable
+fun BoxScope.DarkBlurredGlassLayer(
+    topTint: Color,
+    bottomTint: Color,
+    glowTint: Color,
+    glowSecondaryTint: Color = VanieAuroraRoyalBlue.copy(alpha = 0.14f),
+    glowCenterFraction: Offset = Offset(0.20f, 0.18f),
+    blurRadius: Dp = 18.dp
+) {
+    Box(
+        modifier = Modifier
+            .matchParentSize()
+            .zIndex(-1f)
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(topTint, bottomTint)
+                )
+            )
+            .blur(blurRadius, edgeTreatment = BlurredEdgeTreatment.Rectangle)
+            .drawWithCache {
+                onDrawBehind {
+                    val cx = size.width * glowCenterFraction.x
+                    val cy = size.height * glowCenterFraction.y
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                glowTint,
+                                glowSecondaryTint,
+                                Color.Transparent
+                            ),
+                            center = Offset(cx, cy),
+                            radius = size.maxDimension * 0.92f
+                        ),
+                        radius = size.maxDimension * 0.92f,
+                        center = Offset(cx, cy)
+                    )
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.11f),
+                                Color.White.copy(alpha = 0.02f),
+                                Color.Transparent
+                            ),
+                            endY = (size.height * 0.34f).coerceAtMost(28.dp.toPx())
+                        )
+                    )
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                Color.Black.copy(alpha = 0.24f)
+                            ),
+                            startY = size.height * 0.62f,
+                            endY = size.height
+                        )
+                    )
+                }
+            }
+    )
+}
+
+/**
+ * Shared dark-blurred frosted Liquid Glass container with internal blurred caustic depth,
+ * smoked obsidian frosting, top specular sheen, and luminous gradient rim.
  */
 @Composable
 fun LiquidGlassContainer(
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(24.dp),
-    topTint: Color = Color(0xFF171E3E).copy(alpha = 0.72f),
-    bottomTint: Color = Color(0xFF090B17).copy(alpha = 0.86f),
+    topTint: Color = Color(0xFF0E1328).copy(alpha = 0.84f),
+    bottomTint: Color = Color(0xFF04050C).copy(alpha = 0.93f),
     glowTint: Color = VanieNeonViolet.copy(alpha = 0.18f),
-    borderStart: Color = Color.White.copy(alpha = 0.38f),
-    borderEnd: Color = Color.White.copy(alpha = 0.12f),
+    borderStart: Color = Color.White.copy(alpha = 0.34f),
+    borderEnd: Color = Color.White.copy(alpha = 0.10f),
+    blurRadius: Dp = 18.dp,
     contentAlignment: Alignment = Alignment.TopStart,
     content: @Composable BoxScope.() -> Unit
 ) {
     Box(
         modifier = modifier
             .clip(shape)
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(topTint, bottomTint)
-                )
-            )
-            .drawWithCache {
-                onDrawBehind {
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                glowTint,
-                                VanieAuroraRoyalBlue.copy(alpha = 0.10f),
-                                Color.Transparent
-                            ),
-                            center = Offset(size.width * 0.18f, size.height * 0.12f),
-                            radius = size.maxDimension * 0.85f
-                        ),
-                        radius = size.maxDimension * 0.85f,
-                        center = Offset(size.width * 0.18f, size.height * 0.12f)
-                    )
-                    drawRect(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = 0.18f),
-                                Color.White.copy(alpha = 0.04f),
-                                Color.Transparent
-                            ),
-                            endY = (size.height * 0.34f).coerceAtMost(32.dp.toPx())
-                        )
-                    )
-                }
-            }
             .border(
                 width = 1.dp,
                 brush = Brush.linearGradient(
                     colors = listOf(
                         borderStart,
-                        VaniePeriwinkleStart.copy(alpha = 0.34f),
+                        VaniePeriwinkleStart.copy(alpha = 0.30f),
                         borderEnd
                     )
                 ),
                 shape = shape
             ),
-        contentAlignment = contentAlignment,
-        content = content
-    )
+        contentAlignment = contentAlignment
+    ) {
+        DarkBlurredGlassLayer(
+            topTint = topTint,
+            bottomTint = bottomTint,
+            glowTint = glowTint,
+            blurRadius = blurRadius
+        )
+        content()
+    }
 }
 
 /**

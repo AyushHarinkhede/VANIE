@@ -99,7 +99,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -131,7 +130,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vanie.ai.api.ApiSettingsSnapshot
 import com.vanie.ai.control.AutomationSettingsSnapshot
+import com.vanie.ai.ui.components.DarkBlurredGlassLayer
 import com.vanie.ai.ui.components.LiquidGlassConfirmationDialog
+import com.vanie.ai.ui.components.LiquidGlassContainer
 import com.vanie.ai.ui.components.LiquidGlassUpdateDialog
 import com.vanie.ai.ui.components.VanieAvatarGraphic
 import com.vanie.ai.ui.components.VanieChatControlsSheet
@@ -345,7 +346,7 @@ fun ChatScreen(
 
     val anyOverlayOpen = showProfileSheet || showControlsSheet || showClearConfirm || showExportConfirm || showUpdateDialog
     val backdropBlurRadius by animateDpAsState(
-        targetValue = if (anyOverlayOpen) 12.dp else 0.dp,
+        targetValue = if (anyOverlayOpen) 18.dp else 0.dp,
         animationSpec = tween(240),
         label = "overlayBackdropBlur"
     )
@@ -859,63 +860,51 @@ private fun VanieTopControlBar(
                 }
             }
 
-            // Right: Liquid-Glass Pill with New Chat -> Clear Chat -> Menu
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = 0.14f),
-                                Color(0xFF0A0D1C).copy(alpha = 0.64f)
-                            )
-                        )
-                    )
-                    .border(
-                        width = 1.dp,
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = 0.38f),
-                                Color.White.copy(alpha = 0.12f)
-                            )
-                        ),
-                        shape = RoundedCornerShape(999.dp)
-                    )
-                    .padding(horizontal = 5.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            // Right: Dark-Blurred Liquid-Glass Pill with New Chat -> Clear Chat -> Menu
+            LiquidGlassContainer(
+                shape = RoundedCornerShape(999.dp),
+                topTint = Color(0xFF0D1124).copy(alpha = 0.82f),
+                bottomTint = Color(0xFF04050C).copy(alpha = 0.92f),
+                glowTint = VaniePeriwinkleStart.copy(alpha = 0.16f),
+                blurRadius = 14.dp
             ) {
-                TopLiquidGlassButton(
-                    icon = Icons.Rounded.AddComment,
-                    contentDescription = "New Chat",
-                    enabled = true,
-                    onClick = onNewChat
-                )
-
-                TopLiquidGlassButton(
-                    icon = Icons.Rounded.DeleteSweep,
-                    contentDescription = "Clear Chat History",
-                    enabled = hasMessages,
-                    onClick = onRequestClearChat
-                )
-
-                Box {
+                Row(
+                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
                     TopLiquidGlassButton(
-                        icon = Icons.Rounded.MoreHoriz,
-                        contentDescription = "Menu",
+                        icon = Icons.Rounded.AddComment,
+                        contentDescription = "New Chat",
                         enabled = true,
-                        onClick = onOpenControls
+                        onClick = onNewChat
                     )
-                    if (hasUpdateBadge) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .offset(x = (-3).dp, y = 3.dp)
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFF34D399))
-                                .border(1.dp, Color.Black, CircleShape)
+
+                    TopLiquidGlassButton(
+                        icon = Icons.Rounded.DeleteSweep,
+                        contentDescription = "Clear Chat History",
+                        enabled = hasMessages,
+                        onClick = onRequestClearChat
+                    )
+
+                    Box {
+                        TopLiquidGlassButton(
+                            icon = Icons.Rounded.MoreHoriz,
+                            contentDescription = "Menu",
+                            enabled = true,
+                            onClick = onOpenControls
                         )
+                        if (hasUpdateBadge) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .offset(x = (-3).dp, y = 3.dp)
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF34D399))
+                                    .border(1.dp, Color.Black, CircleShape)
+                            )
+                        }
                     }
                 }
             }
@@ -937,8 +926,8 @@ private fun TopLiquidGlassButton(
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = if (enabled) 0.18f else 0.05f),
-                        Color(0xFF141B38).copy(alpha = if (enabled) 0.48f else 0.20f)
+                        Color.White.copy(alpha = if (enabled) 0.12f else 0.04f),
+                        Color(0xFF070A16).copy(alpha = if (enabled) 0.80f else 0.45f)
                     )
                 )
             )
@@ -946,8 +935,8 @@ private fun TopLiquidGlassButton(
                 width = 0.8.dp,
                 brush = Brush.verticalGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = if (enabled) 0.36f else 0.12f),
-                        Color.White.copy(alpha = if (enabled) 0.08f else 0.04f)
+                        Color.White.copy(alpha = if (enabled) 0.30f else 0.10f),
+                        Color.White.copy(alpha = if (enabled) 0.07f else 0.03f)
                     )
                 ),
                 shape = CircleShape
@@ -971,59 +960,49 @@ private fun GlassStarterCard(
     onClick: () -> Unit
 ) {
     val cardShape = RoundedCornerShape(24.dp)
-    Column(
+    LiquidGlassContainer(
         modifier = Modifier
             .width(166.dp)
             .height(126.dp)
-            .clip(cardShape)
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = 0.10f),
-                        Color(0xFF0A0D1D).copy(alpha = 0.62f),
-                        Color(0xFF151029).copy(alpha = 0.56f)
-                    )
-                )
-            )
-            .border(
-                width = 1.dp,
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = 0.30f),
-                        Color.White.copy(alpha = 0.08f)
-                    )
-                ),
-                shape = cardShape
-            )
-            .clickable(onClick = onClick)
-            .padding(14.dp),
-        verticalArrangement = Arrangement.SpaceBetween
+            .clickable(onClick = onClick),
+        shape = cardShape,
+        topTint = Color(0xFF0D1124).copy(alpha = 0.80f),
+        bottomTint = Color(0xFF04050C).copy(alpha = 0.90f),
+        glowTint = VaniePeriwinkleStart.copy(alpha = 0.16f),
+        blurRadius = 16.dp
     ) {
-        Box(
+        Column(
             modifier = Modifier
-                .size(30.dp)
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.12f))
-                .border(0.8.dp, Color.White.copy(alpha = 0.28f), CircleShape),
-            contentAlignment = Alignment.Center
+                .fillMaxSize()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = VaniePeriwinkleSoft,
-                modifier = Modifier.size(16.dp)
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.10f))
+                    .border(0.8.dp, Color.White.copy(alpha = 0.24f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = VaniePeriwinkleSoft,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+
+            Text(
+                text = text,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                fontWeight = FontWeight.Normal,
+                color = Color.White.copy(alpha = 0.92f),
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis
             )
         }
-
-        Text(
-            text = text,
-            fontSize = 13.sp,
-            lineHeight = 18.sp,
-            fontWeight = FontWeight.Normal,
-            color = Color.White.copy(alpha = 0.90f),
-            maxLines = 3,
-            overflow = TextOverflow.Ellipsis
-        )
     }
 }
 
@@ -1105,60 +1084,13 @@ private fun VanieLiquidBubble(
             modifier = Modifier
                 .widthIn(min = 76.dp, max = 324.dp)
                 .clip(bubbleShape)
-                .background(
-                    Brush.linearGradient(
-                        colors = listOf(
-                            VanieAiGlassTop.copy(alpha = 0.72f),
-                            VanieAiGlassBottom.copy(alpha = 0.78f)
-                        )
-                    )
-                )
-                .drawWithCache {
-                    onDrawBehind {
-                        drawCircle(
-                            brush = Brush.radialGradient(
-                                colors = listOf(
-                                    VanieNeonViolet.copy(alpha = 0.22f),
-                                    VanieVioletCore.copy(alpha = 0.10f),
-                                    Color.Transparent
-                                ),
-                                center = Offset(size.width * 0.22f, size.height * 0.24f),
-                                radius = size.maxDimension * 0.85f
-                            ),
-                            radius = size.maxDimension * 0.85f,
-                            center = Offset(size.width * 0.22f, size.height * 0.24f)
-                        )
-
-                        drawRect(
-                            brush = Brush.verticalGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = 0.16f),
-                                    Color.White.copy(alpha = 0.04f),
-                                    Color.Transparent
-                                ),
-                                endY = (size.height * 0.36f).coerceAtMost(28.dp.toPx())
-                            )
-                        )
-
-                        drawRect(
-                            brush = Brush.verticalGradient(
-                                colors = listOf(
-                                    Color.Transparent,
-                                    VanieLavenderBeam.copy(alpha = 0.09f)
-                                ),
-                                startY = size.height * 0.72f,
-                                endY = size.height
-                            )
-                        )
-                    }
-                }
                 .border(
                     width = 1.dp,
                     brush = Brush.linearGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = 0.34f),
-                            VanieAiBorderGlow.copy(alpha = 0.52f),
-                            Color.White.copy(alpha = 0.12f)
+                            Color.White.copy(alpha = 0.28f),
+                            VanieAiBorderGlow.copy(alpha = 0.44f),
+                            Color.White.copy(alpha = 0.10f)
                         )
                     ),
                     shape = bubbleShape
@@ -1169,8 +1101,14 @@ private fun VanieLiquidBubble(
                     onClick = {},
                     onLongClick = onLongPress
                 )
-                .padding(start = 22.dp, end = 16.dp, top = 12.dp, bottom = 12.dp)
         ) {
+            DarkBlurredGlassLayer(
+                topTint = VanieAiGlassTop.copy(alpha = 0.84f),
+                bottomTint = VanieAiGlassBottom.copy(alpha = 0.92f),
+                glowTint = VanieNeonViolet.copy(alpha = 0.18f),
+                glowCenterFraction = Offset(0.22f, 0.24f),
+                blurRadius = 16.dp
+            )
             val renderedText: AnnotatedString = if (!isTypingFinished) {
                 val safeEnd = visibleCount.coerceIn(0, formattedAnnotated.length)
                 buildAnnotatedString {
@@ -1186,7 +1124,8 @@ private fun VanieLiquidBubble(
                 text = renderedText,
                 fontSize = 15.sp,
                 lineHeight = 22.sp,
-                color = VanieTextPrimary
+                color = VanieTextPrimary,
+                modifier = Modifier.padding(start = 22.dp, end = 16.dp, top = 12.dp, bottom = 12.dp)
             )
         }
     }
@@ -1212,60 +1151,13 @@ private fun UserLiquidBubble(
             modifier = Modifier
                 .widthIn(min = 64.dp, max = 306.dp)
                 .clip(bubbleShape)
-                .background(
-                    Brush.linearGradient(
-                        colors = listOf(
-                            VanieUserGlassTop.copy(alpha = 0.68f),
-                            VanieUserGlassBottom.copy(alpha = 0.76f)
-                        )
-                    )
-                )
-                .drawWithCache {
-                    onDrawBehind {
-                        drawCircle(
-                            brush = Brush.radialGradient(
-                                colors = listOf(
-                                    VaniePeriwinkleStart.copy(alpha = 0.30f),
-                                    VanieMicBlueStart.copy(alpha = 0.14f),
-                                    Color.Transparent
-                                ),
-                                center = Offset(size.width * 0.80f, size.height * 0.25f),
-                                radius = size.maxDimension * 0.90f
-                            ),
-                            radius = size.maxDimension * 0.90f,
-                            center = Offset(size.width * 0.80f, size.height * 0.25f)
-                        )
-
-                        drawRect(
-                            brush = Brush.verticalGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = 0.22f),
-                                    Color.White.copy(alpha = 0.05f),
-                                    Color.Transparent
-                                ),
-                                endY = (size.height * 0.38f).coerceAtMost(26.dp.toPx())
-                            )
-                        )
-
-                        drawRect(
-                            brush = Brush.verticalGradient(
-                                colors = listOf(
-                                    Color.Transparent,
-                                    VaniePeriwinkleSoft.copy(alpha = 0.12f)
-                                ),
-                                startY = size.height * 0.70f,
-                                endY = size.height
-                            )
-                        )
-                    }
-                }
                 .border(
                     width = 1.dp,
                     brush = Brush.linearGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = 0.38f),
-                            VanieUserBorderGlow.copy(alpha = 0.68f),
-                            Color.White.copy(alpha = 0.18f)
+                            Color.White.copy(alpha = 0.32f),
+                            VanieUserBorderGlow.copy(alpha = 0.54f),
+                            Color.White.copy(alpha = 0.14f)
                         )
                     ),
                     shape = bubbleShape
@@ -1276,13 +1168,21 @@ private fun UserLiquidBubble(
                     onClick = {},
                     onLongClick = onLongPress
                 )
-                .padding(start = 16.dp, end = 22.dp, top = 11.dp, bottom = 11.dp)
         ) {
+            DarkBlurredGlassLayer(
+                topTint = VanieUserGlassTop.copy(alpha = 0.80f),
+                bottomTint = VanieUserGlassBottom.copy(alpha = 0.90f),
+                glowTint = VaniePeriwinkleStart.copy(alpha = 0.24f),
+                glowSecondaryTint = VanieMicBlueStart.copy(alpha = 0.12f),
+                glowCenterFraction = Offset(0.80f, 0.25f),
+                blurRadius = 16.dp
+            )
             Text(
                 text = message.text,
                 fontSize = 15.sp,
                 lineHeight = 22.sp,
-                color = Color.White
+                color = Color.White,
+                modifier = Modifier.padding(start = 16.dp, end = 22.dp, top = 11.dp, bottom = 11.dp)
             )
         }
     }
@@ -1316,57 +1216,58 @@ private fun ThinkingLiquidBubble() {
         modifier = Modifier.fillMaxWidth(),
         contentAlignment = Alignment.CenterStart
     ) {
-        Row(
+        Box(
             modifier = Modifier
                 .clip(bubbleShape)
-                .background(
-                    Brush.linearGradient(
-                        colors = listOf(
-                            VanieAiGlassTop.copy(alpha = 0.76f),
-                            VanieAiGlassBottom.copy(alpha = 0.84f)
-                        )
-                    )
-                )
                 .border(
                     width = 1.dp,
                     brush = Brush.linearGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = 0.34f),
-                            VanieAiBorderGlow.copy(alpha = 0.52f)
+                            Color.White.copy(alpha = 0.28f),
+                            VanieAiBorderGlow.copy(alpha = 0.44f)
                         )
                     ),
                     shape = bubbleShape
                 )
-                .padding(start = 22.dp, end = 18.dp, top = 13.dp, bottom = 13.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(7.dp)
         ) {
-            Text(
-                text = "VANIE is thinking",
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-                color = VanieSoftLavender.copy(alpha = labelAlpha)
+            DarkBlurredGlassLayer(
+                topTint = VanieAiGlassTop.copy(alpha = 0.84f),
+                bottomTint = VanieAiGlassBottom.copy(alpha = 0.92f),
+                glowTint = VanieNeonViolet.copy(alpha = 0.16f),
+                blurRadius = 15.dp
             )
-            Spacer(modifier = Modifier.width(2.dp))
-            for (idx in 0 until 4) {
-                val osc = sin(wavePhase - idx * 0.75f)
-                val yOff = (-4.5f * osc).dp
-                val dotAlpha = (0.45f + 0.55f * ((osc + 1f) / 2f)).coerceIn(0.3f, 1f)
-                val dotScale = 0.78f + 0.34f * ((osc + 1f) / 2f)
-                Box(
-                    modifier = Modifier
-                        .offset(y = yOff)
-                        .size(7.dp)
-                        .graphicsLayer {
-                            scaleX = dotScale
-                            scaleY = dotScale
-                        }
-                        .clip(CircleShape)
-                        .background(
-                            if (idx % 2 == 0) VaniePeriwinkleStart.copy(alpha = dotAlpha)
-                            else VanieNeonViolet.copy(alpha = dotAlpha)
-                        )
+            Row(
+                modifier = Modifier.padding(start = 22.dp, end = 18.dp, top = 13.dp, bottom = 13.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                Text(
+                    text = "VANIE is thinking",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = VanieSoftLavender.copy(alpha = labelAlpha)
                 )
+                Spacer(modifier = Modifier.width(2.dp))
+                for (idx in 0 until 4) {
+                    val osc = sin(wavePhase - idx * 0.75f)
+                    val yOff = (-4.5f * osc).dp
+                    val dotAlpha = (0.45f + 0.55f * ((osc + 1f) / 2f)).coerceIn(0.3f, 1f)
+                    val dotScale = 0.78f + 0.34f * ((osc + 1f) / 2f)
+                    Box(
+                        modifier = Modifier
+                            .offset(y = yOff)
+                            .size(7.dp)
+                            .graphicsLayer {
+                                scaleX = dotScale
+                                scaleY = dotScale
+                            }
+                            .clip(CircleShape)
+                            .background(
+                                if (idx % 2 == 0) VaniePeriwinkleStart.copy(alpha = dotAlpha)
+                                else VanieNeonViolet.copy(alpha = dotAlpha)
+                            )
+                    )
+                }
             }
         }
     }
@@ -1562,18 +1463,10 @@ private fun VanieBottomInputBar(
             }
         }
 
-        Row(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(capsuleShape)
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.13f),
-                            VanieInputSurface.copy(alpha = 0.78f)
-                        )
-                    )
-                )
                 .border(
                     width = if (isKeystrokePulse) 1.4.dp else 1.dp,
                     brush = Brush.verticalGradient(
@@ -1584,9 +1477,19 @@ private fun VanieBottomInputBar(
                     ),
                     shape = capsuleShape
                 )
-                .padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
         ) {
+            DarkBlurredGlassLayer(
+                topTint = Color(0xFF0C1022).copy(alpha = 0.84f),
+                bottomTint = VanieInputSurface.copy(alpha = 0.94f),
+                glowTint = VaniePeriwinkleStart.copy(alpha = 0.14f),
+                blurRadius = 16.dp
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -1758,6 +1661,7 @@ private fun VanieBottomInputBar(
                     }
                 }
             }
+        }
         }
     }
 }

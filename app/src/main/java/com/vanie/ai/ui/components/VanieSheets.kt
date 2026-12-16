@@ -161,7 +161,7 @@ fun LiquidGlassHoverSheet(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0xFF020309).copy(alpha = 0.66f))
+                    .background(Color(0xFF010207).copy(alpha = 0.74f))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -204,10 +204,11 @@ fun LiquidGlassHoverSheet(
                         onClick = {}
                     ),
                 shape = RoundedCornerShape(30.dp),
-                topTint = Color(0xFF192247).copy(alpha = 0.80f),
-                bottomTint = Color(0xFF070914).copy(alpha = 0.92f),
-                glowTint = VanieNeonViolet.copy(alpha = 0.24f),
-                borderStart = Color.White.copy(alpha = 0.44f),
+                topTint = Color(0xFF0E142C).copy(alpha = 0.86f),
+                bottomTint = Color(0xFF04050B).copy(alpha = 0.95f),
+                glowTint = VanieNeonViolet.copy(alpha = 0.18f),
+                borderStart = Color.White.copy(alpha = 0.36f),
+                blurRadius = 20.dp,
                 borderEnd = Color.White.copy(alpha = 0.14f)
             ) {
                 Column(
@@ -290,7 +291,7 @@ fun LiquidGlassConfirmationDialog(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0xFF020309).copy(alpha = 0.72f))
+                    .background(Color(0xFF010207).copy(alpha = 0.78f))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -321,9 +322,10 @@ fun LiquidGlassConfirmationDialog(
                         onClick = {}
                     ),
                 shape = RoundedCornerShape(28.dp),
-                topTint = Color(0xFF1A2246).copy(alpha = 0.86f),
-                bottomTint = Color(0xFF090A16).copy(alpha = 0.94f),
-                glowTint = accent.copy(alpha = 0.22f)
+                topTint = Color(0xFF0E142C).copy(alpha = 0.88f),
+                bottomTint = Color(0xFF04050B).copy(alpha = 0.96f),
+                glowTint = accent.copy(alpha = 0.20f),
+                blurRadius = 20.dp
             ) {
                 Column(
                     modifier = Modifier
@@ -452,9 +454,10 @@ fun LiquidGlassUpdateDialog(
                         onClick = {}
                     ),
                 shape = RoundedCornerShape(28.dp),
-                topTint = Color(0xFF1A2348).copy(alpha = 0.88f),
-                bottomTint = Color(0xFF080A16).copy(alpha = 0.95f),
-                glowTint = VaniePeriwinkleStart.copy(alpha = 0.25f)
+                topTint = Color(0xFF0E142C).copy(alpha = 0.88f),
+                bottomTint = Color(0xFF04050B).copy(alpha = 0.96f),
+                glowTint = VaniePeriwinkleStart.copy(alpha = 0.20f),
+                blurRadius = 20.dp
             ) {
                 Column(
                     modifier = Modifier

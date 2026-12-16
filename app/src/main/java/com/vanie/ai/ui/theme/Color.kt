@@ -2,11 +2,11 @@ package com.vanie.ai.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Deep Obsidian-Midnight Base & Liquid Glass Surfaces
+// Deep Obsidian-Midnight Base & Dark-Blurred Liquid Glass Surfaces
 val VanieVoidBlack = Color(0xFF020206)
-val VanieObsidian = Color(0xFF06070F)
-val VanieIndigoGlass = Color(0xFF0B1126)
-val VanieInputSurface = Color(0xFF090B16)
+val VanieObsidian = Color(0xFF05060C)
+val VanieIndigoGlass = Color(0xFF090D1D)
+val VanieInputSurface = Color(0xFF050710)
 
 // Deep Moody Aurora Glows (Darker backdrop with liquid depth)
 val VanieAuroraBlueHighlight = Color(0xFF2843A8)
@@ -16,13 +16,13 @@ val VanieAuroraVioletGlow = Color(0xFF3A1375)
 val VanieMicBlueStart = Color(0xFF2F5BFF)
 val VanieMicBlueEnd = Color(0xFF5A3DF2)
 
-// Distinct User vs AI Liquid Glass Bubble Tokens
-val VanieUserGlassTop = Color(0xFF1E3799)
-val VanieUserGlassBottom = Color(0xFF0F1B4D)
+// Distinct User vs AI Dark-Blurred Liquid Glass Bubble Tokens
+val VanieUserGlassTop = Color(0xFF15255C)
+val VanieUserGlassBottom = Color(0xFF070C26)
 val VanieUserBorderGlow = Color(0xFF6B8CFF)
 
-val VanieAiGlassTop = Color(0xFF171329)
-val VanieAiGlassBottom = Color(0xFF0A0914)
+val VanieAiGlassTop = Color(0xFF110D20)
+val VanieAiGlassBottom = Color(0xFF05040B)
 val VanieAiBorderGlow = Color(0xFFA855F7)
 
 val VanieVioletCore = Color(0xFF7C3AED)
