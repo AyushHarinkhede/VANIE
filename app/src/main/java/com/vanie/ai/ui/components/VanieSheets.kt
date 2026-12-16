@@ -46,6 +46,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AccountCircle
@@ -106,7 +107,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import com.vanie.ai.api.ApiProvider
 import com.vanie.ai.api.ApiSettingsSnapshot
-import com.vanie.ai.cloud.VanieGoogleAuthManager
 import com.vanie.ai.control.AutomationSettingsSnapshot
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -127,6 +127,9 @@ import com.vanie.ai.util.VanieChatStorage
 import com.vanie.ai.util.VanieHaptics
 import com.vanie.ai.util.VanieUserProfile
 import kotlin.math.roundToInt
+
+private val MatteSheetCardBg = Color(0xFF0E1220).copy(alpha = 0.76f)
+private val MatteSheetCardBorder = Color.White.copy(alpha = 0.085f)
 
 private val quickChatPromptChips = listOf(
     "Read notifications",
@@ -204,12 +207,15 @@ fun LiquidGlassHoverSheet(
                         onClick = {}
                     ),
                 shape = RoundedCornerShape(30.dp),
-                topTint = Color(0xFF0E142C).copy(alpha = 0.86f),
-                bottomTint = Color(0xFF04050B).copy(alpha = 0.95f),
-                glowTint = VanieNeonViolet.copy(alpha = 0.18f),
-                borderStart = Color.White.copy(alpha = 0.36f),
-                blurRadius = 20.dp,
-                borderEnd = Color.White.copy(alpha = 0.14f)
+                topTint = Color(0xFF0B0E1A).copy(alpha = 0.94f),
+                bottomTint = Color(0xFF03040A).copy(alpha = 0.98f),
+                glowTint = Color.Transparent,
+                glowSecondaryTint = Color.Transparent,
+                borderStart = Color.White.copy(alpha = 0.13f),
+                borderMid = Color.White.copy(alpha = 0.08f),
+                borderEnd = Color.White.copy(alpha = 0.05f),
+                blurRadius = 22.dp,
+                showTopSheen = false
             ) {
                 Column(
                     modifier = Modifier
@@ -688,19 +694,12 @@ fun VanieUserProfileSheet(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Column {
-                    Text(
-                        text = "Your Profile",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
-                    Text(
-                        text = "Upload a photo or sync directly from Google",
-                        fontSize = 11.sp,
-                        color = VanieTextMuted
-                    )
-                }
+                Text(
+                    text = "Your Profile",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ControlActionPill(
@@ -889,73 +888,21 @@ fun VanieChatControlsSheet(
         visible = visible,
         onDismiss = onDismiss
     ) {
-        // Upper Menu Bar with direct GitHub Update button
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = "Menu",
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color.White
-            )
-
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(
-                        Brush.horizontalGradient(
-                            colors = listOf(
-                                VaniePeriwinkleStart.copy(alpha = 0.28f),
-                                VanieVioletCore.copy(alpha = 0.34f)
-                            )
-                        )
-                    )
-                    .border(1.dp, VaniePeriwinkleStart.copy(alpha = 0.55f), RoundedCornerShape(999.dp))
-                    .clickable {
-                        VanieHaptics.performClick(context)
-                        onDismiss()
-                        onOpenUpdateDialog()
-                    }
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.SystemUpdate,
-                    contentDescription = "Update App",
-                    tint = Color.White,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = if (updateState.readyToInstall) "Install Update"
-                    else if (updateState.updateAvailable) "Update Ready"
-                    else "Update",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White
-                )
-                if (updateState.updateAvailable || updateState.readyToInstall) {
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFF34D399))
-                    )
-                }
-            }
-        }
+        // Clean Menu Title Header
+        Text(
+            text = "Menu",
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color.White
+        )
 
         // 1. User Profile Info Card
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(22.dp))
-                .background(Color.White.copy(alpha = 0.07f))
-                .border(1.dp, VanieGlassBorder, RoundedCornerShape(22.dp))
+                .background(MatteSheetCardBg)
+                .border(1.dp, MatteSheetCardBorder, RoundedCornerShape(22.dp))
                 .clickable {
                     VanieHaptics.performClick(context)
                     onDismiss()
@@ -1047,8 +994,8 @@ fun VanieChatControlsSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(20.dp))
-                .background(Color.White.copy(alpha = 0.05f))
-                .border(1.dp, VanieGlassBorder, RoundedCornerShape(20.dp))
+                .background(MatteSheetCardBg)
+                .border(1.dp, MatteSheetCardBorder, RoundedCornerShape(20.dp))
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -1119,8 +1066,8 @@ fun VanieChatControlsSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(20.dp))
-                .background(Color.White.copy(alpha = 0.06f))
-                .border(1.dp, VanieGlassBorder, RoundedCornerShape(20.dp))
+                .background(MatteSheetCardBg)
+                .border(1.dp, MatteSheetCardBorder, RoundedCornerShape(20.dp))
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -1311,8 +1258,8 @@ fun VanieChatControlsSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(20.dp))
-                .background(Color.White.copy(alpha = 0.05f))
-                .border(1.dp, VanieGlassBorder, RoundedCornerShape(20.dp))
+                .background(MatteSheetCardBg)
+                .border(1.dp, MatteSheetCardBorder, RoundedCornerShape(20.dp))
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -1351,8 +1298,8 @@ fun VanieChatControlsSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(20.dp))
-                .background(Color.White.copy(alpha = 0.05f))
-                .border(1.dp, VanieGlassBorder, RoundedCornerShape(20.dp))
+                .background(MatteSheetCardBg)
+                .border(1.dp, MatteSheetCardBorder, RoundedCornerShape(20.dp))
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -1491,6 +1438,80 @@ fun VanieChatControlsSheet(
             }
         }
 
+        // 7. App Update Row inside Menu lines
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(MatteSheetCardBg)
+                .border(
+                    1.dp,
+                    if (updateState.updateAvailable || updateState.readyToInstall) {
+                        Color(0xFF34D399).copy(alpha = 0.32f)
+                    } else {
+                        MatteSheetCardBorder
+                    },
+                    RoundedCornerShape(20.dp)
+                )
+                .clickable {
+                    VanieHaptics.performClick(context)
+                    onDismiss()
+                    onOpenUpdateDialog()
+                }
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.SystemUpdate,
+                contentDescription = "App Update",
+                tint = if (updateState.updateAvailable || updateState.readyToInstall) {
+                    Color(0xFF34D399)
+                } else {
+                    VaniePeriwinkleStart
+                },
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = when {
+                        updateState.readyToInstall -> "Install Update"
+                        updateState.updateAvailable -> "Update Available"
+                        else -> "App Update"
+                    },
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White
+                )
+                Text(
+                    text = when {
+                        updateState.remoteVersionName.isNotBlank() &&
+                            (updateState.updateAvailable || updateState.readyToInstall) ->
+                            "v${updateState.remoteVersionName} ready to install"
+                        else ->
+                            "Installed v${updateState.currentVersionName.ifBlank { "3.3.0" }}"
+                    },
+                    fontSize = 11.sp,
+                    color = VanieTextMuted
+                )
+            }
+            if (updateState.updateAvailable || updateState.readyToInstall) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF34D399))
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = VanieTextMuted,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+
         // Subtle Creator Footer
         Box(
             modifier = Modifier
@@ -1581,6 +1602,7 @@ private fun GlassProfileField(
     )
 }
 
+@Suppress("UNUSED_PARAMETER")
 @Composable
 private fun GoogleAccountSyncCard(
     profile: VanieUserProfile,
@@ -1593,41 +1615,29 @@ private fun GoogleAccountSyncCard(
     onGoogleSignOut: () -> Unit
 ) {
     val context = LocalContext.current
-    var showOAuthSetup by remember { mutableStateOf(false) }
-    var clientIdDraft by remember(customClientId) { mutableStateOf(customClientId) }
-    val appSha1 = remember { VanieGoogleAuthManager.readSigningSha1(context) }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(
-                        Color(0xFF16244A).copy(alpha = 0.56f),
-                        Color.White.copy(alpha = 0.05f)
-                    )
-                )
-            )
-            .border(1.dp, VanieGlassBorder, RoundedCornerShape(20.dp))
+            .background(MatteSheetCardBg)
+            .border(1.dp, MatteSheetCardBorder, RoundedCornerShape(20.dp))
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         if (profile.isGoogleLinked && profile.email.isNotBlank()) {
-            val lastSyncText = if (profile.lastCloudSyncMs > 0L) {
-                SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault()).format(Date(profile.lastCloudSyncMs))
-            } else {
-                "Ready"
-            }
-
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Rounded.CloudDone,
-                    contentDescription = null,
-                    tint = Color(0xFF34D399),
-                    modifier = Modifier.size(22.dp)
-                )
-                Spacer(modifier = Modifier.width(10.dp))
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    VanieGoogleLogoIcon(modifier = Modifier.size(18.dp))
+                }
+                Spacer(modifier = Modifier.width(11.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = profile.email,
@@ -1637,10 +1647,19 @@ private fun GoogleAccountSyncCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color(0xFF10B981).copy(alpha = 0.16f))
+                        .border(1.dp, Color(0xFF34D399).copy(alpha = 0.35f), RoundedCornerShape(999.dp))
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                ) {
                     Text(
-                        text = "Cloud Sync: $lastSyncText",
-                        fontSize = 11.sp,
-                        color = VanieTextMuted
+                        text = "Connected",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF6EE7B7)
                     )
                 }
             }
@@ -1649,7 +1668,9 @@ private fun GoogleAccountSyncCard(
                 Text(
                     text = syncStatus,
                     fontSize = 11.sp,
-                    color = VanieTextSecondary
+                    color = VanieTextSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
@@ -1660,7 +1681,7 @@ private fun GoogleAccountSyncCard(
                 ControlActionPill(
                     modifier = Modifier.weight(1f),
                     icon = Icons.Rounded.CloudSync,
-                    label = if (syncBusy) "Syncing..." else "Sync Cloud",
+                    label = if (syncBusy) "Syncing..." else "Sync",
                     enabled = !syncBusy,
                     accent = VaniePeriwinkleStart,
                     onClick = {
@@ -1669,9 +1690,9 @@ private fun GoogleAccountSyncCard(
                     }
                 )
                 ControlActionPill(
-                    modifier = Modifier.weight(0.85f),
+                    modifier = Modifier.weight(1f),
                     icon = Icons.AutoMirrored.Rounded.Logout,
-                    label = "Sign Out",
+                    label = "Disconnect",
                     enabled = !syncBusy,
                     accent = Color(0xFFF87171),
                     onClick = {
@@ -1681,27 +1702,33 @@ private fun GoogleAccountSyncCard(
                 )
             }
         } else {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Rounded.AccountCircle,
-                    contentDescription = null,
-                    tint = Color(0xFF60A5FA),
-                    modifier = Modifier.size(22.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color(0xFF171C2E).copy(alpha = if (syncBusy) 0.55f else 0.96f))
+                    .border(
+                        width = 1.dp,
+                        color = Color.White.copy(alpha = if (syncBusy) 0.08f else 0.16f),
+                        shape = RoundedCornerShape(16.dp)
+                    )
+                    .clickable(enabled = !syncBusy) {
+                        VanieHaptics.performClick(context)
+                        onGoogleSignIn()
+                    }
+                    .padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                VanieGoogleLogoIcon(modifier = Modifier.size(20.dp))
+                Spacer(modifier = Modifier.width(12.dp))
+                Text(
+                    text = if (syncBusy) "Connecting..." else "Continue with Google",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White
                 )
-                Spacer(modifier = Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Google Account & Cloud Chat",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color.White
-                    )
-                    Text(
-                        text = "Sync name, age, location, photo & cloud chat backup",
-                        fontSize = 11.sp,
-                        color = VanieTextMuted
-                    )
-                }
             }
 
             if (!syncStatus.isNullOrBlank()) {
@@ -1709,69 +1736,10 @@ private fun GoogleAccountSyncCard(
                     text = syncStatus,
                     fontSize = 11.sp,
                     lineHeight = 16.sp,
-                    color = VanieTextSecondary
+                    color = VanieTextSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
-            }
-
-            ControlActionPill(
-                modifier = Modifier.fillMaxWidth(),
-                icon = Icons.Rounded.AccountCircle,
-                label = if (syncBusy) "Connecting Google..." else "Continue with Google",
-                enabled = !syncBusy,
-                accent = Color(0xFF60A5FA),
-                onClick = {
-                    VanieHaptics.performClick(context)
-                    onGoogleSignIn()
-                }
-            )
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { showOAuthSetup = !showOAuthSetup },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "OAuth Client Setup (Optional)",
-                    fontSize = 11.sp,
-                    color = VanieTextMuted
-                )
-                Icon(
-                    imageVector = if (showOAuthSetup) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                    contentDescription = "Toggle OAuth Setup",
-                    tint = VanieTextMuted,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-
-            AnimatedVisibility(visible = showOAuthSetup) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "Package: ${context.packageName}\nSHA-1: $appSha1",
-                        fontSize = 10.sp,
-                        lineHeight = 14.sp,
-                        color = VanieTextSecondary
-                    )
-                    OutlinedTextField(
-                        value = clientIdDraft,
-                        onValueChange = { clientIdDraft = it },
-                        label = { Text("Google OAuth Client ID") },
-                        placeholder = { Text("123456-abc.apps.googleusercontent.com") },
-                        singleLine = true,
-                        colors = glassTextFieldColors(),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    ControlActionPill(
-                        modifier = Modifier.fillMaxWidth(),
-                        icon = Icons.Rounded.CloudSync,
-                        label = "Browser Sign-In (PKCE)",
-                        enabled = !syncBusy && clientIdDraft.isNotBlank(),
-                        accent = VanieNeonViolet,
-                        onClick = { onGooglePkceSignIn(clientIdDraft.trim()) }
-                    )
-                }
             }
         }
     }
@@ -1803,8 +1771,8 @@ private fun ControlSwitchRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
-            .background(Color.White.copy(alpha = 0.05f))
-            .border(1.dp, VanieGlassBorder, RoundedCornerShape(18.dp))
+            .background(MatteSheetCardBg)
+            .border(1.dp, MatteSheetCardBorder, RoundedCornerShape(18.dp))
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1846,19 +1814,14 @@ fun ControlActionPill(
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        accent.copy(alpha = if (enabled) 0.24f else 0.07f),
-                        accent.copy(alpha = if (enabled) 0.12f else 0.04f)
+                        Color(0xFF14192C).copy(alpha = if (enabled) 0.92f else 0.45f),
+                        accent.copy(alpha = if (enabled) 0.09f else 0.02f)
                     )
                 )
             )
             .border(
                 width = 1.dp,
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = if (enabled) 0.34f else 0.10f),
-                        accent.copy(alpha = if (enabled) 0.50f else 0.15f)
-                    )
-                ),
+                color = Color.White.copy(alpha = if (enabled) 0.13f else 0.06f),
                 shape = RoundedCornerShape(16.dp)
             )
             .clickable(enabled = enabled, onClick = onClick)

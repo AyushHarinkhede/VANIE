@@ -38,6 +38,7 @@ import com.vanie.ai.util.VanieResponseFormatter
 import com.vanie.ai.util.VanieSuggestionEngine
 import com.vanie.ai.util.VanieTtsUtils
 import com.vanie.ai.util.VanieUserProfile
+import com.vanie.ai.util.VanieVoiceTranscriptProcessor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -777,5 +778,91 @@ class VanieCoreUnitTest {
         assertTrue(VanieGoogleAuthManager.computeS256CodeChallenge(verifier).isNotBlank())
         val qp = VanieGoogleAuthManager.parseQueryParams("code=abc123&state=xyz")
         assertEquals("abc123", qp["code"])
+    }
+
+    @Test
+    fun `test voice transcript pause full stop and sound dB normalization`() {
+        val (quietNorm, quietDb) = VanieVoiceTranscriptProcessor.normalizeRmsDb(-2f)
+        assertTrue(quietNorm <= 0.1f)
+        assertEquals(0, quietDb)
+
+        val (midNorm, midDb) = VanieVoiceTranscriptProcessor.normalizeRmsDb(4f)
+        assertEquals(0.5f, midNorm, 0.01f)
+        assertEquals(39, midDb)
+
+        val (peakNorm, peakDb) = VanieVoiceTranscriptProcessor.normalizeRmsDb(10f)
+        assertEquals(1.0f, peakNorm, 0.01f)
+        assertEquals(78, peakDb)
+
+        val (nanNorm, nanDb) = VanieVoiceTranscriptProcessor.normalizeRmsDb(Float.NaN)
+        assertEquals(0.06f, nanNorm, 0.01f)
+        assertEquals(0, nanDb)
+
+        // Rapid self-correction keeps single clean clause
+        assertEquals(
+            "I'm ready",
+            VanieVoiceTranscriptProcessor.mergePauseAwarePartial("i am", "I'm ready", pauseGapMs = 180L)
+        )
+
+        // Appreciable speaking pause inserts comma automatically
+        assertEquals(
+            "hello, how are you",
+            VanieVoiceTranscriptProcessor.mergePauseAwarePartial("hello", "hello how are you", pauseGapMs = 1050L)
+        )
+
+        // Long pause starts next clause after full stop
+        assertEquals(
+            "open settings. Turn on bluetooth",
+            VanieVoiceTranscriptProcessor.mergePauseAwarePartial(
+                "open settings",
+                "turn on bluetooth",
+                pauseGapMs = 1950L
+            )
+        )
+
+        // Spoken punctuation and automatic question/period detection
+        assertEquals(
+            "Hey vanie, what is the weather?",
+            VanieVoiceTranscriptProcessor.finalizeSpokenSentence("hey vanie comma what is the weather question mark")
+        )
+        assertEquals(
+            "Turn on torch. Thank you.",
+            VanieVoiceTranscriptProcessor.finalizeSpokenSentence("turn on torch full stop thank you")
+        )
+        assertEquals(
+            "Who created you?",
+            VanieVoiceTranscriptProcessor.finalizeSpokenSentence("who created you")
+        )
+        assertEquals(
+            "Open calculator.",
+            VanieVoiceTranscriptProcessor.finalizeSpokenSentence("open calculator")
+        )
+    }
+
+    @Test
+    fun `test google account fallback friendly name and userinfo parser`() {
+        assertEquals(
+            "Aayush Harinkhede",
+            VanieGoogleAuthManager.deriveFriendlyNameFromEmail("aayush.harinkhede99@gmail.com")
+        )
+        assertEquals(
+            "Ayush",
+            VanieGoogleAuthManager.deriveFriendlyNameFromEmail("ayush01@gmail.com")
+        )
+
+        val userInfoJson = """
+            {
+              "sub": "1122334455",
+              "name": "Aayush Harinkhede",
+              "email": "aayush@gmail.com",
+              "picture": "https://lh3.googleusercontent.com/a/photo=s96-c"
+            }
+        """.trimIndent()
+        val parsed = VanieGoogleCloudSyncClient.parseUserInfoResponse(userInfoJson)
+        assertTrue(parsed.ok)
+        assertEquals("Aayush Harinkhede", parsed.displayName)
+        assertEquals("aayush@gmail.com", parsed.email)
+        assertEquals("1122334455", parsed.googleSub)
+        assertEquals("https://lh3.googleusercontent.com/a/photo=s512-c", parsed.photoUrl)
     }
 }

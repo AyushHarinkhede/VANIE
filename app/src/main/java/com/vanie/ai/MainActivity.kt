@@ -34,6 +34,7 @@ import com.vanie.ai.brain.VanieAgentOrchestrator
 import com.vanie.ai.brain.VanieSelfLearningEngine
 import com.vanie.ai.cloud.CloudProfileData
 import com.vanie.ai.cloud.CloudSyncPayload
+import com.vanie.ai.cloud.GoogleAuthResult
 import com.vanie.ai.cloud.VanieGoogleAuthManager
 import com.vanie.ai.cloud.VanieGoogleCloudSyncClient
 import com.vanie.ai.control.AutomationSettingsSnapshot
@@ -57,6 +58,7 @@ import com.vanie.ai.util.VanieHaptics
 import com.vanie.ai.util.VanieResponseFormatter
 import com.vanie.ai.util.VanieTtsUtils
 import com.vanie.ai.util.VanieUserProfile
+import com.vanie.ai.util.VanieVoiceTranscriptProcessor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -92,12 +94,19 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     @Volatile
     private var pendingNativeAccount: GoogleSignInAccount? = null
+    @Volatile
+    private var pendingDeviceAccountEmail: String? = null
 
     private val aiChatHistory = mutableListOf<ChatHistoryTurn>()
     private val chatMessages = mutableStateListOf<ChatMessage>()
     private val isThinkingState = mutableStateOf(false)
     private val isVoiceListeningState = mutableStateOf(false)
     private val voicePartialTextState = mutableStateOf("")
+    private val voiceRmsLevelState = mutableStateOf(0f)
+    private val voiceRmsDbState = mutableStateOf(0)
+    private val isVanieSpeakingState = mutableStateOf(false)
+    private var lastPartialUpdateAtMs = 0L
+    private var accumulatedPauseDraft = ""
     private val userProfileState = mutableStateOf(VanieUserProfile())
     private val apiSettingsState = mutableStateOf(ApiSettingsSnapshot())
     private val automationSettingsState = mutableStateOf(AutomationSettingsSnapshot())
@@ -113,33 +122,41 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         val parsed = googleAuthManager.parseNativeSignInResult(result.data)
         parsed.onSuccess { account ->
             pendingNativeAccount = account
+            pendingDeviceAccountEmail = account.email
             googleSyncBusyState.value = true
-            googleSyncStatusState.value = "Syncing Google profile & cloud backup..."
+            googleSyncStatusState.value = "Connecting Google account..."
             lifecycleScope.launch(Dispatchers.IO) {
                 val tokenRes = googleAuthManager.fetchTokenForNativeAccount(account)
-                if (tokenRes.ok && tokenRes.accessToken.isNotBlank()) {
-                    performGoogleFullSync(
-                        accessToken = tokenRes.accessToken,
-                        fallbackName = tokenRes.displayName,
-                        fallbackEmail = tokenRes.email,
-                        fallbackPhotoUrl = tokenRes.photoUrl,
-                        preferRemoteCloud = true
-                    )
-                } else if (tokenRes.recoverIntent != null) {
-                    withContext(Dispatchers.Main) {
-                        googleSyncStatusState.value = "Approve Google permissions to finish sync..."
-                        googleRecoverScopeLauncher.launch(tokenRes.recoverIntent)
-                    }
-                } else {
-                    withContext(Dispatchers.Main) {
-                        googleSyncBusyState.value = false
-                        googleSyncStatusState.value = tokenRes.error ?: "Google authorization failed"
-                    }
-                }
+                handleGoogleAuthOutcome(tokenRes, preferRemoteCloud = true, quiet = false)
             }
         }.onFailure { err ->
+            if (err.message == "NATIVE_OAUTH_UNREGISTERED") {
+                launchDeviceGoogleAccountPicker()
+            } else {
+                googleSyncBusyState.value = false
+                googleSyncStatusState.value = err.message ?: "Google sign-in canceled."
+            }
+        }
+    }
+
+    private val googleDeviceAccountLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val chosenEmail = if (result.resultCode == RESULT_OK) {
+            googleAuthManager.extractChosenAccountEmail(result.data)
+        } else null
+        if (chosenEmail.isNullOrBlank()) {
             googleSyncBusyState.value = false
-            googleSyncStatusState.value = err.message ?: "Google sign-in failed"
+            googleSyncStatusState.value = null
+            return@registerForActivityResult
+        }
+        pendingNativeAccount = null
+        pendingDeviceAccountEmail = chosenEmail
+        googleSyncBusyState.value = true
+        googleSyncStatusState.value = "Connecting $chosenEmail..."
+        lifecycleScope.launch(Dispatchers.IO) {
+            val tokenRes = googleAuthManager.fetchTokenForAccountEmail(chosenEmail)
+            handleGoogleAuthOutcome(tokenRes, preferRemoteCloud = true, quiet = false)
         }
     }
 
@@ -147,28 +164,27 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
         val account = pendingNativeAccount
-        if (result.resultCode == RESULT_OK && account != null) {
+        val fallbackEmail = pendingDeviceAccountEmail
+        if (result.resultCode == RESULT_OK && (account != null || !fallbackEmail.isNullOrBlank())) {
             googleSyncBusyState.value = true
             lifecycleScope.launch(Dispatchers.IO) {
-                val tokenRes = googleAuthManager.fetchTokenForNativeAccount(account)
-                if (tokenRes.ok && tokenRes.accessToken.isNotBlank()) {
-                    performGoogleFullSync(
-                        accessToken = tokenRes.accessToken,
-                        fallbackName = tokenRes.displayName,
-                        fallbackEmail = tokenRes.email,
-                        fallbackPhotoUrl = tokenRes.photoUrl,
-                        preferRemoteCloud = true
-                    )
+                val tokenRes = if (account != null) {
+                    googleAuthManager.fetchTokenForNativeAccount(account)
                 } else {
-                    withContext(Dispatchers.Main) {
-                        googleSyncBusyState.value = false
-                        googleSyncStatusState.value = tokenRes.error ?: "Google scope approval canceled."
-                    }
+                    googleAuthManager.fetchTokenForAccountEmail(fallbackEmail.orEmpty())
                 }
+                handleGoogleAuthOutcome(tokenRes, preferRemoteCloud = true, quiet = false)
             }
+        } else if (!fallbackEmail.isNullOrBlank()) {
+            applyDeviceLinkedGoogleProfile(
+                email = fallbackEmail,
+                displayName = account?.displayName.orEmpty()
+                    .ifBlank { VanieGoogleAuthManager.deriveFriendlyNameFromEmail(fallbackEmail) },
+                photoUrl = account?.photoUrl?.toString().orEmpty()
+            )
         } else {
             googleSyncBusyState.value = false
-            googleSyncStatusState.value = "Google permissions were not granted."
+            googleSyncStatusState.value = "Google sign-in canceled."
         }
     }
 
@@ -230,6 +246,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     isThinking = isThinkingState.value,
                     isVoiceListening = isVoiceListeningState.value,
                     voicePartialText = voicePartialTextState.value,
+                    voiceRmsLevel = voiceRmsLevelState.value,
+                    voiceRmsDb = voiceRmsDbState.value,
+                    isVanieSpeaking = isVanieSpeakingState.value,
                     userProfile = userProfileState.value,
                     apiSettings = apiSettingsState.value,
                     automationSettings = automationSettingsState.value,
@@ -240,6 +259,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     apiTestStatus = apiTestStatusState.value,
                     onSendMessage = { query -> handleUserMessage(query) },
                     onMicClick = { toggleVoiceInput() },
+                    onStopSpeaking = { stopVanieSpeaking() },
                     onNewChat = { startNewChatSession() },
                     onClearChat = { clearChatHistory() },
                     onExportChat = { exportChatHistory() },
@@ -496,19 +516,116 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     private fun startGoogleSignIn() {
         if (!onlineApiClient.isNetworkAvailable()) {
-            googleSyncStatusState.value = "Internet required for Google sign-in."
-            Toast.makeText(this, "Connect to internet first", Toast.LENGTH_SHORT).show()
+            launchDeviceGoogleAccountPicker()
             return
         }
         val savedClientId = googleAuthManager.getCustomOAuthClientId()
         if (googleAuthManager.isPlayServicesAvailable()) {
             googleSyncBusyState.value = true
-            googleSyncStatusState.value = "Opening Google account chooser..."
-            googleSignInLauncher.launch(googleAuthManager.buildNativeSignInIntent())
+            googleSyncStatusState.value = "Choose your Google account..."
+            try {
+                googleSignInLauncher.launch(googleAuthManager.buildNativeSignInIntent())
+            } catch (_: Exception) {
+                launchDeviceGoogleAccountPicker()
+            }
         } else if (savedClientId.isNotBlank()) {
             startGooglePkceSignIn(savedClientId)
         } else {
-            googleSyncStatusState.value = "Google Play Services unavailable. Expand OAuth Client Setup to use Browser Sign-In."
+            launchDeviceGoogleAccountPicker()
+        }
+    }
+
+    private fun launchDeviceGoogleAccountPicker() {
+        try {
+            googleSyncBusyState.value = true
+            googleSyncStatusState.value = "Select a Google account..."
+            googleDeviceAccountLauncher.launch(googleAuthManager.buildDeviceAccountChooserIntent())
+        } catch (_: Exception) {
+            googleSyncBusyState.value = false
+            googleSyncStatusState.value = "No Google account found on device."
+        }
+    }
+
+    private suspend fun handleGoogleAuthOutcome(
+        tokenRes: GoogleAuthResult,
+        preferRemoteCloud: Boolean,
+        quiet: Boolean
+    ) {
+        if (tokenRes.ok && tokenRes.accessToken.isNotBlank()) {
+            performGoogleFullSync(
+                accessToken = tokenRes.accessToken,
+                fallbackName = tokenRes.displayName,
+                fallbackEmail = tokenRes.email,
+                fallbackPhotoUrl = tokenRes.photoUrl,
+                preferRemoteCloud = preferRemoteCloud,
+                quiet = quiet
+            )
+        } else if (tokenRes.ok && tokenRes.deviceLinkedOnly && tokenRes.email.isNotBlank()) {
+            withContext(Dispatchers.Main) {
+                applyDeviceLinkedGoogleProfile(
+                    email = tokenRes.email,
+                    displayName = tokenRes.displayName,
+                    photoUrl = tokenRes.photoUrl,
+                    quiet = quiet
+                )
+            }
+        } else if (!quiet && tokenRes.recoverIntent != null) {
+            withContext(Dispatchers.Main) {
+                googleSyncStatusState.value = "Confirm Google permission..."
+                googleRecoverScopeLauncher.launch(tokenRes.recoverIntent)
+            }
+        } else {
+            withContext(Dispatchers.Main) {
+                googleSyncBusyState.value = false
+                if (!quiet) {
+                    googleSyncStatusState.value = tokenRes.error ?: "Could not connect Google account."
+                }
+            }
+        }
+    }
+
+    private fun applyDeviceLinkedGoogleProfile(
+        email: String,
+        displayName: String,
+        photoUrl: String,
+        quiet: Boolean = false
+    ) {
+        lifecycleScope.launch(Dispatchers.IO) {
+            val cur = userProfileState.value
+            val downloadedAvatar = if (photoUrl.isNotBlank() && (cur.avatarPath.isBlank() || !File(cur.avatarPath).exists())) {
+                VanieChatStorage.saveProfileAvatarFromUrl(this@MainActivity, photoUrl)
+            } else null
+
+            val resolvedName = if (cur.name == "Friend" || cur.name.isBlank()) {
+                displayName.ifBlank { VanieGoogleAuthManager.deriveFriendlyNameFromEmail(email) }
+            } else {
+                cur.name
+            }
+
+            val updated = cur.copy(
+                name = resolvedName,
+                email = email,
+                avatarPath = downloadedAvatar ?: cur.avatarPath,
+                isGoogleLinked = true,
+                lastCloudSyncMs = System.currentTimeMillis()
+            )
+
+            withContext(Dispatchers.Main) {
+                userProfileState.value = updated
+                VanieChatStorage.saveProfile(this@MainActivity, updated)
+                selfLearningEngine.updateUserProfile(
+                    name = if (updated.name == "Friend") "" else updated.name,
+                    city = updated.city,
+                    bio = updated.bio,
+                    age = updated.age,
+                    email = updated.email.ifBlank { null }
+                )
+                googleSyncBusyState.value = false
+                googleSyncStatusState.value = "Connected as $email"
+                if (!quiet) {
+                    Toast.makeText(this@MainActivity, "Google account connected", Toast.LENGTH_SHORT).show()
+                }
+            }
         }
     }
 
@@ -552,27 +669,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
         lifecycleScope.launch(Dispatchers.IO) {
             val tokenRes = googleAuthManager.getValidAccessTokenSilently()
-            if (tokenRes.ok && tokenRes.accessToken.isNotBlank()) {
-                performGoogleFullSync(
-                    accessToken = tokenRes.accessToken,
-                    fallbackName = tokenRes.displayName,
-                    fallbackEmail = tokenRes.email,
-                    fallbackPhotoUrl = tokenRes.photoUrl,
-                    preferRemoteCloud = preferRemoteCloud,
-                    quiet = quiet
-                )
-            } else if (!quiet && tokenRes.recoverIntent != null) {
-                withContext(Dispatchers.Main) {
-                    googleRecoverScopeLauncher.launch(tokenRes.recoverIntent)
-                }
-            } else {
-                withContext(Dispatchers.Main) {
-                    googleSyncBusyState.value = false
-                    if (!quiet) {
-                        googleSyncStatusState.value = tokenRes.error ?: "Please sign in with Google again."
-                    }
-                }
-            }
+            handleGoogleAuthOutcome(tokenRes, preferRemoteCloud = preferRemoteCloud, quiet = quiet)
         }
     }
 
@@ -772,6 +869,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         googleAuthManager.signOutAll {
             mainHandler.post {
                 pendingNativeAccount = null
+                pendingDeviceAccountEmail = null
                 val cleared = userProfileState.value.copy(
                     isGoogleLinked = false,
                     cloudFileId = "",
@@ -867,12 +965,25 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
     }
 
+    private fun stopVanieSpeaking() {
+        isVanieSpeakingState.value = false
+        try {
+            textToSpeech?.stop()
+        } catch (_: Exception) {
+        }
+    }
+
     private fun startVoiceListening() {
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             Toast.makeText(this, "Speech recognition unavailable on this device", Toast.LENGTH_SHORT).show()
             return
         }
         try {
+            stopVanieSpeaking()
+            lastPartialUpdateAtMs = 0L
+            accumulatedPauseDraft = ""
+            voiceRmsLevelState.value = 0.08f
+            voiceRmsDbState.value = 0
             VanieVoiceService.isForegroundUiListening = true
             speechRecognizer?.destroy()
             speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
@@ -883,14 +994,35 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     }
 
                     override fun onBeginningOfSpeech() {}
-                    override fun onRmsChanged(rmsdB: Float) {}
+                    override fun onRmsChanged(rmsdB: Float) {
+                        val (targetNorm, db) = VanieVoiceTranscriptProcessor.normalizeRmsDb(rmsdB)
+                        voiceRmsLevelState.value = VanieVoiceTranscriptProcessor.smoothLevel(
+                            voiceRmsLevelState.value,
+                            targetNorm
+                        )
+                        voiceRmsDbState.value = db
+                    }
                     override fun onBufferReceived(buffer: ByteArray?) {}
                     override fun onEndOfSpeech() {}
 
                     override fun onError(error: Int) {
+                        val buffered = accumulatedPauseDraft
+                        accumulatedPauseDraft = ""
+                        lastPartialUpdateAtMs = 0L
+                        voiceRmsLevelState.value = 0f
+                        voiceRmsDbState.value = 0
                         VanieVoiceService.isForegroundUiListening = false
                         isVoiceListeningState.value = false
                         voicePartialTextState.value = ""
+                        if (buffered.isNotBlank() &&
+                            (error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT || error == SpeechRecognizer.ERROR_NO_MATCH)
+                        ) {
+                            val recovered = VanieVoiceTranscriptProcessor.finalizeSpokenSentence(buffered)
+                            if (recovered.isNotBlank()) {
+                                handleUserMessage(recovered)
+                                return
+                            }
+                        }
                         val msg = when (error) {
                             SpeechRecognizer.ERROR_NO_MATCH,
                             SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Didn't catch that, try again"
@@ -901,19 +1033,42 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     }
 
                     override fun onResults(results: Bundle?) {
+                        val rawSpoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                            ?.firstOrNull()
+                            .orEmpty()
+                        val gapMs = if (lastPartialUpdateAtMs == 0L) 0L else (System.currentTimeMillis() - lastPartialUpdateAtMs)
+                        val merged = VanieVoiceTranscriptProcessor.mergePauseAwarePartial(
+                            accumulated = accumulatedPauseDraft,
+                            nextPartial = rawSpoken,
+                            pauseGapMs = gapMs
+                        )
+                        val finalSentence = VanieVoiceTranscriptProcessor.finalizeSpokenSentence(
+                            merged.ifBlank { rawSpoken }
+                        )
+                        accumulatedPauseDraft = ""
+                        lastPartialUpdateAtMs = 0L
+                        voiceRmsLevelState.value = 0f
+                        voiceRmsDbState.value = 0
                         VanieVoiceService.isForegroundUiListening = false
                         isVoiceListeningState.value = false
                         voicePartialTextState.value = ""
-                        val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                        if (!spoken.isNullOrBlank()) {
-                            handleUserMessage(spoken)
+                        if (finalSentence.isNotBlank()) {
+                            handleUserMessage(finalSentence)
                         }
                     }
 
                     override fun onPartialResults(partialResults: Bundle?) {
                         val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
                         if (!partial.isNullOrBlank()) {
-                            voicePartialTextState.value = partial
+                            val now = System.currentTimeMillis()
+                            val gapMs = if (lastPartialUpdateAtMs == 0L) 0L else (now - lastPartialUpdateAtMs).coerceAtLeast(0L)
+                            lastPartialUpdateAtMs = now
+                            accumulatedPauseDraft = VanieVoiceTranscriptProcessor.mergePauseAwarePartial(
+                                accumulated = accumulatedPauseDraft,
+                                nextPartial = partial,
+                                pauseGapMs = gapMs
+                            )
+                            voicePartialTextState.value = accumulatedPauseDraft
                         }
                     }
 
@@ -926,10 +1081,17 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2100L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1300L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1500L)
             }
             isVoiceListeningState.value = true
             speechRecognizer?.startListening(intent)
         } catch (e: Exception) {
+            accumulatedPauseDraft = ""
+            lastPartialUpdateAtMs = 0L
+            voiceRmsLevelState.value = 0f
+            voiceRmsDbState.value = 0
             VanieVoiceService.isForegroundUiListening = false
             isVoiceListeningState.value = false
             Toast.makeText(this, "Could not start voice input: ${e.message}", Toast.LENGTH_SHORT).show()
@@ -937,6 +1099,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     }
 
     private fun stopVoiceListening() {
+        val buffered = accumulatedPauseDraft
+        accumulatedPauseDraft = ""
+        lastPartialUpdateAtMs = 0L
+        voiceRmsLevelState.value = 0f
+        voiceRmsDbState.value = 0
         VanieVoiceService.isForegroundUiListening = false
         isVoiceListeningState.value = false
         voicePartialTextState.value = ""
@@ -944,6 +1111,12 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             speechRecognizer?.stopListening()
             speechRecognizer?.cancel()
         } catch (_: Exception) {
+        }
+        if (buffered.isNotBlank()) {
+            val formatted = VanieVoiceTranscriptProcessor.finalizeSpokenSentence(buffered)
+            if (formatted.isNotBlank()) {
+                handleUserMessage(formatted)
+            }
         }
     }
 
@@ -959,14 +1132,25 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 textToSpeech?.setLanguage(Locale.getDefault())
             }
             textToSpeech?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                override fun onStart(utteranceId: String?) {}
+                override fun onStart(utteranceId: String?) {
+                    if (utteranceId != null && utteranceId.startsWith("VANIE_CHAT_REPLY")) {
+                        mainHandler.post { isVanieSpeakingState.value = true }
+                    }
+                }
                 @Deprecated("Deprecated in Java")
-                override fun onError(utteranceId: String?) {}
-                override fun onError(utteranceId: String?, errorCode: Int) {}
+                override fun onError(utteranceId: String?) {
+                    mainHandler.post { isVanieSpeakingState.value = textToSpeech?.isSpeaking == true }
+                }
+                override fun onError(utteranceId: String?, errorCode: Int) {
+                    mainHandler.post { isVanieSpeakingState.value = textToSpeech?.isSpeaking == true }
+                }
                 override fun onDone(utteranceId: String?) {
                     if (utteranceId != null && utteranceId.startsWith("VANIE_CHAT_REPLY")) {
                         mainHandler.postDelayed({
                             val ttsBusy = textToSpeech?.isSpeaking == true
+                            if (!ttsBusy) {
+                                isVanieSpeakingState.value = false
+                            }
                             if (!ttsBusy &&
                                 userProfileState.value.autoListenAfterReply &&
                                 !isVoiceListeningState.value &&
@@ -975,7 +1159,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                             ) {
                                 startVoiceListening()
                             }
-                        }, 360L)
+                        }, 320L)
                     }
                 }
             })
@@ -985,6 +1169,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     override fun onDestroy() {
         VanieVoiceService.isForegroundUiListening = false
+        isVanieSpeakingState.value = false
         mainHandler.removeCallbacksAndMessages(null)
         try {
             appUpdater.dispose()

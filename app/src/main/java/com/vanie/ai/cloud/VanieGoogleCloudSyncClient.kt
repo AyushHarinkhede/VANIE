@@ -69,13 +69,34 @@ class VanieGoogleCloudSyncClient(
             headers = mapOf("Authorization" to "Bearer $accessToken"),
             body = null
         )
+        if (res.statusCode in 200..299 && res.body.isNotBlank()) {
+            return parsePeopleApiResponse(res.body)
+        }
+        val basicFallback = fetchGoogleUserInfo(accessToken)
+        if (basicFallback.ok) return basicFallback
+        return GooglePeopleProfile(
+            ok = false,
+            error = res.error ?: "Google profile request returned HTTP ${res.statusCode}"
+        )
+    }
+
+    fun fetchGoogleUserInfo(accessToken: String): GooglePeopleProfile {
+        if (accessToken.isBlank()) {
+            return GooglePeopleProfile(ok = false, error = "Missing Google OAuth token")
+        }
+        val res = transport.execute(
+            url = "https://www.googleapis.com/oauth2/v3/userinfo",
+            method = "GET",
+            headers = mapOf("Authorization" to "Bearer $accessToken"),
+            body = null
+        )
         if (res.statusCode !in 200..299 || res.body.isBlank()) {
             return GooglePeopleProfile(
                 ok = false,
-                error = res.error ?: "Google People API returned HTTP ${res.statusCode}"
+                error = res.error ?: "UserInfo HTTP ${res.statusCode}"
             )
         }
-        return parsePeopleApiResponse(res.body)
+        return parseUserInfoResponse(res.body)
     }
 
     fun findCloudBackupFileId(accessToken: String): String? {
@@ -282,6 +303,25 @@ class VanieGoogleCloudSyncClient(
                 )
             } catch (e: Exception) {
                 GooglePeopleProfile(ok = false, error = e.message ?: "Could not parse Google profile")
+            }
+        }
+
+        fun parseUserInfoResponse(jsonStr: String): GooglePeopleProfile {
+            return try {
+                val root = JsonParser.parseString(jsonStr).asJsonObject
+                val sub = root.get("sub")?.takeIf { !it.isJsonNull }?.asString?.trim().orEmpty()
+                val displayName = root.get("name")?.takeIf { !it.isJsonNull }?.asString?.trim().orEmpty()
+                val email = root.get("email")?.takeIf { !it.isJsonNull }?.asString?.trim().orEmpty()
+                val rawPic = root.get("picture")?.takeIf { !it.isJsonNull }?.asString?.trim().orEmpty()
+                GooglePeopleProfile(
+                    ok = true,
+                    displayName = displayName,
+                    email = email,
+                    googleSub = sub,
+                    photoUrl = normalizeAvatarUrlHighRes(rawPic)
+                )
+            } catch (e: Exception) {
+                GooglePeopleProfile(ok = false, error = e.message ?: "Could not parse Google user info")
             }
         }
 

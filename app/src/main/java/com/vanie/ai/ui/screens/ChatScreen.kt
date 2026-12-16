@@ -7,6 +7,7 @@ import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.MutableTransitionState
@@ -29,6 +30,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -71,9 +73,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddComment
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.FlashlightOn
 import androidx.compose.material.icons.rounded.Mic
@@ -81,6 +85,7 @@ import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Icon
@@ -108,7 +113,9 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -118,6 +125,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -167,7 +175,9 @@ import com.vanie.ai.util.VanieResponseFormatter
 import com.vanie.ai.util.VanieSuggestionEngine
 import com.vanie.ai.util.VanieUserProfile
 import java.util.UUID
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.sin
 import kotlinx.coroutines.delay
 
@@ -253,6 +263,9 @@ fun ChatScreen(
     isThinking: Boolean,
     isVoiceListening: Boolean = false,
     voicePartialText: String = "",
+    voiceRmsLevel: Float = 0f,
+    voiceRmsDb: Int = 0,
+    isVanieSpeaking: Boolean = false,
     userProfile: VanieUserProfile = VanieUserProfile(),
     apiSettings: ApiSettingsSnapshot = ApiSettingsSnapshot(),
     automationSettings: AutomationSettingsSnapshot = AutomationSettingsSnapshot(),
@@ -263,6 +276,7 @@ fun ChatScreen(
     apiTestStatus: String? = null,
     onSendMessage: (String) -> Unit,
     onMicClick: () -> Unit = {},
+    onStopSpeaking: () -> Unit = {},
     onNewChat: () -> Unit = {},
     onClearChat: () -> Unit = {},
     onExportChat: () -> Unit = {},
@@ -426,32 +440,37 @@ fun ChatScreen(
                             .padding(vertical = 8.dp, horizontal = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        val greetingCapitalAccent = remember(greetingLine) {
+                            buildCapitalAccentedText(
+                                text = greetingLine,
+                                baseColor = Color.White.copy(alpha = 0.88f),
+                                accents = listOf(VaniePeriwinkleStart, VanieLavenderBeam)
+                            )
+                        }
+                        val nameCapitalAccent = remember(displayName) {
+                            buildCapitalAccentedText(
+                                text = displayName,
+                                baseColor = Color.White.copy(alpha = 0.96f),
+                                accents = listOf(VaniePeriwinkleStart, VanieLavenderBeam, VanieSoftLavender)
+                            )
+                        }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = greetingLine,
-                                fontSize = 31.sp,
+                                text = greetingCapitalAccent,
+                                fontSize = 33.sp,
+                                fontFamily = FontFamily.SansSerif,
+                                fontWeight = FontWeight.ExtraLight,
+                                lineHeight = 40.sp,
+                                letterSpacing = (-0.4).sp
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = nameCapitalAccent,
+                                fontSize = 39.sp,
+                                fontFamily = FontFamily.Serif,
                                 fontWeight = FontWeight.Light,
-                                lineHeight = 38.sp,
-                                letterSpacing = (-0.5).sp,
-                                color = Color.White.copy(alpha = 0.92f)
-                            )
-                            Text(
-                                text = displayName,
-                                fontSize = 31.sp,
-                                fontWeight = FontWeight.Normal,
-                                lineHeight = 38.sp,
-                                letterSpacing = (-0.5).sp,
-                                color = Color.White
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = if (userProfile.name == "Friend") {
-                                    "VANIE • Tap profile to add name & photo"
-                                } else {
-                                    "VANIE • Tap profile to edit"
-                                },
-                                fontSize = 12.sp,
-                                color = Color.White.copy(alpha = 0.58f)
+                                lineHeight = 46.sp,
+                                letterSpacing = 0.4.sp
                             )
                         }
                     }
@@ -666,6 +685,9 @@ fun ChatScreen(
                 value = textState,
                 isVoiceListening = isVoiceListening,
                 voicePartialText = voicePartialText,
+                voiceRmsLevel = voiceRmsLevel,
+                voiceRmsDb = voiceRmsDb,
+                isVanieSpeaking = isVanieSpeaking,
                 onValueChange = { next ->
                     if (next.length > textState.length) {
                         VanieHaptics.performModePulse(context)
@@ -675,6 +697,10 @@ fun ChatScreen(
                 onMicClick = {
                     VanieHaptics.performClick(context)
                     onMicClick()
+                },
+                onStopSpeaking = {
+                    VanieHaptics.performClick(context)
+                    onStopSpeaking()
                 },
                 onSend = { submitText() }
             )
@@ -844,67 +870,83 @@ private fun VanieTopControlBar(
                     } else {
                         Text(
                             text = "VANIE",
-                            fontSize = 15.sp,
+                            fontSize = 17.sp,
+                            fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.6.sp,
-                            color = Color.White
-                        )
-                        Text(
-                            text = userName,
-                            fontSize = 11.sp,
-                            color = Color.White.copy(alpha = 0.68f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            letterSpacing = 2.6.sp,
+                            style = TextStyle(
+                                brush = Brush.horizontalGradient(
+                                    colors = listOf(Color.White, VanieSoftLavender)
+                                )
+                            )
                         )
                     }
                 }
             }
 
-            // Right: Dark-Blurred Liquid-Glass Pill with New Chat -> Clear Chat -> Menu
-            LiquidGlassContainer(
-                shape = RoundedCornerShape(999.dp),
-                topTint = Color(0xFF0D1124).copy(alpha = 0.82f),
-                bottomTint = Color(0xFF04050C).copy(alpha = 0.92f),
-                glowTint = VaniePeriwinkleStart.copy(alpha = 0.16f),
-                blurRadius = 14.dp
+            // Right: Row of (New Chat + Clear Chat pill) + Standalone Circular Menu Button
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                LiquidGlassContainer(
+                    shape = RoundedCornerShape(999.dp),
+                    topTint = Color(0xFF0D1124).copy(alpha = 0.82f),
+                    bottomTint = Color(0xFF04050C).copy(alpha = 0.92f),
+                    glowTint = VaniePeriwinkleStart.copy(alpha = 0.14f),
+                    blurRadius = 14.dp
                 ) {
-                    TopLiquidGlassButton(
-                        icon = Icons.Rounded.AddComment,
-                        contentDescription = "New Chat",
-                        enabled = true,
-                        onClick = onNewChat
-                    )
-
-                    TopLiquidGlassButton(
-                        icon = Icons.Rounded.DeleteSweep,
-                        contentDescription = "Clear Chat History",
-                        enabled = hasMessages,
-                        onClick = onRequestClearChat
-                    )
-
-                    Box {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
                         TopLiquidGlassButton(
-                            icon = Icons.Rounded.MoreHoriz,
-                            contentDescription = "Menu",
+                            icon = Icons.Rounded.EditNote,
+                            contentDescription = "New Chat",
                             enabled = true,
-                            onClick = onOpenControls
+                            onClick = onNewChat
                         )
-                        if (hasUpdateBadge) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .offset(x = (-3).dp, y = 3.dp)
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0xFF34D399))
-                                    .border(1.dp, Color.Black, CircleShape)
+
+                        TopLiquidGlassButton(
+                            icon = Icons.Rounded.DeleteOutline,
+                            contentDescription = "Clear Chat History",
+                            enabled = hasMessages,
+                            onClick = onRequestClearChat
+                        )
+                    }
+                }
+
+                Box {
+                    LiquidGlassContainer(
+                        shape = CircleShape,
+                        topTint = Color(0xFF0D1124).copy(alpha = 0.84f),
+                        bottomTint = Color(0xFF04050C).copy(alpha = 0.94f),
+                        glowTint = VaniePeriwinkleStart.copy(alpha = 0.14f),
+                        blurRadius = 14.dp
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(4.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            TopLiquidGlassButton(
+                                icon = Icons.Rounded.MoreHoriz,
+                                contentDescription = "Menu",
+                                enabled = true,
+                                onClick = onOpenControls
                             )
                         }
+                    }
+                    if (hasUpdateBadge) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .offset(x = (-2).dp, y = 2.dp)
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF34D399))
+                                .border(1.dp, Color.Black, CircleShape)
+                        )
                     }
                 }
             }
@@ -1273,11 +1315,32 @@ private fun ThinkingLiquidBubble() {
     }
 }
 
+private fun buildCapitalAccentedText(
+    text: String,
+    baseColor: Color,
+    accents: List<Color>
+): AnnotatedString = buildAnnotatedString {
+    var accentIdx = 0
+    for (ch in text) {
+        if (ch.isUpperCase()) {
+            val accent = accents[accentIdx % accents.size]
+            accentIdx++
+            pushStyle(SpanStyle(color = accent, fontWeight = FontWeight.Medium))
+            append(ch)
+            pop()
+        } else {
+            pushStyle(SpanStyle(color = baseColor))
+            append(ch)
+            pop()
+        }
+    }
+}
+
 /**
  * Floating Liquid-Glass Bottom Input Bar:
- * - Placeholder strictly "Ask VANIE"
- * - Kinetic word chips appearing & disappearing dynamically as user types
- * - Multi-ring liquid sonar pulse + animated equalizer during voice chat
+ * - Expands cleanly in place when voice listening or VANIE speaking is active
+ * - Real-time Sound-dB multi-harmonic waveform + distinct live VANIE speaking waveform
+ * - Live streaming partial text with pause/full-stop punctuation inside the bar
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -1286,11 +1349,16 @@ private fun VanieBottomInputBar(
     value: String,
     isVoiceListening: Boolean,
     voicePartialText: String,
+    voiceRmsLevel: Float,
+    voiceRmsDb: Int,
+    isVanieSpeaking: Boolean,
     onValueChange: (String) -> Unit,
     onMicClick: () -> Unit,
+    onStopSpeaking: () -> Unit,
     onSend: () -> Unit
 ) {
     val isTyping = value.isNotBlank()
+    val voiceWaveActive = isVoiceListening || isVanieSpeaking
     var isKeystrokePulse by remember { mutableStateOf(false) }
 
     LaunchedEffect(value) {
@@ -1310,13 +1378,20 @@ private fun VanieBottomInputBar(
 
     val borderColor by animateColorAsState(
         targetValue = when {
-            isVoiceListening -> Color(0xFFF43F5E).copy(alpha = 0.84f)
+            isVoiceListening -> Color(0xFFF43F5E).copy(alpha = 0.80f)
+            isVanieSpeaking -> Color(0xFF38BDF8).copy(alpha = 0.72f)
             isKeystrokePulse -> VanieLavenderBeam.copy(alpha = 0.92f)
             isTyping -> VaniePeriwinkleStart.copy(alpha = 0.78f)
             else -> Color.White.copy(alpha = 0.24f)
         },
-        animationSpec = tween(180),
+        animationSpec = tween(200),
         label = "inputBarBorder"
+    )
+
+    val cornerRadius by animateDpAsState(
+        targetValue = if (voiceWaveActive) 26.dp else 30.dp,
+        animationSpec = tween(220),
+        label = "capsuleCorner"
     )
 
     val voiceTransition = rememberInfiniteTransition(label = "voiceSonar")
@@ -1333,7 +1408,7 @@ private fun VanieBottomInputBar(
         label = "sonarProgress"
     )
 
-    val capsuleShape = RoundedCornerShape(30.dp)
+    val capsuleShape = RoundedCornerShape(cornerRadius)
 
     Column(
         modifier = modifier
@@ -1351,63 +1426,6 @@ private fun VanieBottomInputBar(
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // Voice Chat Animated Equalizer Ribbon
-        AnimatedVisibility(
-            visible = isVoiceListening,
-            enter = fadeIn(tween(200)) + slideInVertically { it / 2 } + expandVertically(),
-            exit = fadeOut(tween(170)) + slideOutVertically { it / 2 } + shrinkVertically()
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(
-                        Brush.horizontalGradient(
-                            colors = listOf(
-                                Color(0xFF33102B).copy(alpha = 0.80f),
-                                Color(0xFF1A143B).copy(alpha = 0.84f)
-                            )
-                        )
-                    )
-                    .border(
-                        1.dp,
-                        Color(0xFFF43F5E).copy(alpha = 0.52f),
-                        RoundedCornerShape(20.dp)
-                    )
-                    .padding(horizontal = 14.dp, vertical = 9.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.height(18.dp)
-                ) {
-                    for (barIdx in 0 until 6) {
-                        val hFrac = (0.35f + 0.65f * abs(sin(eqPhase + barIdx * 0.75f))).coerceIn(0.25f, 1f)
-                        Box(
-                            modifier = Modifier
-                                .width(3.dp)
-                                .height((18f * hFrac).dp)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(
-                                    if (barIdx % 2 == 0) Color(0xFFFB7185) else VanieLavenderBeam
-                                )
-                        )
-                    }
-                }
-                Text(
-                    text = voicePartialText.ifBlank { "Listening... speak to VANIE" },
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-
         // Animated Live Typing Words Appear / Disappear Strip
         AnimatedVisibility(
             visible = isTyping && !isVoiceListening,
@@ -1463,6 +1481,7 @@ private fun VanieBottomInputBar(
             }
         }
 
+        // Single Expanding Dark-Blurred Liquid Glass Capsule (no extra bar stacked above!)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1472,197 +1491,393 @@ private fun VanieBottomInputBar(
                     brush = Brush.verticalGradient(
                         colors = listOf(
                             borderColor,
-                            borderColor.copy(alpha = 0.35f)
+                            borderColor.copy(alpha = 0.32f)
                         )
                     ),
                     shape = capsuleShape
                 )
+                .animateContentSize(
+                    animationSpec = spring(
+                        dampingRatio = 0.82f,
+                        stiffness = 380f
+                    )
+                )
         ) {
             DarkBlurredGlassLayer(
-                topTint = Color(0xFF0C1022).copy(alpha = 0.84f),
-                bottomTint = VanieInputSurface.copy(alpha = 0.94f),
-                glowTint = VaniePeriwinkleStart.copy(alpha = 0.14f),
+                topTint = Color(0xFF0C1022).copy(alpha = 0.86f),
+                bottomTint = VanieInputSurface.copy(alpha = 0.95f),
+                glowTint = when {
+                    isVoiceListening -> Color(0xFF7C1D42).copy(alpha = 0.22f)
+                    isVanieSpeaking -> Color(0xFF0F3D5E).copy(alpha = 0.20f)
+                    else -> VaniePeriwinkleStart.copy(alpha = 0.14f)
+                },
                 blurRadius = 16.dp
             )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(vertical = 8.dp),
-                contentAlignment = Alignment.CenterStart
-            ) {
-                if (value.isEmpty()) {
-                    AnimatedContent(
-                        targetState = when {
-                            isVoiceListening && voicePartialText.isNotBlank() -> voicePartialText
-                            isVoiceListening -> "Listening..."
-                            else -> "Ask VANIE"
-                        },
-                        transitionSpec = {
-                            (fadeIn(tween(180)) + slideInVertically { it / 4 }) togetherWith
-                                (fadeOut(tween(140)) + slideOutVertically { -it / 4 })
-                        },
-                        label = "inputPromptAnim"
-                    ) { placeholderLabel ->
-                        Text(
-                            text = placeholderLabel,
-                            fontSize = 15.sp,
-                            color = if (isVoiceListening) VanieTextSecondary else VanieTextMuted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+
+            Column(modifier = Modifier.fillMaxWidth()) {
+                // Expanded Top Waveform Area inside the SAME bottom bar
+                AnimatedVisibility(
+                    visible = voiceWaveActive,
+                    enter = fadeIn(tween(220)) + expandVertically(tween(240)),
+                    exit = fadeOut(tween(160)) + shrinkVertically(tween(200))
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 14.dp, top = 11.dp, bottom = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (isVoiceListening) Color(0xFFFB7185) else Color(0xFF38BDF8)
+                                        )
+                                )
+                                Text(
+                                    text = if (isVoiceListening) "Listening to you" else "VANIE speaking live",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isVoiceListening) Color(0xFFFDA4AF) else Color(0xFFBAE6FD)
+                                )
+                            }
+
+                            if (isVoiceListening) {
+                                Text(
+                                    text = "$voiceRmsDb dB",
+                                    fontSize = 11.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Medium,
+                                    color = Color.White.copy(alpha = 0.72f)
+                                )
+                            } else if (isVanieSpeaking) {
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(Color.White.copy(alpha = 0.08f))
+                                        .border(0.8.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(999.dp))
+                                        .clickable(onClick = onStopSpeaking)
+                                        .padding(horizontal = 9.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Stop,
+                                        contentDescription = "Stop speaking",
+                                        tint = Color(0xFFBAE6FD),
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                    Text(
+                                        text = "Stop",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color.White
+                                    )
+                                }
+                            }
+                        }
+
+                        VanieLiveAudioWaveCanvas(
+                            phase = eqPhase,
+                            rmsLevel = voiceRmsLevel,
+                            isVanieSpeaking = !isVoiceListening && isVanieSpeaking,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(34.dp)
                         )
                     }
                 }
-                BasicTextField(
-                    value = value,
-                    onValueChange = onValueChange,
-                    textStyle = TextStyle(
-                        fontSize = 15.sp,
-                        lineHeight = 21.sp,
-                        color = Color.White
-                    ),
-                    cursorBrush = SolidColor(VaniePeriwinkleStart),
-                    maxLines = 4,
-                    keyboardOptions = KeyboardOptions(
-                        capitalization = KeyboardCapitalization.Sentences,
-                        imeAction = ImeAction.Send
-                    ),
-                    keyboardActions = KeyboardActions(onSend = { onSend() }),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
 
-            Spacer(modifier = Modifier.width(8.dp))
-
-            // Glowing Royal Blue-Indigo Mic Button with Multi-Ring Voice Sonar + Equalizer
-            Box(
-                modifier = Modifier.size(48.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                if (isVoiceListening) {
-                    val ringScale1 = 0.92f + sonarProgress * 0.42f
-                    val ringAlpha1 = ((1f - sonarProgress) * 0.65f).coerceIn(0f, 1f)
-                    val ring2Phase = (sonarProgress + 0.5f) % 1f
-                    val ringScale2 = 0.92f + ring2Phase * 0.42f
-                    val ringAlpha2 = ((1f - ring2Phase) * 0.48f).coerceIn(0f, 1f)
-
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .graphicsLayer {
-                                scaleX = ringScale1
-                                scaleY = ringScale1
-                                alpha = ringAlpha1
-                            }
-                            .border(1.5.dp, Color(0xFFFB7185), CircleShape)
-                    )
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .graphicsLayer {
-                                scaleX = ringScale2
-                                scaleY = ringScale2
-                                alpha = ringAlpha2
-                            }
-                            .border(1.5.dp, VanieNeonViolet, CircleShape)
-                    )
-                }
-
-                Box(
+                // Bottom Input + Live Transcription + Mic/Send Row
+                Row(
                     modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .background(
-                            brush = if (isVoiceListening) {
-                                Brush.linearGradient(listOf(Color(0xFFF43F5E), Color(0xFF9333EA)))
-                            } else {
-                                Brush.linearGradient(listOf(VanieMicBlueStart, VanieMicBlueEnd))
-                            }
-                        )
-                        .border(1.dp, Color.White.copy(alpha = 0.34f), CircleShape)
-                        .clickable(onClick = onMicClick),
-                    contentAlignment = Alignment.Center
+                        .fillMaxWidth()
+                        .padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (isVoiceListening) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(2.5.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            for (barIdx in 0 until 5) {
-                                val hFrac = (0.38f + 0.62f * abs(sin(eqPhase + barIdx * 0.8f))).coerceIn(0.28f, 1f)
-                                Box(
-                                    modifier = Modifier
-                                        .width(2.5.dp)
-                                        .height((18f * hFrac).dp)
-                                        .clip(RoundedCornerShape(999.dp))
-                                        .background(Color.White)
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        if (value.isEmpty()) {
+                            AnimatedContent(
+                                targetState = when {
+                                    isVoiceListening && voicePartialText.isNotBlank() -> voicePartialText
+                                    isVoiceListening -> "Speak naturally... pauses & stops auto-format"
+                                    isVanieSpeaking -> "Ask VANIE anything..."
+                                    else -> "Ask VANIE"
+                                },
+                                transitionSpec = {
+                                    (fadeIn(tween(180)) + slideInVertically { it / 4 }) togetherWith
+                                        (fadeOut(tween(140)) + slideOutVertically { -it / 4 })
+                                },
+                                label = "inputPromptAnim"
+                            ) { placeholderLabel ->
+                                Text(
+                                    text = placeholderLabel,
+                                    fontSize = 15.sp,
+                                    lineHeight = 20.sp,
+                                    color = if (isVoiceListening && voicePartialText.isNotBlank()) Color.White
+                                    else if (isVoiceListening) VanieTextSecondary
+                                    else VanieTextMuted,
+                                    maxLines = if (isVoiceListening) 3 else 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
-                    } else {
-                        Icon(
-                            imageVector = Icons.Rounded.Mic,
-                            contentDescription = "Voice Input",
-                            tint = Color.White,
-                            modifier = Modifier.size(21.dp)
+                        BasicTextField(
+                            value = value,
+                            onValueChange = onValueChange,
+                            textStyle = TextStyle(
+                                fontSize = 15.sp,
+                                lineHeight = 21.sp,
+                                color = Color.White
+                            ),
+                            cursorBrush = SolidColor(VaniePeriwinkleStart),
+                            maxLines = 4,
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = KeyboardCapitalization.Sentences,
+                                imeAction = ImeAction.Send
+                            ),
+                            keyboardActions = KeyboardActions(onSend = { onSend() }),
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
-                }
-            }
 
-            // Animated Send Button
-            AnimatedVisibility(
-                visible = isTyping,
-                enter = expandHorizontally(
-                    expandFrom = Alignment.End,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                        stiffness = Spring.StiffnessMediumLow
-                    )
-                ) + fadeIn(tween(220)) + scaleIn(
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioLowBouncy,
-                        stiffness = Spring.StiffnessMedium
-                    )
-                ),
-                exit = shrinkHorizontally(
-                    shrinkTowards = Alignment.End,
-                    animationSpec = spring(stiffness = Spring.StiffnessMedium)
-                ) + fadeOut(tween(180)) + scaleOut(
-                    animationSpec = spring(stiffness = Spring.StiffnessHigh)
-                )
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    // Glowing Royal Blue-Indigo Mic Button with Multi-Ring Voice Sonar + Equalizer
                     Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(
-                                Brush.linearGradient(
-                                    colors = listOf(VanieNeonViolet, VanieVioletCore)
-                                )
-                            )
-                            .border(1.dp, VanieSoftLavender.copy(alpha = 0.48f), CircleShape)
-                            .clickable(onClick = onSend),
+                        modifier = Modifier.size(48.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        VanieSendIcon(
+                        if (isVoiceListening) {
+                            val ringScale1 = 0.92f + sonarProgress * (0.36f + voiceRmsLevel * 0.24f)
+                            val ringAlpha1 = ((1f - sonarProgress) * 0.65f).coerceIn(0f, 1f)
+                            val ring2Phase = (sonarProgress + 0.5f) % 1f
+                            val ringScale2 = 0.92f + ring2Phase * (0.36f + voiceRmsLevel * 0.24f)
+                            val ringAlpha2 = ((1f - ring2Phase) * 0.48f).coerceIn(0f, 1f)
+
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .graphicsLayer {
+                                        scaleX = ringScale1
+                                        scaleY = ringScale1
+                                        alpha = ringAlpha1
+                                    }
+                                    .border(1.5.dp, Color(0xFFFB7185), CircleShape)
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .graphicsLayer {
+                                        scaleX = ringScale2
+                                        scaleY = ringScale2
+                                        alpha = ringAlpha2
+                                    }
+                                    .border(1.5.dp, VanieNeonViolet, CircleShape)
+                            )
+                        }
+
+                        Box(
                             modifier = Modifier
-                                .size(22.dp)
-                                .offset(x = 1.dp),
-                            tint = Color.White
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    brush = if (isVoiceListening) {
+                                        Brush.linearGradient(listOf(Color(0xFFF43F5E), Color(0xFF9333EA)))
+                                    } else if (isVanieSpeaking) {
+                                        Brush.linearGradient(listOf(Color(0xFF0EA5E9), VanieVioletCore))
+                                    } else {
+                                        Brush.linearGradient(listOf(VanieMicBlueStart, VanieMicBlueEnd))
+                                    }
+                                )
+                                .border(1.dp, Color.White.copy(alpha = 0.34f), CircleShape)
+                                .clickable(onClick = onMicClick),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (isVoiceListening) {
+                                val dynamicBoost = (0.35f + voiceRmsLevel * 0.65f).coerceIn(0.35f, 1f)
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(2.5.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    for (barIdx in 0 until 5) {
+                                        val hFrac = (0.28f + 0.72f * dynamicBoost * abs(sin(eqPhase + barIdx * 0.8f)))
+                                            .coerceIn(0.24f, 1f)
+                                        Box(
+                                            modifier = Modifier
+                                                .width(2.5.dp)
+                                                .height((18f * hFrac).dp)
+                                                .clip(RoundedCornerShape(999.dp))
+                                                .background(Color.White)
+                                        )
+                                    }
+                                }
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.Mic,
+                                    contentDescription = "Voice Input",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    // Animated Send Button
+                    AnimatedVisibility(
+                        visible = isTyping,
+                        enter = expandHorizontally(
+                            expandFrom = Alignment.End,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                stiffness = Spring.StiffnessMediumLow
+                            )
+                        ) + fadeIn(tween(220)) + scaleIn(
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioLowBouncy,
+                                stiffness = Spring.StiffnessMedium
+                            )
+                        ),
+                        exit = shrinkHorizontally(
+                            shrinkTowards = Alignment.End,
+                            animationSpec = spring(stiffness = Spring.StiffnessMedium)
+                        ) + fadeOut(tween(180)) + scaleOut(
+                            animationSpec = spring(stiffness = Spring.StiffnessHigh)
                         )
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        Brush.linearGradient(
+                                            colors = listOf(VanieNeonViolet, VanieVioletCore)
+                                        )
+                                    )
+                                    .border(1.dp, VanieSoftLavender.copy(alpha = 0.48f), CircleShape)
+                                    .clickable(onClick = onSend),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                VanieSendIcon(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .offset(x = 1.dp),
+                                    tint = Color.White
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun VanieLiveAudioWaveCanvas(
+    phase: Float,
+    rmsLevel: Float,
+    isVanieSpeaking: Boolean,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val midY = size.height * 0.5f
+        val maxAmp = size.height * 0.42f
+        val energy = if (isVanieSpeaking) {
+            val cadence = 0.42f + 0.52f * abs(sin(phase * 1.4f)) * (0.65f + 0.35f * cos(phase * 0.7f))
+            cadence.coerceIn(0.24f, 0.96f)
+        } else {
+            rmsLevel.coerceIn(0.10f, 1.0f)
         }
+
+        val primaryBrush = if (isVanieSpeaking) {
+            Brush.horizontalGradient(
+                colors = listOf(
+                    Color(0xFF38BDF8).copy(alpha = 0.2f),
+                    Color(0xFF38BDF8),
+                    VaniePeriwinkleStart,
+                    Color(0xFFC084FC),
+                    Color(0xFF38BDF8).copy(alpha = 0.2f)
+                )
+            )
+        } else {
+            Brush.horizontalGradient(
+                colors = listOf(
+                    Color(0xFFF43F5E).copy(alpha = 0.2f),
+                    Color(0xFFFB7185),
+                    VanieNeonViolet,
+                    VaniePeriwinkleStart,
+                    Color(0xFFF43F5E).copy(alpha = 0.2f)
+                )
+            )
+        }
+
+        val secondaryColor = if (isVanieSpeaking) {
+            Color(0xFF7DD3FC).copy(alpha = 0.38f)
+        } else {
+            VanieLavenderBeam.copy(alpha = 0.40f)
+        }
+
+        val samples = 64
+        val tau = (2.0 * PI).toFloat()
+        val waveA = Path()
+        val waveB = Path()
+
+        for (i in 0..samples) {
+            val frac = i.toFloat() / samples
+            val x = size.width * frac
+            // Bell window tapers edges cleanly into the rounded glass bar
+            val envelope = sin(PI.toFloat() * frac).let { it * it }
+            val a = sin(tau * frac * 2.4f - phase * 2f) * 0.65f +
+                sin(tau * frac * 4.8f + phase) * 0.35f
+            val b = cos(tau * frac * 3.1f + phase * 1.5f) * 0.60f +
+                sin(tau * frac * 1.7f - phase * 2f) * 0.40f
+
+            val yA = midY + a * maxAmp * energy * envelope
+            val yB = midY + b * maxAmp * (energy * 0.72f) * envelope
+            if (i == 0) {
+                waveA.moveTo(x, yA)
+                waveB.moveTo(x, yB)
+            } else {
+                waveA.lineTo(x, yA)
+                waveB.lineTo(x, yB)
+            }
+        }
+
+        // Baseline hairline
+        drawLine(
+            color = Color.White.copy(alpha = 0.08f),
+            start = Offset(0f, midY),
+            end = Offset(size.width, midY),
+            strokeWidth = 0.7.dp.toPx()
+        )
+        drawPath(
+            path = waveB,
+            color = secondaryColor,
+            style = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round)
+        )
+        drawPath(
+            path = waveA,
+            brush = primaryBrush,
+            style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
+        )
     }
 }
 

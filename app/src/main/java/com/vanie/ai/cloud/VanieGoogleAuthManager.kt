@@ -2,6 +2,8 @@
 
 package com.vanie.ai.cloud
 
+import android.accounts.Account
+import android.accounts.AccountManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -17,7 +19,6 @@ import com.google.android.gms.auth.api.signin.GoogleSignInOptions
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
 import com.google.android.gms.common.api.ApiException
-import com.google.android.gms.common.api.Scope
 import com.google.gson.JsonParser
 import com.vanie.ai.R
 import com.vanie.ai.api.HttpTransport
@@ -40,6 +41,7 @@ data class GoogleAuthResult(
     val email: String = "",
     val displayName: String = "",
     val photoUrl: String = "",
+    val deviceLinkedOnly: Boolean = false,
     val recoverIntent: Intent? = null,
     val error: String? = null
 )
@@ -84,11 +86,6 @@ class VanieGoogleAuthManager(
         val builder = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
             .requestEmail()
             .requestProfile()
-            .requestScopes(
-                Scope(SCOPE_BIRTHDAY),
-                Scope(SCOPE_ADDRESSES),
-                Scope(SCOPE_DRIVE_APPDATA)
-            )
         val webClientId = getCustomOAuthClientId()
         if (webClientId.isNotBlank()) {
             builder.requestIdToken(webClientId)
@@ -98,6 +95,26 @@ class VanieGoogleAuthManager(
 
     fun buildNativeSignInIntent(): Intent = buildPlayServicesSignInClient().signInIntent
 
+    /**
+     * Native Android system Google Account chooser that lets the user pick any signed-in Google
+     * account on their phone without requiring a Google Cloud Console SHA-1 client upfront.
+     */
+    fun buildDeviceAccountChooserIntent(): Intent {
+        return AccountManager.newChooseAccountIntent(
+            null,
+            null,
+            arrayOf("com.google"),
+            null,
+            null,
+            null,
+            null
+        )
+    }
+
+    fun extractChosenAccountEmail(data: Intent?): String? {
+        return data?.getStringExtra(AccountManager.KEY_ACCOUNT_NAME)?.trim()?.takeIf { it.isNotBlank() }
+    }
+
     fun parseNativeSignInResult(data: Intent?): Result<GoogleSignInAccount> {
         return try {
             val task = GoogleSignIn.getSignedInAccountFromIntent(data)
@@ -105,7 +122,8 @@ class VanieGoogleAuthManager(
             Result.success(account)
         } catch (e: ApiException) {
             val msg = when (e.statusCode) {
-                10 -> "Google OAuth not yet registered in Google Cloud Console for package ${appContext.packageName} (SHA-1: ${readSigningSha1(appContext)}). Add Android OAuth Client ID in Cloud Console or set a Custom OAuth Client ID below."
+                10 -> "NATIVE_OAUTH_UNREGISTERED"
+                12500 -> "NATIVE_OAUTH_UNREGISTERED"
                 12501 -> "Google sign-in canceled."
                 7 -> "Network unavailable while signing in with Google."
                 else -> "Google sign-in error (code ${e.statusCode})."
@@ -117,34 +135,114 @@ class VanieGoogleAuthManager(
     }
 
     fun fetchTokenForNativeAccount(account: GoogleSignInAccount): GoogleAuthResult {
+        val email = account.email.orEmpty()
+        val displayName = account.displayName.orEmpty()
+        val photoUrl = account.photoUrl?.toString().orEmpty()
         val androidAccount = account.account
-            ?: return GoogleAuthResult(ok = false, error = "Signed-in Google account handle unavailable.")
-        val scopeString = "oauth2:" + ALL_SCOPES.joinToString(" ")
-        return try {
-            val token = GoogleAuthUtil.getToken(appContext, androidAccount, scopeString)
-            GoogleAuthResult(
-                ok = token.isNotBlank(),
-                accessToken = token,
-                email = account.email.orEmpty(),
-                displayName = account.displayName.orEmpty(),
-                photoUrl = account.photoUrl?.toString().orEmpty()
-            )
-        } catch (recoverable: UserRecoverableAuthException) {
-            GoogleAuthResult(
-                ok = false,
-                email = account.email.orEmpty(),
-                displayName = account.displayName.orEmpty(),
-                photoUrl = account.photoUrl?.toString().orEmpty(),
-                recoverIntent = recoverable.intent,
-                error = "Additional Google permission approval needed."
-            )
-        } catch (e: Exception) {
-            GoogleAuthResult(ok = false, error = e.message ?: "Failed to retrieve Google access token.")
+            ?: return if (email.isNotBlank()) {
+                prefs.edit().putString(KEY_LINKED_EMAIL, email).apply()
+                GoogleAuthResult(
+                    ok = true,
+                    email = email,
+                    displayName = displayName.ifBlank { deriveFriendlyNameFromEmail(email) },
+                    photoUrl = photoUrl,
+                    deviceLinkedOnly = true
+                )
+            } else {
+                GoogleAuthResult(ok = false, error = "Signed-in Google account unavailable.")
+            }
+
+        return fetchTokenOrFallbackForAccount(
+            androidAccount = androidAccount,
+            fallbackName = displayName,
+            fallbackPhotoUrl = photoUrl
+        )
+    }
+
+    fun fetchTokenForAccountEmail(email: String): GoogleAuthResult {
+        val cleanEmail = email.trim()
+        if (cleanEmail.isBlank()) {
+            return GoogleAuthResult(ok = false, error = "No Google account selected.")
         }
+        prefs.edit().putString(KEY_LINKED_EMAIL, cleanEmail).apply()
+        return fetchTokenOrFallbackForAccount(
+            androidAccount = Account(cleanEmail, "com.google"),
+            fallbackName = deriveFriendlyNameFromEmail(cleanEmail),
+            fallbackPhotoUrl = ""
+        )
+    }
+
+    private fun fetchTokenOrFallbackForAccount(
+        androidAccount: Account,
+        fallbackName: String,
+        fallbackPhotoUrl: String
+    ): GoogleAuthResult {
+        val email = androidAccount.name.orEmpty()
+        if (email.isNotBlank()) {
+            prefs.edit().putString(KEY_LINKED_EMAIL, email).apply()
+        }
+        val fullScopeString = "oauth2:" + ALL_SCOPES.joinToString(" ")
+        try {
+            val token = GoogleAuthUtil.getToken(appContext, androidAccount, fullScopeString)
+            if (token.isNotBlank()) {
+                return GoogleAuthResult(
+                    ok = true,
+                    accessToken = token,
+                    email = email,
+                    displayName = fallbackName,
+                    photoUrl = fallbackPhotoUrl
+                )
+            }
+        } catch (recoverable: UserRecoverableAuthException) {
+            return GoogleAuthResult(
+                ok = false,
+                email = email,
+                displayName = fallbackName,
+                photoUrl = fallbackPhotoUrl,
+                recoverIntent = recoverable.intent,
+                error = "Approve Google access"
+            )
+        } catch (_: Exception) {
+            // Fall through to basic userinfo scopes
+        }
+
+        val basicScopeString = "oauth2:" + BASIC_SCOPES.joinToString(" ")
+        try {
+            val basicToken = GoogleAuthUtil.getToken(appContext, androidAccount, basicScopeString)
+            if (basicToken.isNotBlank()) {
+                return GoogleAuthResult(
+                    ok = true,
+                    accessToken = basicToken,
+                    email = email,
+                    displayName = fallbackName,
+                    photoUrl = fallbackPhotoUrl
+                )
+            }
+        } catch (recoverable: UserRecoverableAuthException) {
+            return GoogleAuthResult(
+                ok = false,
+                email = email,
+                displayName = fallbackName,
+                photoUrl = fallbackPhotoUrl,
+                recoverIntent = recoverable.intent,
+                error = "Approve Google access"
+            )
+        } catch (_: Exception) {
+            // Device-linked Google account fallback when APK SHA-1 is not registered on Cloud Console
+        }
+
+        return GoogleAuthResult(
+            ok = true,
+            email = email,
+            displayName = fallbackName.ifBlank { deriveFriendlyNameFromEmail(email) },
+            photoUrl = fallbackPhotoUrl,
+            deviceLinkedOnly = true
+        )
     }
 
     /**
-     * Resolves a fresh access token silently via either saved PKCE refresh_token or Play Services last account.
+     * Resolves a fresh access token silently via either saved PKCE refresh_token, Play Services last account,
+     * or linked device Google account.
      */
     fun getValidAccessTokenSilently(): GoogleAuthResult {
         val cachedPkceToken = prefs.getString(KEY_PKCE_ACCESS_TOKEN, "").orEmpty()
@@ -163,6 +261,11 @@ class VanieGoogleAuthManager(
         val lastNative = GoogleSignIn.getLastSignedInAccount(appContext)
         if (lastNative != null) {
             return fetchTokenForNativeAccount(lastNative)
+        }
+
+        val savedEmail = prefs.getString(KEY_LINKED_EMAIL, "").orEmpty()
+        if (savedEmail.isNotBlank()) {
+            return fetchTokenForAccountEmail(savedEmail)
         }
         return GoogleAuthResult(ok = false, error = "Not signed in with Google.")
     }
@@ -319,6 +422,7 @@ class VanieGoogleAuthManager(
 
     fun signOutAll(onComplete: () -> Unit = {}) {
         prefs.edit()
+            .remove(KEY_LINKED_EMAIL)
             .remove(KEY_PKCE_ACCESS_TOKEN)
             .remove(KEY_PKCE_REFRESH_TOKEN)
             .remove(KEY_PKCE_EXPIRES_AT_MS)
@@ -333,6 +437,7 @@ class VanieGoogleAuthManager(
     companion object {
         private const val PREFS_NAME = "vanie_google_auth_v1"
         private const val KEY_CUSTOM_CLIENT_ID = "custom_oauth_client_id"
+        private const val KEY_LINKED_EMAIL = "linked_google_email"
         private const val KEY_PKCE_ACCESS_TOKEN = "pkce_access_token"
         private const val KEY_PKCE_REFRESH_TOKEN = "pkce_refresh_token"
         private const val KEY_PKCE_EXPIRES_AT_MS = "pkce_expires_at_ms"
@@ -340,6 +445,11 @@ class VanieGoogleAuthManager(
         const val SCOPE_BIRTHDAY = "https://www.googleapis.com/auth/user.birthday.read"
         const val SCOPE_ADDRESSES = "https://www.googleapis.com/auth/user.addresses.read"
         const val SCOPE_DRIVE_APPDATA = "https://www.googleapis.com/auth/drive.appdata"
+
+        val BASIC_SCOPES = listOf(
+            "https://www.googleapis.com/auth/userinfo.profile",
+            "https://www.googleapis.com/auth/userinfo.email"
+        )
 
         val ALL_SCOPES = listOf(
             "openid",
@@ -349,6 +459,20 @@ class VanieGoogleAuthManager(
             SCOPE_ADDRESSES,
             SCOPE_DRIVE_APPDATA
         )
+
+        fun deriveFriendlyNameFromEmail(email: String): String {
+            val local = email.substringBefore('@').trim()
+            if (local.isBlank()) return "Friend"
+            val parts = local.split('.', '_', '-', '+')
+                .map { segment -> segment.replace(Regex("""\d+$"""), "").trim() }
+                .filter { it.isNotBlank() }
+            if (parts.isEmpty()) return "Friend"
+            return parts.take(2).joinToString(" ") { word ->
+                word.lowercase(Locale.ROOT).replaceFirstChar { ch ->
+                    if (ch.isLowerCase()) ch.titlecase(Locale.ROOT) else ch.toString()
+                }
+            }
+        }
 
         fun generateCodeVerifier(): String {
             val bytes = ByteArray(32)
