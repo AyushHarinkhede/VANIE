@@ -285,6 +285,7 @@ fun ChatScreen(
     apiSettings: ApiSettingsSnapshot = ApiSettingsSnapshot(),
     automationSettings: AutomationSettingsSnapshot = AutomationSettingsSnapshot(),
     updateState: VanieAppUpdater.UpdateUiState = VanieAppUpdater.UpdateUiState(),
+    openUpdateTrigger: Int = 0,
     googleSyncBusy: Boolean = false,
     googleSyncStatus: String? = null,
     customGoogleClientId: String = "",
@@ -313,7 +314,9 @@ fun ChatScreen(
     onCheckUpdate: () -> Unit = {},
     onDownloadAndInstallUpdate: (Boolean) -> Unit = {},
     onInstallReadyUpdate: () -> Unit = {},
-    onCancelUpdate: () -> Unit = {}
+    onCancelUpdate: () -> Unit = {},
+    onToggleAutoWifiUpdate: (Boolean) -> Unit = {},
+    onDismissJustUpdatedBanner: () -> Unit = {}
 ) {
     var textState by remember { mutableStateOf("") }
     var showProfileSheet by remember { mutableStateOf(false) }
@@ -379,6 +382,13 @@ fun ChatScreen(
         animationSpec = tween(240),
         label = "overlayBackdropBlur"
     )
+
+    LaunchedEffect(openUpdateTrigger) {
+        if (openUpdateTrigger > 0) {
+            showControlsSheet = false
+            showUpdateDialog = true
+        }
+    }
 
     LaunchedEffect(isClearingChat) {
         if (isClearingChat) {
@@ -808,6 +818,8 @@ fun ChatScreen(
             onDownloadAndInstall = onDownloadAndInstallUpdate,
             onInstallReadyApk = onInstallReadyUpdate,
             onCancelUpdate = onCancelUpdate,
+            onToggleAutoWifi = onToggleAutoWifiUpdate,
+            onDismissBanner = onDismissJustUpdatedBanner,
             onDismiss = { showUpdateDialog = false }
         )
     }

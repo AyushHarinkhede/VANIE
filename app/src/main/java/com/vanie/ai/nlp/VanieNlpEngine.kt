@@ -130,7 +130,9 @@ enum class ActionCommand {
     DEVICE_MODE_DRIVING,
     DEVICE_MODE_MEETING,
     YOUTUBE_SEARCH,
-    NAVIGATE_MAPS
+    NAVIGATE_MAPS,
+    CHECK_APP_UPDATE,
+    INSTALL_APP_UPDATE
 }
 
 class VanieNlpEngine(private val context: Context) {
@@ -369,6 +371,8 @@ class VanieNlpEngine(private val context: Context) {
             !isQuestion && Regex("\\b(system api|control api|local api|control server).*\\b(on|enable|start|chalu)\\b").containsMatchIn(lower) -> bestIntent = "local_api_on"
             !isQuestion && Regex("\\b(system api|control api|local api|control server).*\\b(off|disable|stop|band)\\b").containsMatchIn(lower) -> bestIntent = "local_api_off"
             Regex("\\b(system report|device report|device architecture|system architecture|automation status|control status|device status)\\b").containsMatchIn(lower) -> bestIntent = "system_report"
+            !isQuestion && (Regex("\\b(?:update\\s+(?:vanie|the\\s+app|app)|(?:vanie|app)\\s+update\\s+karo|install\\s+(?:vanie\\s+|app\\s+)?update|download\\s+(?:vanie\\s+|app\\s+)?update|replace\\s+latest\\s+apk)\\b").containsMatchIn(lower) || lower == "update app" || lower == "install update") -> bestIntent = "install_app_update"
+            Regex("\\b(?:check\\s+(?:for\\s+)?(?:vanie\\s+|app\\s+)?updates?|updates?\\s+for\\s+(?:vanie|app)|(?:vanie|app)\\s+update\\s+(?:check|available|hai|aaya)|naya\\s+(?:vanie|app)\\s+update)\\b").containsMatchIn(lower) || lower == "check update" || lower == "check updates" || lower == "update check" -> bestIntent = "check_app_update"
 
             // Reply to incoming notification ("reply to Rahul saying I am busy")
             !isQuestion && (lower.startsWith("reply ") || lower.contains("reply to ") || lower.contains("message ka reply")) -> bestIntent = "reply_notification"
@@ -716,6 +720,14 @@ class VanieNlpEngine(private val context: Context) {
             "system_report" -> {
                 actionCommand = ActionCommand.SYSTEM_REPORT
                 responseText = "Collecting device architecture & system control report..."
+            }
+            "check_app_update" -> {
+                actionCommand = ActionCommand.CHECK_APP_UPDATE
+                responseText = "Checking GitHub for the latest VANIE APK..."
+            }
+            "install_app_update" -> {
+                actionCommand = ActionCommand.INSTALL_APP_UPDATE
+                responseText = "Starting latest VANIE APK update..."
             }
             "reply_notification" -> {
                 actionCommand = ActionCommand.REPLY_NOTIFICATION

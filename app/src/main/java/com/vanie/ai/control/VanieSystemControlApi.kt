@@ -453,6 +453,8 @@ class VanieSystemControlApi(
             ActionCommand.DEVICE_MODE_DRIVING,
             ActionCommand.DEVICE_MODE_MEETING -> executeRoutineSynchronously(action)
             ActionCommand.SYSTEM_REPORT -> formatHumanReadableReport()
+            ActionCommand.CHECK_APP_UPDATE,
+            ActionCommand.INSTALL_APP_UPDATE -> "Open the VANIE Update panel in Menu to download and replace with the latest build."
             ActionCommand.NONE -> null
         }
     }

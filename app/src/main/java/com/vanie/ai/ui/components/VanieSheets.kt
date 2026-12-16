@@ -66,11 +66,13 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Psychology
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SettingsSuggest
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -413,6 +415,8 @@ fun LiquidGlassUpdateDialog(
     onDownloadAndInstall: (forceDownload: Boolean) -> Unit,
     onInstallReadyApk: () -> Unit,
     onCancelUpdate: () -> Unit,
+    onToggleAutoWifi: (Boolean) -> Unit = {},
+    onDismissBanner: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     BackHandler(enabled = visible) {
@@ -492,8 +496,12 @@ fun LiquidGlassUpdateDialog(
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White
                                 )
+                                val buildTag = updateState.installedCommitShort
+                                    .takeIf { it.isNotBlank() }
+                                    ?.let { " • $it" }
+                                    ?: ""
                                 Text(
-                                    text = "Installed: v${updateState.currentVersionName.ifBlank { "3.2.0" }} (Build ${updateState.currentVersionCode.coerceAtLeast(1)})",
+                                    text = "Installed: v${updateState.currentVersionName.ifBlank { "3.4.0" }} (Build ${updateState.currentVersionCode.coerceAtLeast(1)})$buildTag",
                                     fontSize = 11.sp,
                                     color = VanieTextMuted
                                 )
@@ -510,6 +518,49 @@ fun LiquidGlassUpdateDialog(
                         }
                     }
 
+                    if (updateState.justUpdatedToBanner.isNotBlank()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color(0xFF34D399).copy(alpha = 0.14f))
+                                .border(1.dp, Color(0xFF34D399).copy(alpha = 0.42f), RoundedCornerShape(14.dp))
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    tint = Color(0xFF34D399),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = updateState.justUpdatedToBanner,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = Color.White
+                                )
+                            }
+                            IconButton(
+                                onClick = onDismissBanner,
+                                modifier = Modifier.size(22.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Dismiss",
+                                    tint = Color(0xFF34D399),
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
+                    }
+
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -520,22 +571,56 @@ fun LiquidGlassUpdateDialog(
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
-                                text = updateState.message.ifBlank { "Ready to check GitHub for latest VANIE build." },
+                                text = updateState.message.ifBlank { "Ready to check GitHub for latest VANIE APK." },
                                 fontSize = 13.sp,
                                 lineHeight = 19.sp,
-                                color = Color.White.copy(alpha = 0.90f)
+                                color = Color.White.copy(alpha = 0.92f)
                             )
 
-                            if (updateState.remoteVersionName.isNotBlank()) {
+                            if (updateState.remoteVersionName.isNotBlank() || updateState.remoteCommitShort.isNotBlank()) {
                                 val sizeLabel = if (updateState.totalBytes > 0L) {
                                     " • %.1f MB".format(updateState.totalBytes / (1024f * 1024f))
                                 } else ""
+                                val commitLabel = updateState.remoteCommitShort
+                                    .takeIf { it.isNotBlank() }
+                                    ?.let { " • build $it" }
+                                    ?: ""
+                                val verText = updateState.remoteVersionName.ifBlank {
+                                    updateState.currentVersionName.ifBlank { "3.4.0" }
+                                }
                                 Text(
-                                    text = "Latest Git Build: v${updateState.remoteVersionName}$sizeLabel",
+                                    text = "Latest GitHub APK: v$verText$commitLabel$sizeLabel",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = VaniePeriwinkleStart
                                 )
+                            }
+
+                            if (updateState.updatedAtLabel.isNotBlank()) {
+                                Text(
+                                    text = "Published: ${updateState.updatedAtLabel}",
+                                    fontSize = 11.sp,
+                                    color = VanieTextMuted
+                                )
+                            }
+
+                            if (updateState.releaseNotes.isNotBlank()) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color.White.copy(alpha = 0.04f))
+                                        .padding(horizontal = 10.dp, vertical = 7.dp)
+                                ) {
+                                    Text(
+                                        text = updateState.releaseNotes,
+                                        fontSize = 11.sp,
+                                        lineHeight = 16.sp,
+                                        color = Color.White.copy(alpha = 0.78f),
+                                        maxLines = 3,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
 
                             if (updateState.status == "downloading" || updateState.status == "verifying") {
@@ -553,6 +638,53 @@ fun LiquidGlassUpdateDialog(
                     }
 
                     Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color.White.copy(alpha = 0.045f))
+                            .border(1.dp, VanieGlassBorder, RoundedCornerShape(14.dp))
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Wifi,
+                                contentDescription = null,
+                                tint = VaniePeriwinkleStart,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column {
+                                Text(
+                                    text = "Auto-download on Wi-Fi",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = Color.White
+                                )
+                                Text(
+                                    text = "Pre-fetch verified APK silently",
+                                    fontSize = 10.sp,
+                                    color = VanieTextMuted
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = updateState.autoDownloadOnWifi,
+                            onCheckedChange = onToggleAutoWifi,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = VanieNeonViolet,
+                                uncheckedThumbColor = VanieTextMuted,
+                                uncheckedTrackColor = Color.White.copy(alpha = 0.14f)
+                            )
+                        )
+                    }
+
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
@@ -561,7 +693,7 @@ fun LiquidGlassUpdateDialog(
                                 ControlActionPill(
                                     modifier = Modifier.weight(1f),
                                     icon = Icons.Rounded.Close,
-                                    label = "Cancel",
+                                    label = "Pause / Cancel",
                                     enabled = true,
                                     accent = Color(0xFFF87171),
                                     onClick = onCancelUpdate
@@ -571,7 +703,11 @@ fun LiquidGlassUpdateDialog(
                                 ControlActionPill(
                                     modifier = Modifier.weight(1f),
                                     icon = Icons.Rounded.SystemUpdate,
-                                    label = "Install & Replace",
+                                    label = if (updateState.status == "needs_permission") {
+                                        "Allow & Install"
+                                    } else {
+                                        "Install & Replace"
+                                    },
                                     enabled = true,
                                     accent = Color(0xFF34D399),
                                     onClick = onInstallReadyApk
@@ -589,16 +725,24 @@ fun LiquidGlassUpdateDialog(
                                 ControlActionPill(
                                     modifier = Modifier.weight(1f),
                                     icon = Icons.Rounded.Download,
-                                    label = "Download & Update",
+                                    label = "Download & Replace",
                                     enabled = true,
                                     accent = Color(0xFF34D399),
                                     onClick = { onDownloadAndInstall(false) }
+                                )
+                                ControlActionPill(
+                                    modifier = Modifier.weight(0.75f),
+                                    icon = Icons.Rounded.Refresh,
+                                    label = "Re-check",
+                                    enabled = true,
+                                    accent = VaniePeriwinkleStart,
+                                    onClick = onCheckUpdate
                                 )
                             }
                             else -> {
                                 ControlActionPill(
                                     modifier = Modifier.weight(1f),
-                                    icon = Icons.Rounded.SystemUpdate,
+                                    icon = Icons.Rounded.Refresh,
                                     label = "Check Git",
                                     enabled = true,
                                     accent = VaniePeriwinkleStart,
@@ -1543,8 +1687,10 @@ fun VanieChatControlsSheet(
                         updateState.remoteVersionName.isNotBlank() &&
                             (updateState.updateAvailable || updateState.readyToInstall) ->
                             "v${updateState.remoteVersionName} ready to install"
+                        updateState.justUpdatedToBanner.isNotBlank() ->
+                            updateState.justUpdatedToBanner
                         else ->
-                            "Installed v${updateState.currentVersionName.ifBlank { "3.3.0" }}"
+                            "Installed v${updateState.currentVersionName.ifBlank { "3.4.0" }}"
                     },
                     fontSize = 11.sp,
                     color = VanieTextMuted
@@ -1575,7 +1721,7 @@ fun VanieChatControlsSheet(
             contentAlignment = Alignment.Center
         ) {
             Text(
-                text = "VANIE • Created by Aayush Harinkhede • v${updateState.currentVersionName.ifBlank { "3.2.0" }}",
+                text = "VANIE • Created by Aayush Harinkhede • v${updateState.currentVersionName.ifBlank { "3.4.0" }}",
                 fontSize = 11.sp,
                 color = VanieTextMuted
             )

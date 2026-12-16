@@ -371,6 +371,67 @@ class VanieCoreUnitTest {
 
         val offlineErr = VanieAppUpdater.sanitizeUserMessage("java.net.UnknownHostException: Unable to resolve host")
         assertTrue(offlineErr.contains("Internet connection unavailable"))
+
+        // Git blob SHA-1 comparison catches same-version rebuilds and confirms exact installs
+        assertTrue(
+            VanieAppUpdater.isNewerRemoteBuild(
+                curCode = 5L,
+                curName = "3.3.0",
+                installedBytes = 64_000_000L,
+                remoteCode = 5L,
+                remoteName = "3.3.0",
+                remoteBytes = 64_000_000L,
+                installedBlobSha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                remoteBlobSha = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            )
+        )
+        assertFalse(
+            VanieAppUpdater.isNewerRemoteBuild(
+                curCode = 5L,
+                curName = "3.3.0",
+                installedBytes = 64_100_000L,
+                remoteCode = 5L,
+                remoteName = "3.3.0",
+                remoteBytes = 64_000_000L,
+                installedBlobSha = "0d67dc2f9c5bb0e9523c200c7a72b2811150aef4",
+                remoteBlobSha = "0d67dc2f9c5bb0e9523c200c7a72b2811150aef4"
+            )
+        )
+        assertTrue(VanieAppUpdater.compareVersionNames("3.4.0", "3.3.0") > 0)
+        assertTrue(VanieAppUpdater.compareVersionNames("3.3.0", "3.10.0") < 0)
+
+        // Atom feed parser extracts latest commit SHA, message, and ISO timestamp without REST rate limit
+        val sampleAtom = """
+            <feed>
+              <entry>
+                <id>tag:github.com,2008:Grit::Commit/10a9fdf4b62a288f1a5dafa839c5c77d90ca0fbc</id>
+                <updated>2026-12-16T09:04:44Z</updated>
+                <content type="html"><pre>feat: Better updater &amp; liquid UI</pre></content>
+              </entry>
+            </feed>
+        """.trimIndent()
+        val parsedCommit = VanieAppUpdater.parseApkCommitsAtomFeed(sampleAtom)
+        assertNotNull(parsedCommit)
+        assertEquals("10a9fdf4b62a288f1a5dafa839c5c77d90ca0fbc", parsedCommit!!.commitSha)
+        assertEquals("feat: Better updater & liquid UI", parsedCommit.commitTitle)
+        assertEquals("2026-12-16T09:04:44Z", parsedCommit.commitDateIso)
+
+        // Git Blob SHA-1 matches canonical git hash-object output ("hello\n" -> ce013625...)
+        val tmp = File.createTempFile("vanie_blob_test", ".bin")
+        try {
+            tmp.writeBytes("hello\n".toByteArray(Charsets.UTF_8))
+            assertEquals("ce013625030ba8dba906f756967f9e9ca394464a", VanieAppUpdater.computeGitBlobSha1(tmp))
+        } finally {
+            tmp.delete()
+        }
+
+        // Transfer telemetry formatting & ActionCommand resolution for voice updates
+        val xfer = VanieAppUpdater.formatTransferProgressLabel(32L * 1024L * 1024L, 64L * 1024L * 1024L, 4L * 1024L * 1024L, 8L)
+        assertTrue(xfer.contains("50%"))
+        assertTrue(xfer.contains("MB/s"))
+        assertTrue(xfer.contains("8s left"))
+        assertEquals(ActionCommand.CHECK_APP_UPDATE, VaniePythonBridge.resolveExactActionTag("CHECK_APP_UPDATE"))
+        assertEquals(ActionCommand.INSTALL_APP_UPDATE, VaniePythonBridge.resolveExactActionTag("INSTALL_APP_UPDATE"))
     }
 
     @Test

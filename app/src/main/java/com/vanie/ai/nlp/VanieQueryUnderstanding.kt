@@ -143,7 +143,8 @@ object VanieQueryUnderstanding {
             "call|dial|whatsapp|sms|text|reply|tap|click|press|long press|type|scroll|swipe|pause|resume|skip|navigate|" +
             "play|start|pause|reset|add task|clear tasks|show tasks|take screenshot|lock|go back|go home|" +
             "pick|pickup|answer|cut|disconnect|reject|mute|unmute|silence|dismiss|clear notification|" +
-            "activate|focus mode|sleep mode|driving mode|meeting mode|split screen|copy|search web)\\b"
+            "activate|focus mode|sleep mode|driving mode|meeting mode|split screen|copy|search web|" +
+            "check update|check for update|update vanie|update app|install update|download update)\\b"
     )
 
     private val informationalQuestionStartRegex = Regex(

@@ -118,6 +118,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private val apiSettingsState = mutableStateOf(ApiSettingsSnapshot())
     private val automationSettingsState = mutableStateOf(AutomationSettingsSnapshot())
     private val updateUiState = mutableStateOf(VanieAppUpdater.UpdateUiState())
+    private val openUpdateTriggerState = mutableStateOf(0)
     private val googleSyncBusyState = mutableStateOf(false)
     private val googleSyncStatusState = mutableStateOf<String?>(null)
     private val customGoogleClientIdState = mutableStateOf("")
@@ -251,11 +252,14 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             onUiStateChanged = { state -> updateUiState.value = state }
         }
         updateUiState.value = appUpdater.getCurrentUiState()
+        if (intent?.getBooleanExtra(VanieAppUpdater.EXTRA_OPEN_UPDATE_DIALOG, false) == true) {
+            openUpdateTriggerState.value += 1
+        }
         textToSpeech = TextToSpeech(this, this)
 
         loadInitialState()
         if (onlineApiClient.isNetworkAvailable()) {
-            appUpdater.checkForUpdate(autoDownloadIfAvailable = false)
+            appUpdater.checkForUpdate(autoDownloadIfAvailable = false, respectWifiAutoSetting = true)
             if (userProfileState.value.isGoogleLinked) {
                 syncGoogleAccountNow(preferRemoteCloud = true, quiet = true)
             }
@@ -275,6 +279,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     apiSettings = apiSettingsState.value,
                     automationSettings = automationSettingsState.value,
                     updateState = updateUiState.value,
+                    openUpdateTrigger = openUpdateTriggerState.value,
                     googleSyncBusy = googleSyncBusyState.value,
                     googleSyncStatus = googleSyncStatusState.value,
                     customGoogleClientId = customGoogleClientIdState.value,
@@ -307,7 +312,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                         appUpdater.startUpdate(forceDownload = force, autoInstallAfterDownload = true)
                     },
                     onInstallReadyUpdate = { appUpdater.installDownloadedUpdate() },
-                    onCancelUpdate = { appUpdater.cancelUpdate() }
+                    onCancelUpdate = { appUpdater.cancelUpdate() },
+                    onToggleAutoWifiUpdate = { enabled -> appUpdater.setAutoDownloadOnWifi(enabled) },
+                    onDismissJustUpdatedBanner = { appUpdater.dismissJustUpdatedBanner() }
                 )
             }
         }
@@ -1250,6 +1257,14 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(VanieAppUpdater.EXTRA_OPEN_UPDATE_DIALOG, false)) {
+            openUpdateTriggerState.value += 1
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         appUpdater.onHostResume()
@@ -1354,7 +1369,25 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         messageBody: String?
     ): String? {
         return try {
-            systemControlApi.executeAction(action, targetName, messageBody)
+            when (action) {
+                ActionCommand.CHECK_APP_UPDATE -> {
+                    openUpdateTriggerState.value += 1
+                    appUpdater.checkForUpdate(autoDownloadIfAvailable = false)
+                    "Opening VANIE Update panel and checking GitHub for the latest APK..."
+                }
+                ActionCommand.INSTALL_APP_UPDATE -> {
+                    openUpdateTriggerState.value += 1
+                    val curState = appUpdater.getCurrentUiState()
+                    if (curState.readyToInstall) {
+                        appUpdater.installDownloadedUpdate()
+                        "Opening Android installer to replace VANIE with the downloaded update..."
+                    } else {
+                        appUpdater.startUpdate(forceDownload = false, autoInstallAfterDownload = true)
+                        "Checking GitHub and downloading the latest VANIE APK to replace the app..."
+                    }
+                }
+                else -> systemControlApi.executeAction(action, targetName, messageBody)
+            }
         } catch (e: Exception) {
             e.printStackTrace()
             null

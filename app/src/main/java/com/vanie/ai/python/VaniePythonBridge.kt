@@ -131,6 +131,8 @@ class VaniePythonBridge(private val context: Context) {
                 "DEVICE_MODE_MEETING" -> ActionCommand.DEVICE_MODE_MEETING
                 "YOUTUBE_SEARCH" -> ActionCommand.YOUTUBE_SEARCH
                 "NAVIGATE_MAPS" -> ActionCommand.NAVIGATE_MAPS
+                "CHECK_APP_UPDATE" -> ActionCommand.CHECK_APP_UPDATE
+                "INSTALL_APP_UPDATE" -> ActionCommand.INSTALL_APP_UPDATE
                 "OPEN_CAMERA" -> ActionCommand.OPEN_CAMERA
                 "OPEN_GALLERY" -> ActionCommand.OPEN_GALLERY
                 "OPEN_SETTINGS" -> ActionCommand.OPEN_SETTINGS
@@ -243,6 +245,8 @@ class VaniePythonBridge(private val context: Context) {
             lower.contains("mute call") || lower.contains("silence call") || lower.contains("silence ringer") -> ActionCommand.MUTE_CALL
             lower.contains("kiska message") || lower.contains("whose message") || lower.contains("who messaged") -> ActionCommand.MESSAGE_SENDER_INFO
             lower.contains("dismiss notification") || lower.contains("clear notification") -> ActionCommand.DISMISS_NOTIFICATIONS
+            lower.contains("update vanie") || lower.contains("update app") || lower.contains("install update") || lower.contains("download update") -> ActionCommand.INSTALL_APP_UPDATE
+            lower.contains("check update") || lower.contains("check for update") -> ActionCommand.CHECK_APP_UPDATE
             lower.contains("mute") -> ActionCommand.VOLUME_MUTE
             lower.contains("network type") || lower.contains("sim info") || lower.contains("operator") -> ActionCommand.GET_NETWORK_INFO
             lower.contains("battery percentage") || lower.contains("kitni charge") || lower.contains("power status") -> ActionCommand.GET_DETAILED_BATTERY
