@@ -385,6 +385,8 @@ class VanieCoreUnitTest {
 
         val offlineErr = VanieAppUpdater.sanitizeUserMessage("java.net.UnknownHostException: Unable to resolve host")
         assertTrue(offlineErr.contains("Internet connection unavailable"))
+        val unreachableErr = VanieAppUpdater.sanitizeUserMessage("Network is unreachable")
+        assertTrue(unreachableErr.contains("Internet connection unavailable"))
 
         // Git blob SHA-1 comparison catches same-version rebuilds and confirms exact installs
         assertTrue(
