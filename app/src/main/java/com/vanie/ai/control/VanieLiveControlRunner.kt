@@ -102,6 +102,7 @@ object VanieLiveControlRunner {
                 ActionCommand.OPEN_MAPS,
                 ActionCommand.OPEN_PLAYSTORE,
                 ActionCommand.OPEN_CALCULATOR,
+                ActionCommand.OPEN_DEVICE_SETTING,
                 ActionCommand.YOUTUBE_SEARCH,
                 ActionCommand.NAVIGATE_MAPS -> 950L
                 ActionCommand.SCROLL_DOWN,
@@ -110,7 +111,11 @@ object VanieLiveControlRunner {
                 ActionCommand.SWIPE_RIGHT,
                 ActionCommand.TAP_TEXT,
                 ActionCommand.SCROLL_TO_TAP,
-                ActionCommand.TYPE_TEXT -> 550L
+                ActionCommand.TYPE_TEXT,
+                ActionCommand.APP_SEARCH_IN_SCREEN,
+                ActionCommand.TAP_SCREEN_INDEX,
+                ActionCommand.TOGGLE_SCREEN_SWITCH,
+                ActionCommand.SUBMIT_SCREEN_INPUT -> 580L
                 else -> 300L
             }
             resolvedSteps.add(

@@ -19,6 +19,7 @@ import com.vanie.ai.nlp.ActionCommand
 import com.vanie.ai.notification.VanieNotificationService
 import com.vanie.ai.python.VaniePythonBridge
 import com.vanie.ai.receiver.VanieCallReceiver
+import com.vanie.ai.service.VanieFloatingBubbleService
 import com.vanie.ai.service.VanieVoiceService
 import com.vanie.ai.telephony.VanieTelephonyController
 import kotlinx.coroutines.Dispatchers
@@ -337,8 +338,14 @@ class VanieSystemControlApi(
             ActionCommand.SEND_SMS -> telephonyController.sendSms(targetName, messageBody)
             ActionCommand.SEND_WHATSAPP -> telephonyController.prepareWhatsAppDraft(targetName, messageBody)
             ActionCommand.SEND_WHATSAPP_CALL -> telephonyController.makeWhatsAppCall(targetName)
-            ActionCommand.CONFIRM_SEND_DRAFT -> telephonyController.confirmAndSendPendingDraft()
-            ActionCommand.CANCEL_DRAFT -> telephonyController.cancelPendingDraft()
+            ActionCommand.CONFIRM_SEND_DRAFT,
+            ActionCommand.CONFIRM_PENDING_ACTION -> telephonyController.confirmPendingInteraction()
+            ActionCommand.CANCEL_DRAFT,
+            ActionCommand.CANCEL_PENDING_ACTION -> telephonyController.cancelPendingInteraction()
+            ActionCommand.SELECT_CONTACT_OPTION -> telephonyController.selectCandidateFromPending(targetName ?: messageBody ?: "")
+            ActionCommand.SUPPLY_DRAFT_BODY -> telephonyController.supplyPendingMessageBody(messageBody ?: targetName ?: "")
+            ActionCommand.APP_SEARCH_IN_SCREEN -> deviceController.triggerAccessibilityAction("search_in_app", targetName ?: messageBody).second
+            ActionCommand.SUBMIT_SCREEN_INPUT -> deviceController.triggerAccessibilityAction(targetName ?: "submit_input", messageBody).second
             ActionCommand.ANSWER_CALL -> {
                 if (callReceiver.answerCall(appContext)) "Answering incoming call."
                 else "Could not answer call — ensure Phone / Answer Calls or Accessibility permission is granted."
@@ -468,6 +475,19 @@ class VanieSystemControlApi(
             ActionCommand.DEVICE_MODE_DRIVING,
             ActionCommand.DEVICE_MODE_MEETING -> executeRoutineSynchronously(action)
             ActionCommand.SYSTEM_REPORT -> formatHumanReadableReport()
+            ActionCommand.FLOATING_BUBBLE_ON -> {
+                if (VanieFloatingBubbleService.canDrawOverlay(appContext)) {
+                    VanieFloatingBubbleService.showBubble(appContext, autoStartVoice = true)
+                    "Floating live VANIE bubble activated over your screen."
+                } else {
+                    deviceController.openSpecialPermissionSetting("overlay")
+                    "Opened Display Over Other Apps permission. Allow VANIE so the floating live bubble works over any app."
+                }
+            }
+            ActionCommand.FLOATING_BUBBLE_OFF -> {
+                VanieFloatingBubbleService.hideBubble(appContext)
+                "Floating live VANIE bubble closed."
+            }
             ActionCommand.CHECK_APP_UPDATE,
             ActionCommand.INSTALL_APP_UPDATE -> "Open the VANIE Update panel in Menu to download and replace with the latest build."
             ActionCommand.NONE -> null

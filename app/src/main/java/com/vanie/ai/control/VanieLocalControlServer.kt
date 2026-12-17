@@ -9,6 +9,9 @@ import com.vanie.ai.nlp.ActionCommand
 import com.vanie.ai.notification.VanieNotificationService
 import com.vanie.ai.receiver.VanieCallReceiver
 import com.vanie.ai.service.VanieVoiceService
+import com.vanie.ai.telephony.ContactResolutionResult
+import com.vanie.ai.telephony.VaniePendingActionStore
+import com.vanie.ai.telephony.VanieTelephonyController
 import kotlinx.coroutines.runBlocking
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -176,6 +179,37 @@ class VanieLocalControlServer(
                     val apps = VanieDeviceController(context).getLaunchableAppsList(60)
                         .map { mapOf("label" to it.first, "packageName" to it.second) }
                     writeJsonResponse(sock.getOutputStream(), 200, gson.toJson(mapOf("ok" to true, "apps" to apps)))
+                }
+                path == "/api/contacts/search" && method == "POST" -> {
+                    val obj = if (body.isNotBlank()) JsonParser.parseString(body).asJsonObject else null
+                    val q = obj?.get("query")?.takeIf { !it.isJsonNull }?.asString?.trim().orEmpty()
+                    val tc = VanieTelephonyController(context)
+                    val res = tc.resolveContactPrecision(q)
+                    val matches = when (res) {
+                        is ContactResolutionResult.SingleMatch -> listOf(res.contact)
+                        is ContactResolutionResult.MultipleMatches -> res.matches
+                        is ContactResolutionResult.NoMatch -> emptyList()
+                    }
+                    writeJsonResponse(sock.getOutputStream(), 200, gson.toJson(mapOf("ok" to true, "query" to q, "matches" to matches)))
+                }
+                path == "/api/pending" && method == "GET" -> {
+                    val pending = VaniePendingActionStore.getActive()
+                    writeJsonResponse(sock.getOutputStream(), 200, gson.toJson(mapOf("ok" to true, "pending" to pending)))
+                }
+                path == "/api/pending" && method == "POST" -> {
+                    val obj = JsonParser.parseString(body).asJsonObject
+                    val decision = obj.get("decision")?.takeIf { !it.isJsonNull }?.asString?.lowercase()?.trim().orEmpty()
+                    val choice = obj.get("choice")?.takeIf { !it.isJsonNull }?.asString
+                    val msgText = obj.get("message")?.takeIf { !it.isJsonNull }?.asString
+                    val tc = VanieTelephonyController(context)
+                    val feedback = when (decision) {
+                        "confirm", "yes", "agree" -> tc.confirmPendingInteraction()
+                        "cancel", "no", "disagree" -> tc.cancelPendingInteraction()
+                        "select" -> tc.selectCandidateFromPending(choice.orEmpty())
+                        "body", "message" -> tc.supplyPendingMessageBody(msgText.orEmpty())
+                        else -> "Unknown pending decision: $decision"
+                    }
+                    writeJsonResponse(sock.getOutputStream(), 200, gson.toJson(mapOf("ok" to true, "message" to feedback, "pending" to VaniePendingActionStore.getActive())))
                 }
                 path == "/api/events" && method == "GET" -> {
                     val events = automationConfig.getRecentEvents()

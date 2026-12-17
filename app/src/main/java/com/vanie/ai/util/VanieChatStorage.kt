@@ -39,7 +39,8 @@ data class VanieUserProfile(
     val speechRate: Float = 1.0f,
     val typingAnimationEnabled: Boolean = true,
     val conciseMode: Boolean = false,
-    val autoListenAfterReply: Boolean = true
+    val autoListenAfterReply: Boolean = true,
+    val floatingBubbleEnabled: Boolean = true
 )
 
 object VanieChatStorage {
@@ -96,7 +97,8 @@ object VanieChatStorage {
                 speechRate = flt("speechRate", 1.0f).coerceIn(0.75f, 1.35f),
                 typingAnimationEnabled = bool("typingAnimationEnabled", true),
                 conciseMode = bool("conciseMode", false),
-                autoListenAfterReply = resolvedAutoListen
+                autoListenAfterReply = resolvedAutoListen,
+                floatingBubbleEnabled = bool("floatingBubbleEnabled", true)
             )
         } catch (_: Exception) {
             VanieUserProfile()

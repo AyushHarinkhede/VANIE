@@ -150,6 +150,14 @@ class VaniePythonBridge(private val context: Context) {
                 "OPEN_DEVICE_SETTING" -> ActionCommand.OPEN_DEVICE_SETTING
                 "TOGGLE_SCREEN_SWITCH" -> ActionCommand.TOGGLE_SCREEN_SWITCH
                 "TAP_SCREEN_INDEX" -> ActionCommand.TAP_SCREEN_INDEX
+                "APP_SEARCH_IN_SCREEN" -> ActionCommand.APP_SEARCH_IN_SCREEN
+                "SUBMIT_SCREEN_INPUT" -> ActionCommand.SUBMIT_SCREEN_INPUT
+                "CONFIRM_PENDING_ACTION" -> ActionCommand.CONFIRM_PENDING_ACTION
+                "CANCEL_PENDING_ACTION" -> ActionCommand.CANCEL_PENDING_ACTION
+                "SELECT_CONTACT_OPTION" -> ActionCommand.SELECT_CONTACT_OPTION
+                "SUPPLY_DRAFT_BODY" -> ActionCommand.SUPPLY_DRAFT_BODY
+                "FLOATING_BUBBLE_ON" -> ActionCommand.FLOATING_BUBBLE_ON
+                "FLOATING_BUBBLE_OFF" -> ActionCommand.FLOATING_BUBBLE_OFF
                 "OPEN_CAMERA" -> ActionCommand.OPEN_CAMERA
                 "OPEN_GALLERY" -> ActionCommand.OPEN_GALLERY
                 "OPEN_SETTINGS" -> ActionCommand.OPEN_SETTINGS

@@ -132,6 +132,16 @@ class VanieAppUpdater(
     @Volatile
     private var pendingApkPath: String? = null
 
+    private val installCallbackReceived = AtomicBoolean(false)
+    private val installFallbackWatchdog = Runnable {
+        if (!installCallbackReceived.get()) {
+            val apkFile = pendingApkPath?.let { File(it) } ?: stagedApkFile()
+            if (apkFile.exists() && isZipApkMagic(apkFile)) {
+                launchFileProviderFallback(apkFile)
+            }
+        }
+    }
+
     @Volatile
     private var lastSnapshotJson: String = "{}"
 
@@ -147,6 +157,8 @@ class VanieAppUpdater(
     private val installReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context?, intent: Intent?) {
             if (intent == null || intent.action != ACTION_INSTALL_STATUS) return
+            installCallbackReceived.set(true)
+            mainHandler.removeCallbacks(installFallbackWatchdog)
             val statusCode = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, -999)
             val legacyStatus = intent.getIntExtra("android.content.pm.extra.LEGACY_STATUS", 0)
             val statusMsg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: ""
@@ -391,6 +403,10 @@ class VanieAppUpdater(
                 var stagedMeta = if (staged.exists() && staged.length() > MIN_APK_BYTES) {
                     verifyApkArchive(staged, snap.versionCode, checkCert = true)
                 } else null
+                if (staged.exists() && stagedMeta == null) {
+                    cleanupStagedArtifacts(deleteApk = true, deletePart = false)
+                    pendingApkPath = null
+                }
                 var stagedBlobSha = if (stagedMeta != null) {
                     getOrComputeFileBlobSha(staged).orEmpty()
                 } else ""
@@ -669,6 +685,7 @@ class VanieAppUpdater(
         )
 
         awaitingPermissionResume = false
+        installCallbackReceived.set(false)
         ensureInstallReceiverRegistered()
         emitState(
             status = "installing",
@@ -679,9 +696,12 @@ class VanieAppUpdater(
             readyToInstall = true
         )
 
+        mainHandler.removeCallbacks(installFallbackWatchdog)
+        mainHandler.postDelayed(installFallbackWatchdog, 3200L)
         thread(name = "VanieInstallSession", isDaemon = true) {
             val started = installViaPackageInstaller(apkFile)
             if (!started) {
+                mainHandler.removeCallbacks(installFallbackWatchdog)
                 mainHandler.post {
                     launchFileProviderFallback(apkFile)
                 }
@@ -714,6 +734,7 @@ class VanieAppUpdater(
     }
 
     fun dispose() {
+        mainHandler.removeCallbacks(installFallbackWatchdog)
         cancelUpdate()
         if (receiverRegistered.compareAndSet(true, false)) {
             try {
@@ -1072,6 +1093,7 @@ class VanieAppUpdater(
         }
 
         val resolvedCommitSha = pathCommit.commitSha.ifBlank { branchSha }
+        val metadataCommitSha = branchSha.ifBlank { resolvedCommitSha }
 
         // Phase 2: Resolve exact Gradle version metadata, exact Git blob SHA & byte size from ?ref=<commitSha>, plus CDN probe
         var meta = RemoteVersionInfo()
@@ -1085,7 +1107,7 @@ class VanieAppUpdater(
 
         thread(name = "VanieCheckVersion", isDaemon = true) {
             try {
-                meta = fetchRemoteGradleMetadata(resolvedCommitSha)
+                meta = fetchRemoteGradleMetadata(metadataCommitSha)
             } finally {
                 latch2.countDown()
             }
@@ -1129,13 +1151,18 @@ class VanieAppUpdater(
             bestRelease.versionName.isNotBlank() &&
             meta.versionName.isNotBlank() &&
             compareVersionNames(bestRelease.versionName, meta.versionName) > 0
+        val releaseMatchesRepoSemver = bestRelease != null &&
+            bestRelease.versionName.isNotBlank() &&
+            meta.versionName.isNotBlank() &&
+            compareVersionNames(bestRelease.versionName, meta.versionName) == 0
 
         if (bestRelease != null && (probedUrl == null || releaseHasHigherSemver)) {
+            val effectiveReleaseVerCode = if (releaseMatchesRepoSemver && meta.versionCode > 0L) meta.versionCode else 0L
             return bestRelease.copy(
                 versionName = bestRelease.versionName.ifBlank { meta.versionName },
-                versionCode = maxOf(bestRelease.versionCode, meta.versionCode),
-                commitSha = resolvedCommitSha,
-                blobSha = blobSha,
+                versionCode = effectiveReleaseVerCode,
+                commitSha = if (releaseMatchesRepoSemver) resolvedCommitSha else "",
+                blobSha = if (releaseMatchesRepoSemver) blobSha else "",
                 releaseNotes = bestRelease.releaseNotes.ifBlank { cleanNotes },
                 updatedAtLabel = formattedDate
             )
@@ -1353,10 +1380,46 @@ class VanieAppUpdater(
     }
 
     /**
-     * Fetches exact (gitBlobSha, byteSize) from GitHub Contents API using ?ref=<sha>
-     * (and falls back to root VANIE.apk and Git Trees API if Contents fails).
+     * Fetches exact (gitBlobSha, byteSize) cleanly from Git Trees API in one call,
+     * falling back to GitHub Contents API (?ref=<sha>) if tree lookup is unavailable.
      */
     private fun fetchContentApkMeta(sha: String): Pair<String, Long>? {
+        if (sha.isNotBlank()) {
+            try {
+                val conn = openConnectionWithRedirects(
+                    "$API_HOST/repos/$REPO_OWNER/$REPO_NAME/git/trees/$sha?recursive=1",
+                    "GET",
+                    accept = "application/vnd.github+json",
+                    timeoutMs = 8000
+                )
+                try {
+                    if (conn.responseCode in 200..299) {
+                        val body = conn.inputStream.bufferedReader().use { it.readText() }
+                        val tree = JsonParser.parseString(body).asJsonObject.getAsJsonArray("tree")
+                        if (tree != null) {
+                            var fallbackRootApk: Pair<String, Long>? = null
+                            for (el in tree) {
+                                val entry = el.asJsonObject
+                                val p = entry.get("path")?.asString
+                                val blobSha = entry.get("sha")?.takeIf { !it.isJsonNull }?.asString?.trim().orEmpty()
+                                val size = entry.get("size")?.takeIf { !it.isJsonNull }?.asLong ?: -1L
+                                if (p == APK_REPO_PATH && (blobSha.isNotBlank() || size > MIN_APK_BYTES)) {
+                                    return blobSha to size
+                                }
+                                if (p == APK_ROOT_FALLBACK && (blobSha.isNotBlank() || size > MIN_APK_BYTES)) {
+                                    fallbackRootApk = blobSha to size
+                                }
+                            }
+                            if (fallbackRootApk != null) return fallbackRootApk
+                        }
+                    }
+                } finally {
+                    conn.disconnect()
+                }
+            } catch (_: Exception) {
+            }
+        }
+
         val refs = if (sha.isNotBlank()) listOf(sha) else listOf("master", "main")
         for (ref in refs) {
             for (path in listOf(APK_REPO_PATH, APK_ROOT_FALLBACK)) {
@@ -1382,37 +1445,6 @@ class VanieAppUpdater(
                     }
                 } catch (_: Exception) {
                 }
-            }
-        }
-
-        if (sha.isNotBlank()) {
-            try {
-                val conn = openConnectionWithRedirects(
-                    "$API_HOST/repos/$REPO_OWNER/$REPO_NAME/git/trees/$sha?recursive=1",
-                    "GET",
-                    accept = "application/vnd.github+json",
-                    timeoutMs = 8000
-                )
-                try {
-                    if (conn.responseCode in 200..299) {
-                        val body = conn.inputStream.bufferedReader().use { it.readText() }
-                        val tree = JsonParser.parseString(body).asJsonObject.getAsJsonArray("tree")
-                        if (tree != null) {
-                            for (el in tree) {
-                                val entry = el.asJsonObject
-                                val p = entry.get("path")?.asString
-                                if (p == APK_REPO_PATH || p == APK_ROOT_FALLBACK) {
-                                    val blobSha = entry.get("sha")?.asString?.trim().orEmpty()
-                                    val size = entry.get("size")?.asLong ?: -1L
-                                    return blobSha to size
-                                }
-                            }
-                        }
-                    }
-                } finally {
-                    conn.disconnect()
-                }
-            } catch (_: Exception) {
             }
         }
         return null
@@ -1713,11 +1745,12 @@ class VanieAppUpdater(
     private fun ensureInstallReceiverRegistered() {
         if (receiverRegistered.compareAndSet(false, true)) {
             try {
+                // Must be RECEIVER_EXPORTED on Android 13/14+ so system PackageInstaller callbacks arrive
                 ContextCompat.registerReceiver(
                     appContext,
                     installReceiver,
                     IntentFilter(ACTION_INSTALL_STATUS),
-                    ContextCompat.RECEIVER_NOT_EXPORTED
+                    ContextCompat.RECEIVER_EXPORTED
                 )
             } catch (_: Exception) {
                 receiverRegistered.set(false)

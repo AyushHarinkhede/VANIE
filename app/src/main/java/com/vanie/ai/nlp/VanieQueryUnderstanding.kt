@@ -3,6 +3,9 @@ package com.vanie.ai.nlp
 import com.vanie.ai.api.ChatHistoryTurn
 import com.vanie.ai.brain.OfflineChatTopic
 import com.vanie.ai.brain.VanieOfflineChatEngine
+import com.vanie.ai.telephony.PendingStep
+import com.vanie.ai.telephony.VanieContactMatcher
+import com.vanie.ai.telephony.VaniePendingActionStore
 import java.util.Locale
 
 enum class QueryKind {
@@ -83,7 +86,8 @@ object VanieQueryUnderstanding {
     )
 
     private val greetingLeadRegex = Regex(
-        "(?i)^(?:hi+|hello+|helo+|hlo|hlw|hey+|hy|namaste|namaskar|hola|yo|vanie)[,!.:\\s]+(.+)$"
+        "(?i)^(?:(?:hi+|hello+|helo+|hlo|hlw|hey+|hy|namaste|namaskar|hola|yo|ok|okay)[,!.:\\s]+(?:vanie|vani)|" +
+            "(?:hi+|hello+|helo+|hlo|hlw|hey+|hy|namaste|namaskar|hola|yo|vanie|vani))[,!.:\\s]+(.+)$"
     )
 
     private val acknowledgementSet = setOf(
@@ -146,9 +150,10 @@ object VanieQueryUnderstanding {
 
     private val explicitActionCommandRegex = Regex(
         "(?i)^(?:please\\s+)?(?:turn on|turn off|switch on|switch off|enable|disable|toggle|set|open|launch|" +
-            "call|dial|whatsapp|sms|text|reply|tap|click|press|long press|type|scroll|swipe|pause|resume|skip|navigate|" +
+            "call|dial|whatsapp|sms|text|message|reply|tap|click|press|long press|type|scroll|swipe|pause|resume|skip|navigate|" +
             "play|start|pause|reset|add task|clear tasks|show tasks|take screenshot|lock|go back|go home|" +
             "pick|pickup|answer|cut|disconnect|reject|mute|unmute|silence|dismiss|clear notification|" +
+            "search inside|search in app|in app search|search for|search|select|choose|submit|hit enter|press enter|clear text|clear input|" +
             "activate|focus mode|sleep mode|driving mode|meeting mode|split screen|copy|search web|" +
             "check update|check for update|update vanie|update app|install update|download update)\\b"
     )
@@ -196,6 +201,27 @@ object VanieQueryUnderstanding {
         val strippedGreetingQuery = stripGreetingPrefixIfSubstantive(normalized)
         val effective = strippedGreetingQuery ?: normalized
         val lowerEff = effective.lowercase(Locale.US).trim().trimEnd('?', '.', '!', ',')
+
+        // 1b. Active pending call/message confirmation, contact disambiguation, or draft body capture
+        val activePending = VaniePendingActionStore.getActive()
+        if (hasPendingDraftOrAlarm || activePending != null) {
+            val isConfirmOrReject = VanieContactMatcher.isConfirmPhrase(effective) ||
+                VanieContactMatcher.isRejectPhrase(effective)
+            val isChoiceTurn = activePending?.step == PendingStep.AWAITING_CONTACT_CHOICE &&
+                !informationalQuestionStartRegex.containsMatchIn(effective.trim())
+            val isBodyTurn = activePending?.step == PendingStep.AWAITING_MESSAGE_BODY &&
+                effective.isNotBlank()
+            if (isConfirmOrReject || isChoiceTurn || isBodyTurn) {
+                return QueryAnalysis(
+                    rawQuery = rawQuery,
+                    effectiveQuery = effective,
+                    normalizedQuery = normalized,
+                    queryKind = QueryKind.DEVICE_OR_UTILITY,
+                    language = language,
+                    isInformationalQuestion = false
+                )
+            }
+        }
 
         // 2. Pure Greeting
         if (strippedGreetingQuery == null && lowerEff in greetingOnlySet) {
@@ -349,8 +375,11 @@ object VanieQueryUnderstanding {
             (explicitActionCommandRegex.containsMatchIn(effective) ||
                 Regex("(?i)\\b(torch|flashlight|wifi|bluetooth|hotspot|airplane|mobile data|data on|data off|dark mode|dark theme|battery saver|power saving|auto brightness|nfc|developer options|dnd|silent mode|vibrate mode|ring mode|" +
                     "brightness|volume|screenshot|lock screen|alarm|timer|stopwatch|scroll down|scroll up|swipe left|swipe right|" +
-                    "read screen|inspect screen|split screen|go back|recent apps|power menu|auto rotate|rotation on|rotation off|speaker on|speaker off|" +
-                    "toggle|switch on screen|item \\d+|option \\d+|" +
+                    "read screen|inspect screen|screen par kya hai|kya options hain|what is on screen|" +
+                    "split screen|go back|recent apps|power menu|auto rotate|rotation on|rotation off|speaker on|speaker off|put on speaker|put call on speaker|on speaker|speaker lagao|speaker chalu|speaker band|off speaker|take off speaker|" +
+                    "toggle|switch on screen|item \\d+|option \\d+|search karo|scroll to top|go to top|clear text|clear input|press enter|submit|" +
+                    "floating bubble|live bubble|bubble on|bubble off|close bubble|hide bubble|" +
+                    "call karo|phone karo|phone lagao|whatsapp karo|message karo|" +
                     "pause music|pause song|play music|play song|next song|previous song|auto answer|auto pickup|" +
                     "auto reply|auto read message|missed call reply|background voice|bg voice|background control|always on voice|" +
                     "system api|control api|local api|control server|" +

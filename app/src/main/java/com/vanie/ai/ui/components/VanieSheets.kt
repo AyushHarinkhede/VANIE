@@ -1077,6 +1077,7 @@ fun VanieChatControlsSheet(
     onToggleTypingAnim: (Boolean) -> Unit,
     onToggleConciseMode: (Boolean) -> Unit = {},
     onToggleAutoListen: (Boolean) -> Unit = {},
+    onToggleFloatingBubble: (Boolean) -> Unit = {},
     onRequestClearChat: () -> Unit,
     onRequestExportChat: () -> Unit,
     onQuickPromptClick: (String) -> Unit = {},
@@ -1626,6 +1627,14 @@ fun VanieChatControlsSheet(
         )
 
         ControlSwitchRow(
+            icon = Icons.Rounded.AutoAwesome,
+            title = "Floating Live Bubble (BG RAM)",
+            subtitle = "Hover live VANIE orb over any app when minimized",
+            checked = profile.floatingBubbleEnabled,
+            onCheckedChange = onToggleFloatingBubble
+        )
+
+        ControlSwitchRow(
             icon = Icons.Rounded.Edit,
             title = "Short & Crisp Answers",
             subtitle = "Keep chat answers compact by default",
@@ -1857,6 +1866,15 @@ fun VanieChatControlsSheet(
                         onClick = { onOpenSpecialPermission("notification_listener") }
                     )
                 }
+
+                ControlActionPill(
+                    modifier = Modifier.fillMaxWidth(),
+                    icon = Icons.Rounded.GraphicEq,
+                    label = "Floating Bubble Overlay Permission",
+                    enabled = true,
+                    accent = Color(0xFF22D3EE),
+                    onClick = { onOpenSpecialPermission("overlay") }
+                )
 
                 ControlActionPill(
                     modifier = Modifier.fillMaxWidth(),
