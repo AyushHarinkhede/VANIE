@@ -72,7 +72,7 @@ class VanieAppUpdater(
     data class UpdateUiState(
         val status: String = "idle",
         val progress: Int = 0,
-        val message: String = "Tap Check Git to look for the latest VANIE APK.",
+        val message: String = "Check for the latest VANIE update.",
         val currentVersionName: String = "",
         val currentVersionCode: Long = 0L,
         val remoteVersionName: String = "",
@@ -342,7 +342,7 @@ class VanieAppUpdater(
                     stagedMeta != null ->
                         "Update ready to install (v${stagedMeta.first.ifBlank { stagedRemoteVer.ifBlank { snap.versionName } }})."
                     justUpdatedBanner.isNotBlank() -> justUpdatedBanner
-                    else -> "Tap Check Git to look for the latest VANIE APK."
+                    else -> "Check for the latest VANIE update."
                 },
                 currentVersionName = snap.versionName,
                 currentVersionCode = snap.versionCode,
@@ -424,7 +424,7 @@ class VanieAppUpdater(
                 latestState = emitState(
                     status = "checking",
                     progress = 0,
-                    message = "Checking GitHub repository for latest APK...",
+                    message = "Checking for the latest update...",
                     currentVersionName = snap.versionName,
                     currentVersionCode = snap.versionCode,
                     installedCommitShort = installedShort,
@@ -460,7 +460,7 @@ class VanieAppUpdater(
                         emitState(
                             status = "error",
                             progress = 0,
-                            message = "Unable to reach GitHub right now. Please check your internet connection.",
+                            message = "Internet connection unavailable. Check your connection and try again.",
                             currentVersionName = snap.versionName,
                             currentVersionCode = snap.versionCode,
                             installedCommitShort = installedShort,
@@ -548,7 +548,7 @@ class VanieAppUpdater(
                     latestState = emitState(
                         status = "up_to_date",
                         progress = 0,
-                        message = "VANIE is up to date with latest repo build (v${snap.versionName}).",
+                        message = "VANIE is up to date.",
                         currentVersionName = snap.versionName,
                         currentVersionCode = snap.versionCode,
                         remoteVersionName = remote.versionName.ifBlank { snap.versionName },
@@ -575,12 +575,10 @@ class VanieAppUpdater(
                         mainHandler.post { installDownloadedUpdate() }
                     }
                 } else {
-                    val verLabel = remote.versionName.ifBlank { "New build" }
-                    val commitTag = remote.commitSha.take(7).takeIf { it.isNotBlank() }?.let { " • $it" } ?: ""
                     latestState = emitState(
                         status = "available",
                         progress = 0,
-                        message = "New VANIE build ready ($verLabel$commitTag). Tap Download & Replace.",
+                        message = "A new update is ready to download.",
                         currentVersionName = snap.versionName,
                         currentVersionCode = snap.versionCode,
                         remoteVersionName = remote.versionName,
@@ -966,7 +964,7 @@ class VanieAppUpdater(
         emitState(
             status = "verifying",
             progress = 100,
-            message = "Verifying APK integrity, Git checksum & signature...",
+            message = "Verifying the downloaded update...",
             currentVersionName = snap.versionName,
             currentVersionCode = snap.versionCode,
             remoteVersionName = remote.versionName,
@@ -2356,7 +2354,15 @@ class VanieAppUpdater(
             ) {
                 return "Unable to complete update download right now. Please try again."
             }
-            if (lower.contains("unknownhost") || lower.contains("timeout") || lower.contains("failed to connect")) {
+            if (lower.contains("unknownhost") ||
+                lower.contains("timeout") ||
+                lower.contains("failed to connect") ||
+                lower.contains("connection reset") ||
+                lower.contains("connection refused") ||
+                lower.contains("network is unreachable") ||
+                lower.contains("no route to host") ||
+                lower.contains("unable to resolve host")
+            ) {
                 return "Internet connection unavailable. Please connect and retry."
             }
             return text

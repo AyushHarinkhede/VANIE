@@ -1,5 +1,5 @@
 <resources>
     <string name="app_name">VANIE</string>
-    <string name="accessibility_service_description">VANIE Accessibility Service automates hands-free WhatsApp messaging and system voice shortcuts.</string>
+    <string name="accessibility_service_description">While enabled, VANIE can read visible screen content and perform taps, typing, or scrolling for actions you request. You can turn it off anytime in Accessibility settings.</string>
     <string name="google_web_client_id" translatable="false"></string>
 </resources>

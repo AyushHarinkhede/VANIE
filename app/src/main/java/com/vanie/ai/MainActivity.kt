@@ -30,6 +30,7 @@ import com.vanie.ai.api.ChatHistoryTurn
 import com.vanie.ai.api.ToolerApiSuite
 import com.vanie.ai.api.VanieApiConfig
 import com.vanie.ai.api.VanieOnlineApiClient
+import com.vanie.ai.accessibility.VanieAccessibilityService
 import com.vanie.ai.brain.VanieAgentOrchestrator
 import com.vanie.ai.brain.VanieOfflineChatEngine
 import com.vanie.ai.brain.VanieSelfLearningEngine
@@ -147,6 +148,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private val googleSyncStatusState = mutableStateOf<String?>(null)
     private val customGoogleClientIdState = mutableStateOf("")
     private val apiTestStatusState = mutableStateOf<String?>(null)
+    private val accessibilityControlConnectedState = mutableStateOf(false)
 
     private val googleSignInLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -304,6 +306,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     userProfile = userProfileState.value,
                     apiSettings = apiSettingsState.value,
                     automationSettings = automationSettingsState.value,
+                    accessibilityControlConnected = accessibilityControlConnectedState.value,
                     updateState = updateUiState.value,
                     openUpdateTrigger = openUpdateTriggerState.value,
                     googleSyncBusy = googleSyncBusyState.value,
@@ -335,9 +338,14 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     onUpdateAutomation = { snapshot -> updateAutomationSettings(snapshot) },
                     onOpenSpecialPermission = { perm -> deviceController.openSpecialPermissionSetting(perm) },
                     onRequestSystemReport = { handleUserMessage("system report") },
-                    onCheckUpdate = { appUpdater.checkForUpdate(autoDownloadIfAvailable = false) },
+                    onCheckUpdate = {
+                        appUpdater.checkForUpdate(
+                            autoDownloadIfAvailable = false,
+                            respectWifiAutoSetting = true
+                        )
+                    },
                     onDownloadAndInstallUpdate = { force ->
-                        appUpdater.startUpdate(forceDownload = force, autoInstallAfterDownload = true)
+                        appUpdater.startUpdate(forceDownload = force, autoInstallAfterDownload = false)
                     },
                     onInstallReadyUpdate = { appUpdater.installDownloadedUpdate() },
                     onCancelUpdate = { appUpdater.cancelUpdate() },
@@ -1500,6 +1508,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     override fun onResume() {
         super.onResume()
         appUpdater.onHostResume()
+        mainHandler.postDelayed({
+            accessibilityControlConnectedState.value = VanieAccessibilityService.isConnected()
+        }, 300L)
     }
 
     override fun onInit(status: Int) {
@@ -1646,8 +1657,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             when (action) {
                 ActionCommand.CHECK_APP_UPDATE -> {
                     mainHandler.post { openUpdateTriggerState.value += 1 }
-                    appUpdater.checkForUpdate(autoDownloadIfAvailable = false)
-                    "Opening VANIE Update panel and checking GitHub for the latest APK..."
+                    appUpdater.checkForUpdate(
+                        autoDownloadIfAvailable = false,
+                        respectWifiAutoSetting = true
+                    )
+                    "Opening VANIE Update panel and checking for the latest update..."
                 }
                 ActionCommand.INSTALL_APP_UPDATE -> {
                     mainHandler.post { openUpdateTriggerState.value += 1 }
@@ -1657,7 +1671,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                         "Opening Android installer to replace VANIE with the downloaded update..."
                     } else {
                         appUpdater.startUpdate(forceDownload = false, autoInstallAfterDownload = true)
-                        "Checking GitHub and downloading the latest VANIE APK to replace the app..."
+                        "Downloading the latest VANIE update. Android will ask you to confirm installation."
                     }
                 }
                 ActionCommand.FLOATING_BUBBLE_ON -> {

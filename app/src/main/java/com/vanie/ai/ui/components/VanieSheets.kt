@@ -409,7 +409,7 @@ fun LiquidGlassConfirmationDialog(
 }
 
 /**
- * Animated Liquid Glass modal for checking & installing VANIE updates straight from GitHub main.
+ * Animated Liquid Glass modal for downloading and installing VANIE updates.
  */
 @Composable
 fun LiquidGlassUpdateDialog(
@@ -428,6 +428,28 @@ fun LiquidGlassUpdateDialog(
     }
 
     val isBusy = updateState.status in setOf("checking", "downloading", "verifying")
+    val statusMessage = when (updateState.status) {
+        "idle" -> "Check for the latest update."
+        "checking" -> "Checking for updates..."
+        "downloading" -> "Downloading update..."
+        "verifying" -> "Finishing download..."
+        "available" -> "A new update is ready to download."
+        "up_to_date" -> "You’re using the latest version."
+        "ready" -> "Download complete. Ready to install."
+        "needs_permission" -> "Allow VANIE to install updates in Android settings, then tap Install."
+        "installing" -> "Confirm installation in the Android prompt."
+        "error" -> updateState.message.ifBlank { "Couldn't connect. Check your internet connection and try again." }
+        else -> updateState.message.ifBlank { "Check for the latest update." }
+    }
+
+    fun formatUpdateSize(bytes: Long): String {
+        val megabytes = bytes / (1024f * 1024f)
+        return if (megabytes >= 1024f) {
+            String.format(Locale.US, "%.1f GB", megabytes / 1024f)
+        } else {
+            String.format(Locale.US, "%.1f MB", megabytes)
+        }
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         AnimatedVisibility(
@@ -500,12 +522,8 @@ fun LiquidGlassUpdateDialog(
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White
                                 )
-                                val buildTag = updateState.installedCommitShort
-                                    .takeIf { it.isNotBlank() }
-                                    ?.let { " • $it" }
-                                    ?: ""
                                 Text(
-                                    text = "Installed: v${updateState.currentVersionName.ifBlank { "3.4.0" }} (Build ${updateState.currentVersionCode.coerceAtLeast(1)})$buildTag",
+                                    text = "Installed build #${updateState.currentVersionCode.coerceAtLeast(1)}",
                                     fontSize = 11.sp,
                                     color = VanieTextMuted
                                 )
@@ -575,59 +593,51 @@ fun LiquidGlassUpdateDialog(
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
-                                text = updateState.message.ifBlank { "Ready to check GitHub for latest VANIE APK." },
+                                text = statusMessage,
                                 fontSize = 13.sp,
                                 lineHeight = 19.sp,
-                                color = Color.White.copy(alpha = 0.92f)
+                                color = if (updateState.status == "error") {
+                                    Color(0xFFFF9A9A)
+                                } else {
+                                    Color.White.copy(alpha = 0.92f)
+                                }
                             )
 
-                            if (updateState.remoteVersionName.isNotBlank() || updateState.remoteCommitShort.isNotBlank()) {
-                                val sizeLabel = if (updateState.totalBytes > 0L) {
-                                    " • %.1f MB".format(updateState.totalBytes / (1024f * 1024f))
-                                } else ""
-                                val commitLabel = updateState.remoteCommitShort
-                                    .takeIf { it.isNotBlank() }
-                                    ?.let { " • build $it" }
-                                    ?: ""
-                                val verText = updateState.remoteVersionName.ifBlank {
-                                    updateState.currentVersionName.ifBlank { "3.4.0" }
-                                }
+                            if (updateState.remoteVersionCode > 0L) {
                                 Text(
-                                    text = "Latest GitHub APK: v$verText$commitLabel$sizeLabel",
+                                    text = "Latest published build #${updateState.remoteVersionCode}",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = VaniePeriwinkleStart
                                 )
                             }
 
-                            if (updateState.updatedAtLabel.isNotBlank()) {
+                            if (updateState.totalBytes > 0L && updateState.status != "downloading") {
                                 Text(
-                                    text = "Published: ${updateState.updatedAtLabel}",
+                                    text = "Download size: ${formatUpdateSize(updateState.totalBytes)}",
                                     fontSize = 11.sp,
                                     color = VanieTextMuted
                                 )
                             }
 
-                            if (updateState.releaseNotes.isNotBlank()) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(Color.White.copy(alpha = 0.04f))
-                                        .padding(horizontal = 10.dp, vertical = 7.dp)
-                                ) {
-                                    Text(
-                                        text = updateState.releaseNotes,
-                                        fontSize = 11.sp,
-                                        lineHeight = 16.sp,
-                                        color = Color.White.copy(alpha = 0.78f),
-                                        maxLines = 3,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
+                            if (updateState.updatedAtLabel.isNotBlank()) {
+                                Text(
+                                    text = "Published ${updateState.updatedAtLabel}",
+                                    fontSize = 11.sp,
+                                    color = VanieTextMuted
+                                )
                             }
 
-                            if (updateState.status == "downloading" || updateState.status == "verifying") {
+                            if (updateState.status == "checking" || updateState.status == "verifying") {
+                                LinearProgressIndicator(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(6.dp)
+                                        .clip(RoundedCornerShape(999.dp)),
+                                    color = VanieNeonViolet,
+                                    trackColor = Color.White.copy(alpha = 0.14f)
+                                )
+                            } else if (updateState.status == "downloading") {
                                 LinearProgressIndicator(
                                     progress = { updateState.progress.coerceIn(0, 100) / 100f },
                                     color = VanieNeonViolet,
@@ -636,6 +646,23 @@ fun LiquidGlassUpdateDialog(
                                         .fillMaxWidth()
                                         .height(6.dp)
                                         .clip(RoundedCornerShape(999.dp))
+                                )
+                                val speedBytesPerSec = updateState.downloadSpeedBytesPerSec
+                                val speed = when {
+                                    speedBytesPerSec <= 0L -> "Calculating speed..."
+                                    speedBytesPerSec >= 1024L * 1024L ->
+                                        String.format(Locale.US, "%.1f MB/s", speedBytesPerSec / (1024f * 1024f))
+                                    else -> "${(speedBytesPerSec / 1024L).coerceAtLeast(1L)} KB/s"
+                                }
+                                val transfer = if (updateState.totalBytes > 0L) {
+                                    "${formatUpdateSize(updateState.downloadedBytes)} / ${formatUpdateSize(updateState.totalBytes)}"
+                                } else {
+                                    formatUpdateSize(updateState.downloadedBytes)
+                                }
+                                Text(
+                                    text = "$transfer • $speed",
+                                    fontSize = 11.sp,
+                                    color = VanieTextMuted
                                 )
                             }
                         }
@@ -664,13 +691,13 @@ fun LiquidGlassUpdateDialog(
                             Spacer(modifier = Modifier.width(8.dp))
                             Column {
                                 Text(
-                                    text = "Auto-download on Wi-Fi",
+                                    text = "Auto-download over Wi-Fi",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = Color.White
                                 )
                                 Text(
-                                    text = "Pre-fetch verified APK silently",
+                                    text = "Saves mobile data",
                                     fontSize = 10.sp,
                                     color = VanieTextMuted
                                 )
@@ -697,7 +724,7 @@ fun LiquidGlassUpdateDialog(
                                 ControlActionPill(
                                     modifier = Modifier.weight(1f),
                                     icon = Icons.Rounded.Close,
-                                    label = "Pause / Cancel",
+                                    label = "Cancel download",
                                     enabled = true,
                                     accent = Color(0xFFF87171),
                                     onClick = onCancelUpdate
@@ -716,49 +743,25 @@ fun LiquidGlassUpdateDialog(
                                     accent = Color(0xFF34D399),
                                     onClick = onInstallReadyApk
                                 )
-                                ControlActionPill(
-                                    modifier = Modifier.weight(1f),
-                                    icon = Icons.Rounded.Download,
-                                    label = "Re-fetch Git",
-                                    enabled = true,
-                                    accent = VaniePeriwinkleStart,
-                                    onClick = { onDownloadAndInstall(true) }
-                                )
                             }
                             updateState.status == "available" -> {
                                 ControlActionPill(
                                     modifier = Modifier.weight(1f),
                                     icon = Icons.Rounded.Download,
-                                    label = "Download & Replace",
+                                    label = "Download",
                                     enabled = true,
                                     accent = Color(0xFF34D399),
                                     onClick = { onDownloadAndInstall(false) }
-                                )
-                                ControlActionPill(
-                                    modifier = Modifier.weight(0.75f),
-                                    icon = Icons.Rounded.Refresh,
-                                    label = "Re-check",
-                                    enabled = true,
-                                    accent = VaniePeriwinkleStart,
-                                    onClick = onCheckUpdate
                                 )
                             }
                             else -> {
                                 ControlActionPill(
                                     modifier = Modifier.weight(1f),
                                     icon = Icons.Rounded.Refresh,
-                                    label = "Check Git",
+                                    label = if (updateState.status == "idle") "Check for updates" else "Check again",
                                     enabled = true,
                                     accent = VaniePeriwinkleStart,
                                     onClick = onCheckUpdate
-                                )
-                                ControlActionPill(
-                                    modifier = Modifier.weight(1f),
-                                    icon = Icons.Rounded.Download,
-                                    label = "Replace Latest",
-                                    enabled = true,
-                                    accent = VanieNeonViolet,
-                                    onClick = { onDownloadAndInstall(true) }
                                 )
                             }
                         }
@@ -1059,6 +1062,7 @@ fun VanieChatControlsSheet(
     profile: VanieUserProfile,
     apiSettings: ApiSettingsSnapshot,
     automationSettings: AutomationSettingsSnapshot = AutomationSettingsSnapshot(),
+    accessibilityControlConnected: Boolean = false,
     updateState: VanieAppUpdater.UpdateUiState = VanieAppUpdater.UpdateUiState(),
     googleSyncBusy: Boolean = false,
     googleSyncStatus: String? = null,
@@ -1742,7 +1746,7 @@ fun VanieChatControlsSheet(
                 ControlSwitchRow(
                     icon = Icons.Rounded.GraphicEq,
                     title = "Background Live Voice ('VANIE')",
-                    subtitle = "Stay active in BG for call pick/cut/mute, caller name & step device control",
+                    subtitle = "Listens for voice commands in the background with an ongoing notification; needs microphone and notification access",
                     checked = automationSettings.bgVoiceControlEnabled,
                     onCheckedChange = {
                         onUpdateAutomation(automationSettings.copy(bgVoiceControlEnabled = it))
@@ -1845,27 +1849,54 @@ fun VanieChatControlsSheet(
                     }
                 }
 
-                Row(
+                ControlActionPill(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    ControlActionPill(
-                        modifier = Modifier.weight(1f),
-                        icon = Icons.Rounded.SettingsSuggest,
-                        label = "Accessibility",
-                        enabled = true,
-                        accent = VanieMicBlueStart,
-                        onClick = { onOpenSpecialPermission("accessibility") }
-                    )
-                    ControlActionPill(
-                        modifier = Modifier.weight(1f),
-                        icon = Icons.Rounded.NotificationsActive,
-                        label = "Notifications",
-                        enabled = true,
-                        accent = VanieNeonViolet,
-                        onClick = { onOpenSpecialPermission("notification_listener") }
-                    )
-                }
+                    icon = Icons.Rounded.SettingsSuggest,
+                    label = "1. Allow restricted settings",
+                    enabled = true,
+                    accent = VanieMicBlueStart,
+                    onClick = { onOpenSpecialPermission("app_details") }
+                )
+                ControlActionPill(
+                    modifier = Modifier.fillMaxWidth(),
+                    icon = Icons.Rounded.SettingsSuggest,
+                    label = "2. Enable screen control",
+                    enabled = true,
+                    accent = VanieMicBlueStart,
+                    onClick = { onOpenSpecialPermission("accessibility") }
+                )
+
+                Text(
+                    text = if (accessibilityControlConnected) {
+                        "Screen control: Ready"
+                    } else {
+                        "Screen control: Not enabled"
+                    },
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (accessibilityControlConnected) VanieNeonViolet else VanieTextSecondary
+                )
+                Text(
+                    text = "Screen control can read visible labels and perform taps, typing, or scrolling for your commands. Android requires you to enable Accessibility manually.",
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp,
+                    color = VanieTextMuted
+                )
+                Text(
+                    text = "If Android says “Controlled by restricted setting”: tap step 1, open the ⋮ menu, choose “Allow restricted settings”, then return and tap step 2 to enable VANIE. Android requires you to approve this; VANIE cannot switch it on for you.",
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                    color = VanieTextSecondary
+                )
+
+                ControlActionPill(
+                    modifier = Modifier.fillMaxWidth(),
+                    icon = Icons.Rounded.NotificationsActive,
+                    label = "Notification Access",
+                    enabled = true,
+                    accent = VanieNeonViolet,
+                    onClick = { onOpenSpecialPermission("notification_listener") }
+                )
 
                 ControlActionPill(
                     modifier = Modifier.fillMaxWidth(),

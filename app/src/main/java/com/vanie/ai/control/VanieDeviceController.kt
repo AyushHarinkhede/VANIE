@@ -822,6 +822,10 @@ class VanieDeviceController(private val context: Context) {
                 "write_settings" -> Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS).apply {
                     data = Uri.parse("package:${appContext.packageName}")
                 }
+                "app_info", "app_details", "restricted_settings" ->
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        data = Uri.parse("package:${appContext.packageName}")
+                    }
                 "dnd", "notification_policy" -> Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
                 "accessibility" -> Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
                 "notification_listener", "notifications" -> Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)

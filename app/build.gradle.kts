@@ -12,8 +12,8 @@ android {
         applicationId = "com.vanie.ai"
         minSdk = 26
         targetSdk = 34
-        versionCode = 11
-        versionName = "3.7.1"
+        versionCode = 13
+        versionName = "3.7.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
