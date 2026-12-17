@@ -2,7 +2,6 @@ package com.vanie.ai.ui.components
 
 import android.graphics.BitmapFactory
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -18,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -32,7 +32,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -40,16 +39,15 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import java.io.File
-import com.vanie.ai.ui.theme.VanieAuroraBlueHighlight
 import com.vanie.ai.ui.theme.VanieAuroraIndigo
 import com.vanie.ai.ui.theme.VanieAuroraRoyalBlue
-import com.vanie.ai.ui.theme.VanieAuroraVioletGlow
-import com.vanie.ai.ui.theme.VanieElectricPurple
-import com.vanie.ai.ui.theme.VanieGridLine
 import com.vanie.ai.ui.theme.VanieLavenderBeam
 import com.vanie.ai.ui.theme.VanieNeonViolet
 import com.vanie.ai.ui.theme.VaniePeriwinkleMid
@@ -262,462 +260,162 @@ fun VanieSendIcon(
     }
 }
 
-/**
- * Bespoke futuristic architectural geometric VANIE wordmark with crossbar-less delta 'A',
- * orbital-node 'I', and chamfered floating-bar 'E' under a luminous aurora gradient.
- */
+/** Minimal wordmark that complements the emblem without competing with it. */
 @Composable
 fun VanieBrandWordmark(
     modifier: Modifier = Modifier
 ) {
-    val paths = remember {
-        val letterV = Path().apply {
-            moveTo(6f, 8f)
-            lineTo(22f, 36f)
-            lineTo(38f, 8f)
-        }
-        val letterA = Path().apply {
-            moveTo(50f, 36f)
-            lineTo(66f, 8f)
-            lineTo(82f, 36f)
-        }
-        val letterACore = Path().apply {
-            moveTo(59.5f, 25.5f)
-            lineTo(72.5f, 25.5f)
-        }
-        val letterN = Path().apply {
-            moveTo(96f, 36f)
-            lineTo(96f, 8f)
-            lineTo(124f, 36f)
-            lineTo(124f, 8f)
-        }
-        val letterI = Path().apply {
-            moveTo(142f, 16.5f)
-            lineTo(142f, 36f)
-        }
-        val letterEOuter = Path().apply {
-            moveTo(188f, 8f)
-            lineTo(166f, 8f)
-            quadraticBezierTo(160f, 8f, 160f, 14f)
-            lineTo(160f, 30f)
-            quadraticBezierTo(160f, 36f, 166f, 36f)
-            lineTo(188f, 36f)
-        }
-        val letterEMid = Path().apply {
-            moveTo(169f, 22f)
-            lineTo(184f, 22f)
-        }
-        listOf(letterV, letterA, letterACore, letterN, letterI, letterEOuter, letterEMid)
-    }
-
-    Canvas(modifier = modifier) {
-        val scale = min(size.width / 196f, size.height / 44f)
-        val dx = 0f
-        val dy = (size.height - 44f * scale) / 2f
-
-        val wordmarkBrush = Brush.horizontalGradient(
-            colors = listOf(
-                Color.White,
-                VanieSoftLavender,
-                VaniePeriwinkleStart,
-                VanieLavenderBeam
-            ),
-            startX = 0f,
-            endX = 196f
-        )
-
-        withTransform({
-            translate(dx, dy)
-            scale(scale, scale, pivot = Offset.Zero)
-        }) {
-            val glowStroke = Stroke(
-                width = 6.2f,
-                cap = StrokeCap.Round,
-                join = StrokeJoin.Round
-            )
-            val mainStroke = Stroke(
-                width = 3.7f,
-                cap = StrokeCap.Round,
-                join = StrokeJoin.Round
-            )
-            paths.forEachIndexed { idx, p ->
-                drawPath(
-                    path = p,
-                    color = VanieNeonViolet.copy(alpha = if (idx == 2 || idx == 6) 0.42f else 0.24f),
-                    style = glowStroke
-                )
-                drawPath(
-                    path = p,
-                    brush = if (idx == 2 || idx == 6) {
-                        Brush.horizontalGradient(
-                            colors = listOf(VaniePeriwinkleStart, VanieNeonViolet),
-                            startX = 50f,
-                            endX = 190f
-                        )
-                    } else {
-                        wordmarkBrush
-                    },
-                    style = mainStroke
-                )
-            }
-            // Floating neural orb crowning the 'I'
-            drawCircle(
-                color = VanieNeonViolet.copy(alpha = 0.42f),
-                radius = 5.4f,
-                center = Offset(142f, 8.2f)
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(Color.White, VaniePeriwinkleStart),
-                    center = Offset(142f, 8.2f),
-                    radius = 3.4f
-                ),
-                radius = 3.2f,
-                center = Offset(142f, 8.2f)
-            )
-        }
-    }
+    Text(
+        text = "VANIE",
+        modifier = modifier,
+        color = Color(0xFFE9EAF2),
+        fontSize = 14.sp,
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Medium,
+        letterSpacing = 2.6.sp,
+        maxLines = 1
+    )
 }
 
-/**
- * Full-screen deep dark liquid-aurora obsidian backdrop with blurred floating orbs,
- * subtle architectural grid, and softly pulsing intersection nodes for rich glassmorphism.
- */
+/** Deep midnight backdrop with a few softly drifting waves along the bottom edge. */
 @Composable
 fun VanieNeuralGridBackground(modifier: Modifier = Modifier) {
-    val infiniteTransition = rememberInfiniteTransition(label = "liquidAurora")
-    // Seamless 24s master clock so all integer-harmonic wave flows and star orbits wrap cleanly
-    val gridClock by infiniteTransition.animateFloat(
+    val infiniteTransition = rememberInfiniteTransition(label = "softBackgroundWaves")
+    val wavePhase by infiniteTransition.animateFloat(
         initialValue = 0f,
-        targetValue = 1f,
+        targetValue = (2.0 * PI).toFloat(),
         animationSpec = infiniteRepeatable(
-            animation = tween(24000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "gridClock"
-    )
-    val liquidDriftA by infiniteTransition.animateFloat(
-        initialValue = -0.05f,
-        targetValue = 0.06f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(14000, easing = FastOutSlowInEasing),
+            animation = tween(22000, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
-        label = "liquidDriftA"
-    )
-    val liquidDriftB by infiniteTransition.animateFloat(
-        initialValue = 0.05f,
-        targetValue = -0.06f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(17000, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "liquidDriftB"
+        label = "softWavePhase"
     )
 
     Box(modifier = modifier.fillMaxSize()) {
-        // Layer 1: Deep dark base + heavier blurred drifting liquid aurora orbs
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color(0xFF030409),
+                        Color(0xFF04050B),
+                        Color(0xFF020307)
+                    )
+                )
+            )
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        VanieAuroraRoyalBlue.copy(alpha = 0.13f),
+                        VanieAuroraIndigo.copy(alpha = 0.06f),
+                        Color.Transparent
+                    ),
+                    center = Offset(size.width * 0.52f, size.height * 1.02f),
+                    radius = size.width * 0.92f
+                )
+            )
+
+            val drift = sin(wavePhase) * size.height * 0.012f
+            val counterDrift = cos(wavePhase * 0.72f) * size.height * 0.009f
+            val waves = listOf(
+                Path().apply {
+                    moveTo(-size.width * 0.08f, size.height * 0.91f + drift)
+                    cubicTo(
+                        size.width * 0.24f, size.height * 0.84f - drift,
+                        size.width * 0.66f, size.height * 0.98f + drift,
+                        size.width * 1.08f, size.height * 0.88f - drift
+                    )
+                },
+                Path().apply {
+                    moveTo(-size.width * 0.08f, size.height * 0.96f - counterDrift)
+                    cubicTo(
+                        size.width * 0.30f, size.height * 0.88f + counterDrift,
+                        size.width * 0.70f, size.height * 1.01f - counterDrift,
+                        size.width * 1.08f, size.height * 0.92f + counterDrift
+                    )
+                },
+                Path().apply {
+                    moveTo(-size.width * 0.06f, size.height * 0.86f + counterDrift)
+                    cubicTo(
+                        size.width * 0.34f, size.height * 0.82f - counterDrift,
+                        size.width * 0.72f, size.height * 0.91f + counterDrift,
+                        size.width * 1.06f, size.height * 0.84f - counterDrift
+                    )
+                }
+            )
+
+            waves.forEachIndexed { index, path ->
+                drawPath(
+                    path = path,
+                    color = VaniePeriwinkleStart.copy(alpha = 0.025f - index * 0.004f),
+                    style = Stroke(width = 20.dp.toPx(), cap = StrokeCap.Round)
+                )
+                drawPath(
+                    path = path,
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            VaniePeriwinkleMid.copy(alpha = 0.10f - index * 0.015f),
+                            VanieSoftLavender.copy(alpha = 0.08f - index * 0.012f),
+                            Color.Transparent
+                        )
+                    ),
+                    style = Stroke(width = 1.1.dp.toPx(), cap = StrokeCap.Round)
+                )
+            }
+        }
+
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
-                .blur(64.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
+                .blur(24.dp, edgeTreatment = BlurredEdgeTreatment.Rectangle)
         ) {
-            drawRect(color = VanieVoidBlack)
-
-            drawRect(
-                brush = Brush.verticalGradient(
-                    colorStops = arrayOf(
-                        0.00f to Color(0xFF050714),
-                        0.32f to Color(0xFF04050E),
-                        0.68f to Color(0xFF030308),
-                        1.00f to VanieVoidBlack
+            val drift = sin(wavePhase) * size.height * 0.012f
+            val counterDrift = cos(wavePhase * 0.72f) * size.height * 0.009f
+            val softWaves = listOf(
+                Path().apply {
+                    moveTo(-size.width * 0.08f, size.height * 0.95f + drift * 0.35f)
+                    cubicTo(
+                        size.width * 0.24f, size.height * 0.90f - drift,
+                        size.width * 0.68f, size.height * 1.01f + drift,
+                        size.width * 1.08f, size.height * 0.93f - drift * 0.35f
                     )
-                )
+                },
+                Path().apply {
+                    moveTo(-size.width * 0.08f, size.height * 0.90f - counterDrift * 0.4f)
+                    cubicTo(
+                        size.width * 0.30f, size.height * 0.86f + counterDrift,
+                        size.width * 0.70f, size.height * 0.97f - counterDrift,
+                        size.width * 1.08f, size.height * 0.89f + counterDrift * 0.4f
+                    )
+                }
             )
 
-            // Liquid orb 1: deep sapphire-indigo top-right
-            val orb1Center = Offset(
-                size.width * (0.76f + liquidDriftA),
-                size.height * (0.18f - liquidDriftB * 0.6f)
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        VanieAuroraBlueHighlight.copy(alpha = 0.34f),
-                        VanieAuroraRoyalBlue.copy(alpha = 0.18f),
-                        Color.Transparent
-                    ),
-                    center = orb1Center,
-                    radius = size.width * 0.78f
-                ),
-                radius = size.width * 0.78f,
-                center = orb1Center
-            )
-
-            // Liquid orb 2: deep royal plum-violet mid-left
-            val orb2Center = Offset(
-                size.width * (0.16f + liquidDriftB),
-                size.height * (0.44f + liquidDriftA * 0.8f)
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        VanieAuroraVioletGlow.copy(alpha = 0.32f),
-                        VanieAuroraIndigo.copy(alpha = 0.16f),
-                        Color.Transparent
-                    ),
-                    center = orb2Center,
-                    radius = size.width * 0.74f
-                ),
-                radius = size.width * 0.74f,
-                center = orb2Center
-            )
-
-            // Liquid orb 3: deep midnight indigo-violet bottom-right
-            val orb3Center = Offset(
-                size.width * (0.82f - liquidDriftA * 0.7f),
-                size.height * (0.82f + liquidDriftB * 0.5f)
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        VanieAuroraIndigo.copy(alpha = 0.28f),
-                        VanieVioletCore.copy(alpha = 0.12f),
-                        Color.Transparent
-                    ),
-                    center = orb3Center,
-                    radius = size.width * 0.68f
-                ),
-                radius = size.width * 0.68f,
-                center = orb3Center
-            )
-        }
-
-        // Layer 2: Crisp dark architectural grid, subtle neural strands, and faint glowing nodes
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val step = 46.dp.toPx()
-            val lineStroke = 0.65.dp.toPx()
-            val gridAlpha = 0.055f
-
-            var x = step
-            val vLines = mutableListOf<Float>()
-            while (x < size.width) {
-                vLines.add(x)
-                drawLine(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.015f),
-                            VanieGridLine.copy(alpha = gridAlpha),
-                            VanieGridLine.copy(alpha = gridAlpha * 0.85f),
-                            VanieGridLine.copy(alpha = 0.015f)
-                        )
-                    ),
-                    start = Offset(x, 0f),
-                    end = Offset(x, size.height),
-                    strokeWidth = lineStroke
-                )
-                x += step
-            }
-
-            var y = step
-            val hLines = mutableListOf<Float>()
-            while (y < size.height) {
-                hLines.add(y)
-                drawLine(
+            softWaves.forEachIndexed { index, path ->
+                drawPath(
+                    path = path,
                     brush = Brush.horizontalGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.015f),
-                            VanieGridLine.copy(alpha = gridAlpha),
-                            VanieGridLine.copy(alpha = gridAlpha),
-                            Color.White.copy(alpha = 0.015f)
-                        )
-                    ),
-                    start = Offset(0f, y),
-                    end = Offset(size.width, y),
-                    strokeWidth = lineStroke
-                )
-                y += step
-            }
-
-            // Live flowing organic neural wave curves along the grid + traveling glow pulse
-            val anchorX = vLines.firstOrNull() ?: step
-            val strandStroke = 0.9.dp.toPx()
-            val tau = (2.0 * PI).toFloat()
-            val sway1 = sin(tau * gridClock * 2f) * size.width * 0.045f
-            val sway2 = cos(tau * gridClock * 2f) * size.width * 0.040f
-            val vertWave = sin(tau * gridClock * 3f) * size.height * 0.024f
-
-            val curve1 = Path().apply {
-                moveTo(-20f, size.height * 0.26f + vertWave)
-                cubicTo(
-                    size.width * 0.22f + sway1, size.height * 0.24f - vertWave,
-                    size.width * 0.28f - sway2, size.height * 0.39f + vertWave * 0.8f,
-                    anchorX + sway1 * 0.55f, size.height * 0.46f
-                )
-                cubicTo(
-                    -10f + sway2 * 0.6f, size.height * 0.52f - vertWave,
-                    size.width * 0.24f + sway1, size.height * 0.62f + vertWave,
-                    anchorX - sway2 * 0.4f, size.height * 0.72f
-                )
-            }
-            val curve2 = Path().apply {
-                moveTo(-30f, size.height * 0.35f - vertWave)
-                cubicTo(
-                    size.width * 0.26f - sway2, size.height * 0.31f + vertWave,
-                    size.width * 0.30f + sway1, size.height * 0.48f - vertWave * 0.6f,
-                    anchorX - sway1 * 0.5f, size.height * 0.54f
-                )
-                cubicTo(
-                    sway1 * 0.7f, size.height * 0.60f + vertWave,
-                    size.width * 0.22f - sway2, size.height * 0.69f - vertWave,
-                    anchorX + sway2 * 0.45f, size.height * 0.79f
-                )
-            }
-            drawPath(path = curve1, color = Color.White.copy(alpha = 0.055f), style = Stroke(width = strandStroke))
-            drawPath(path = curve2, color = VanieSoftLavender.copy(alpha = 0.065f), style = Stroke(width = strandStroke))
-
-            // Traveling luminous energy pulse gliding along the live wave strands
-            val curveMeasure = PathMeasure()
-            val pulseSegment = Path()
-            curveMeasure.setPath(curve1, false)
-            if (curveMeasure.length > 0f) {
-                val head = ((gridClock * 3f) % 1f) * curveMeasure.length
-                val segLen = curveMeasure.length * 0.24f
-                pulseSegment.reset()
-                if (curveMeasure.getSegment((head - segLen).coerceAtLeast(0f), head, pulseSegment, true)) {
-                    drawPath(
-                        path = pulseSegment,
-                        color = VaniePeriwinkleStart.copy(alpha = 0.24f),
-                        style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round)
-                    )
-                }
-            }
-            curveMeasure.setPath(curve2, false)
-            if (curveMeasure.length > 0f) {
-                val head2 = (1f - ((gridClock * 2f + 0.35f) % 1f)) * curveMeasure.length
-                val segLen2 = curveMeasure.length * 0.22f
-                pulseSegment.reset()
-                if (curveMeasure.getSegment(head2, (head2 + segLen2).coerceAtMost(curveMeasure.length), pulseSegment, true)) {
-                    drawPath(
-                        path = pulseSegment,
-                        color = VanieNeonViolet.copy(alpha = 0.20f),
-                        style = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round)
-                    )
-                }
-            }
-
-            // Live sweeping horizontal wave ribbon drifting gracefully across the grid
-            val waveMidY = size.height * (0.42f + 0.08f * sin(tau * gridClock))
-            val ribbonPath = Path()
-            val ribbonPulse = Path()
-            val segments = 36
-            for (s in 0..segments) {
-                val frac = s.toFloat() / segments
-                val px = size.width * frac
-                val py = waveMidY +
-                    sin(tau * (frac * 1.8f - gridClock * 3f)) * 22.dp.toPx() +
-                    cos(tau * (frac * 0.9f + gridClock * 2f)) * 10.dp.toPx()
-                if (s == 0) ribbonPath.moveTo(px, py) else ribbonPath.lineTo(px, py)
-            }
-            drawPath(
-                path = ribbonPath,
-                brush = Brush.horizontalGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        VaniePeriwinkleMid.copy(alpha = 0.09f),
-                        VanieNeonViolet.copy(alpha = 0.11f),
-                        Color.Transparent
-                    )
-                ),
-                style = Stroke(width = 1.dp.toPx())
-            )
-            curveMeasure.setPath(ribbonPath, false)
-            if (curveMeasure.length > 0f) {
-                val rHead = ((gridClock * 4f) % 1f) * curveMeasure.length
-                val rTail = (rHead - curveMeasure.length * 0.28f).coerceAtLeast(0f)
-                ribbonPulse.reset()
-                if (curveMeasure.getSegment(rTail, rHead, ribbonPulse, true)) {
-                    drawPath(
-                        path = ribbonPulse,
-                        color = VaniePeriwinkleStart.copy(alpha = 0.20f),
-                        style = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round)
-                    )
-                }
-            }
-
-            // Live grid-traveling twinkling stars moving back-and-forth along H & V grid lines
-            if (vLines.isNotEmpty() && hLines.isNotEmpty()) {
-                data class GridStarSpec(
-                    val isHorizontal: Boolean,
-                    val lineIndex: Int,
-                    val travelCycles: Int,
-                    val travelPhaseOffset: Float,
-                    val twinkleCycles: Int,
-                    val twinkleOffset: Float,
-                    val minSpan: Float,
-                    val maxSpan: Float,
-                    val tint: Color
-                )
-                val starSpecs = listOf(
-                    GridStarSpec(true, 3.coerceAtMost(hLines.lastIndex), 1, 0.05f, 7, 0.10f, 0.08f, 0.92f, VaniePeriwinkleStart),
-                    GridStarSpec(false, (vLines.size - 1).coerceAtLeast(0), 1, 0.32f, 9, 0.35f, 0.10f, 0.88f, VanieNeonViolet),
-                    GridStarSpec(true, 6.coerceAtMost(hLines.lastIndex), 2, 0.48f, 6, 0.55f, 0.12f, 0.90f, Color.White),
-                    GridStarSpec(false, 1.coerceAtMost(vLines.lastIndex), 1, 0.72f, 8, 0.22f, 0.14f, 0.85f, VanieSoftLavender),
-                    GridStarSpec(true, 9.coerceAtMost(hLines.lastIndex), 1, 0.19f, 10, 0.70f, 0.06f, 0.94f, VanieNeonViolet),
-                    GridStarSpec(false, (vLines.size / 2).coerceAtLeast(0), 2, 0.61f, 7, 0.84f, 0.12f, 0.90f, VaniePeriwinkleStart),
-                    GridStarSpec(true, 12.coerceAtMost(hLines.lastIndex), 1, 0.85f, 9, 0.42f, 0.10f, 0.88f, Color.White),
-                    GridStarSpec(false, (vLines.size - 2).coerceAtLeast(0), 1, 0.14f, 11, 0.60f, 0.18f, 0.86f, VanieElectricPurple)
-                )
-
-                val glowRadius = 11.dp.toPx()
-                val coreRadius = 1.4.dp.toPx()
-
-                for (spec in starSpecs) {
-                    val travelWave = 0.5f + 0.5f * sin(tau * (spec.travelCycles * gridClock + spec.travelPhaseOffset))
-                    val spanPos = spec.minSpan + (spec.maxSpan - spec.minSpan) * travelWave
-                    val cx = if (spec.isHorizontal) size.width * spanPos else vLines[spec.lineIndex]
-                    val cy = if (spec.isHorizontal) hLines[spec.lineIndex] else size.height * spanPos
-
-                    val twinkleRaw = 0.5f + 0.5f * sin(tau * (spec.twinkleCycles * gridClock + spec.twinkleOffset))
-                    val twinkle = 0.22f + 0.78f * (twinkleRaw * twinkleRaw)
-                    val flareLen = (4.5f + 5.5f * twinkle).dp.toPx()
-
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = 0.42f * twinkle),
-                                spec.tint.copy(alpha = 0.30f * twinkle),
+                        colors = if (index == 0) {
+                            listOf(
+                                Color.Transparent,
+                                VanieAuroraRoyalBlue.copy(alpha = 0.13f),
+                                VaniePeriwinkleMid.copy(alpha = 0.10f),
+                                VanieSoftLavender.copy(alpha = 0.06f),
                                 Color.Transparent
-                            ),
-                            center = Offset(cx, cy),
-                            radius = glowRadius * (0.75f + 0.45f * twinkle)
-                        ),
-                        radius = glowRadius * (0.75f + 0.45f * twinkle),
-                        center = Offset(cx, cy)
-                    )
-
-                    // Crisp 4-point star glint beams
-                    drawLine(
-                        color = Color.White.copy(alpha = 0.55f * twinkle),
-                        start = Offset(cx - flareLen, cy),
-                        end = Offset(cx + flareLen, cy),
-                        strokeWidth = 0.8.dp.toPx(),
+                            )
+                        } else {
+                            listOf(
+                                Color.Transparent,
+                                VanieAuroraIndigo.copy(alpha = 0.11f),
+                                VaniePeriwinkleStart.copy(alpha = 0.08f),
+                                Color.Transparent
+                            )
+                        }
+                    ),
+                    style = Stroke(
+                        width = if (index == 0) 24.dp.toPx() else 18.dp.toPx(),
                         cap = StrokeCap.Round
                     )
-                    drawLine(
-                        color = Color.White.copy(alpha = 0.55f * twinkle),
-                        start = Offset(cx, cy - flareLen),
-                        end = Offset(cx, cy + flareLen),
-                        strokeWidth = 0.8.dp.toPx(),
-                        cap = StrokeCap.Round
-                    )
-
-                    drawCircle(
-                        color = Color.White.copy(alpha = 0.85f * twinkle),
-                        radius = coreRadius * (0.85f + 0.35f * twinkle),
-                        center = Offset(cx, cy)
-                    )
-                }
+                )
             }
         }
     }

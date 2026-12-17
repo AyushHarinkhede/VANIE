@@ -55,7 +55,13 @@ object VanieSuggestionEngine {
         StarterSuggestion("life_riddle", "fun", "sparkles", "Challenge me with a clever logic riddle"),
         StarterSuggestion("life_email", "productivity", "sparkles", "Draft a polite follow-up email for a meeting"),
         StarterSuggestion("life_hinglish", "productivity", "sparkles", "Mera aaj ka quick summary aur plan banao"),
-        StarterSuggestion("life_fitness", "lifestyle", "bolt", "Suggest a 10 minute desk stretch routine")
+        StarterSuggestion("life_fitness", "lifestyle", "bolt", "Suggest a 10 minute desk stretch routine"),
+        StarterSuggestion("life_week_plan", "productivity", "timer", "Create a simple 3-step plan to organize my week"),
+        StarterSuggestion("life_analogy", "learning", "psychology", "Explain a new idea using an everyday analogy"),
+        StarterSuggestion("life_birthday", "creativity", "sparkles", "Write a warm birthday message for a close friend"),
+        StarterSuggestion("life_breathing", "wellness", "timer", "Guide me through a calm 5-minute breathing reset"),
+        StarterSuggestion("life_dinner", "lifestyle", "explore", "Suggest an easy dinner using common pantry ingredients"),
+        StarterSuggestion("util_temperature", "utility", "explore", "Convert 25 degrees Celsius to Fahrenheit")
     )
 
     fun generateFreshSuggestions(
