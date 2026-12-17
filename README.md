@@ -4,16 +4,17 @@
 
 # VANIE — Virtual Agent of Neural Integrated Engine
 
-**Privacy-first, offline-capable Android AI Voice Assistant & Live Device Controller with Multi-Provider AI, Web Search Grounding, and 15+ Zero-Key Live Internet APIs — built with Kotlin, Jetpack Compose, Vosk STT, and embedded Python 3.11 (Chaquopy).**
+**A privacy-minded Android assistant that pairs on-device chat and voice with practical device controls, optional online AI, and an in-app APK updater.** Built with Kotlin, Jetpack Compose, Vosk speech recognition, and embedded Python.
 
-[![Platform](https://img.shields.io/badge/Android-API%2026%2B%20(Oreo%E2%80%9315)-3DDC84?logo=android&logoColor=white)](app/build.gradle.kts)
-[![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose%20M3-7F52FF?logo=kotlin&logoColor=white)](app/build.gradle.kts)
-[![Embedded Python](https://img.shields.io/badge/Chaquopy-Python%203.11-3776AB?logo=python&logoColor=white)](app/src/main/python/VANIE_ENHANCED.py)
-[![Download APK](https://img.shields.io/badge/Download%20APK-v3.7.0%20(Build%2010)-6D28D9?logo=android&logoColor=white)](https://github.com/AyushHarinkhede/VANIE/raw/master/VANIE.apk)
-[![Release Tag](https://img.shields.io/badge/Tag-v3.7.0-0EA5E9?logo=github&logoColor=white)](https://github.com/AyushHarinkhede/VANIE/tags)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Stars](https://img.shields.io/github/stars/AyushHarinkhede/VANIE?style=flat-square)](https://github.com/AyushHarinkhede/VANIE/stargazers)
+[![Forks](https://img.shields.io/github/forks/AyushHarinkhede/VANIE?style=flat-square)](https://github.com/AyushHarinkhede/VANIE/forks)
+[![Latest commit](https://img.shields.io/github/last-commit/AyushHarinkhede/VANIE/main?style=flat-square)](https://github.com/AyushHarinkhede/VANIE/commits/main)
+[![Android API 26+](https://img.shields.io/badge/Android-API%2026%2B-3DDC84?logo=android&logoColor=white)](app/build.gradle.kts)
+[![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?logo=kotlin&logoColor=white)](app/build.gradle.kts)
+[![Download APK](https://img.shields.io/badge/Download-v3.7.1%20(Build%2011)-6D28D9?logo=android&logoColor=white)](https://github.com/AyushHarinkhede/VANIE/raw/main/VANIE.apk)
+[![License](https://img.shields.io/github/license/AyushHarinkhede/VANIE?style=flat-square)](LICENSE)
 
-> **Direct Pre-Built APK:** [`VANIE.apk`](https://github.com/AyushHarinkhede/VANIE/raw/master/VANIE.apk) • [`app-debug.apk`](https://github.com/AyushHarinkhede/VANIE/raw/master/app/build/outputs/apk/debug/app-debug.apk)
+> **Install:** [Download `VANIE.apk`](https://github.com/AyushHarinkhede/VANIE/raw/main/VANIE.apk) • **Source:** [Browse the app](app/src/main/java/com/vanie/ai)
 
 [Quick Start APK](#-quick-start-install-pre-built-apk) • [Key Features](#-key-features) • [Usage Examples](#-usage-examples) • [Architecture](#%EF%B8%8F-architecture) • [Build from Source](#-build-from-source) • [Contributing](#-contributing)
 
@@ -32,7 +33,7 @@ Most mobile assistants lock basic system control behind cloud round-trips, give 
 - **Varied Bilingual Offline Daily Chat (`VanieOfflineChatEngine`):** Natural English & Hinglish everyday conversations (`22` casual topics) with rolling anti-repeat memory so back-to-back replies stay fresh offline.
 - **Continuous Hands-Free Voice Conversation & Dual-Color Visualizer:** Keep talking across multi-turn commands until stopped manually or via farewell/done cues (`"bye"`, `"thanks"`, `"ab ho gaya"`), paired with Coral-Rose (user speech) & Aqua-Cyan (VANIE TTS) reactive waveforms.
 - **11 AI Providers + Live Internet Grounding & 15+ Zero-Key APIs:** Bring your own key for Gemini, OpenAI, Groq, OpenRouter, Claude, Perplexity, DeepSeek, Mistral, Cerebras, xAI Grok, or Custom OpenAI endpoints—plus 15+ zero-key live internet APIs out of the box.
-- **Android 14+ Verified Self-Updating APK Engine (`VanieAppUpdater`):** Tracks [`VANIE.apk`](VANIE.apk) and [`app/build/outputs/apk/debug/app-debug.apk`](app/build/outputs/apk/debug/app-debug.apk) with Git Trees Blob SHA-1 verification, resumable HTTP downloads, `RECEIVER_EXPORTED` `PackageInstaller` delivery, and an automatic `FileProvider` installer fallback.
+- **GitHub APK Updater (`VanieAppUpdater`):** Checks the published APK against GitHub source metadata, verifies the package signature and file checksum, resumes interrupted downloads, and supports Android's package installer with a `FileProvider` fallback.
 
 ---
 
@@ -72,7 +73,7 @@ Most mobile assistants lock basic system control behind cloud round-trips, give 
 1. Download the latest verified APK directly from the repository root or build outputs:
    - Root APK: [`VANIE.apk`](VANIE.apk)
    - Build Output Path: [`app/build/outputs/apk/debug/app-debug.apk`](app/build/outputs/apk/debug/app-debug.apk)
-   - Direct Raw URL: `https://raw.githubusercontent.com/AyushHarinkhede/VANIE/master/VANIE.apk`
+   - Direct Raw URL: `https://raw.githubusercontent.com/AyushHarinkhede/VANIE/main/VANIE.apk`
 2. Transfer or open the file on an **Android 8.0+ (API 26+)** device (`arm64-v8a` or `armeabi-v7a`) and allow *"Install unknown apps"* when prompted.
 3. Grant microphone, contacts/phone, accessibility, and notification access as needed from the Menu sheet to unlock voice, call, and UI automation features.
 4. *(Optional)* Open **Menu → Choose AI** or **Internet Info & Live APIs** to configure an AI provider or optional web search key—or use all zero-key internet tools right away.
@@ -106,7 +107,7 @@ Most mobile assistants lock basic system control behind cloud round-trips, give 
 
 ```text
 VANIE/
-├── VANIE.apk                                  # Ready-to-install pre-built APK (v3.7.0 Build 10)
+├── VANIE.apk                                  # Ready-to-install pre-built APK (v3.7.1 Build 11)
 ├── app/
 │   ├── build.gradle.kts                       # Android SDK 34, minSdk 26, Chaquopy 3.11, Compose M3
 │   ├── build/outputs/apk/debug/app-debug.apk  # Synced debug APK for Gradle & VanieAppUpdater
@@ -130,7 +131,7 @@ VANIE/
 │       │       ├── service/                   # Always-on voice service & Floating Live Bubble overlay
 │       │       ├── telephony/                 # Offline contact matcher, pending confirmation, dial/SMS/WhatsApp
 │       │       ├── ui/                        # Liquid Glass ChatScreen, VanieSheets, theme & branding
-│       │       ├── update/                    # VanieAppUpdater (Android 14+ verified GitHub OTA)
+│       │       ├── update/                    # GitHub APK updater and installer flow
 │       │       └── util/                      # Transcript processor, TTS, haptics, suggestion engine, formatter
 │       └── test/java/com/vanie/ai/
 │           └── VanieCoreUnitTest.kt           # Unit test suite (23 tests)
@@ -167,16 +168,16 @@ cd VANIE
 
 Contributions, bug reports, and feature ideas are welcome!
 
-1. **Fork** this repository and create a feature/fix branch from `master` (e.g., `feat/voice-shortcut` or `fix/updater-retry`).
+1. **Fork** this repository and create a feature/fix branch from `main` (e.g., `feat/voice-shortcut` or `fix/updater-retry`).
 2. Follow clean, cohesive Kotlin & Compose patterns and keep existing privacy/offline safeguards intact.
 3. Add or update unit tests in [`VanieCoreUnitTest.kt`](app/src/test/java/com/vanie/ai/VanieCoreUnitTest.kt) for logic changes.
 4. Run unit tests and verify a clean debug build (`./gradlew :app:testDebugUnitTest :app:assembleDebug`).
-5. Open a Pull Request using the [PR template](.github/PULL_REQUEST_TEMPLATE.md).
+5. For app changes, publish an APK built from the same source and signed with the project's existing update key; see the APK checklist in the [PR template](.github/PULL_REQUEST_TEMPLATE.md).
 
 ---
 
 ## 📜 License & Author
 
-Released under the [MIT License](LICENSE).
+Released under the [Apache License 2.0](LICENSE).
 
 - **Author:** Ayush Harinkhede ([GitHub](https://github.com/AyushHarinkhede) • [ayushharinkhere2005@gmail.com](mailto:ayushharinkhere2005@gmail.com))
