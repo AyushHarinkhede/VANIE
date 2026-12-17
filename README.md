@@ -63,7 +63,7 @@ Most mobile assistants lock basic system control behind cloud round-trips, give 
 - **Google Account & Cloud Backup:** Optional OAuth + Drive sync ([`VanieGoogleAuthManager.kt`](app/src/main/java/com/vanie/ai/cloud/VanieGoogleAuthManager.kt), [`VanieGoogleCloudSyncClient.kt`](app/src/main/java/com/vanie/ai/cloud/VanieGoogleCloudSyncClient.kt)) for profile and chat history.
 
 ### 🔄 Verified Self-Updating APK Pipeline & Local API
-- **GitHub In-App Updater ([`VanieAppUpdater.kt`](app/src/main/java/com/vanie/ai/update/VanieAppUpdater.kt)):** Resolves `master`/`main` commits via single-call Git Trees + Atom fallback, verifies package ID, signing cert, and Git Blob SHA-1 checksums, supports paused/resumable `Range` downloads with speed (`MB/s`) & ETA, registers `RECEIVER_EXPORTED` `PackageInstaller` callbacks for Android 13/14+, and falls back automatically to `FileProvider` if suppressed by OEM ROMs.
+- **GitHub In-App Updater ([`VanieAppUpdater.kt`](app/src/main/java/com/vanie/ai/update/VanieAppUpdater.kt)):** Checks the latest main-branch APK, verifies package ID, signing certificate, and Git Blob SHA-1 checksum, resumes interrupted downloads, and supports Android's `PackageInstaller` with a `FileProvider` fallback.
 - **Local Control Server ([`VanieLocalControlServer.kt`](app/src/main/java/com/vanie/ai/control/VanieLocalControlServer.kt)):** Opt-in authenticated HTTP control server (`127.0.0.1:8765`) secured by a generated Bearer token (`VanieAutomationConfig`), exposing `/api/action`, `/api/device`, `/api/contacts/search`, and `/api/pending`.
 
 ---
@@ -161,6 +161,8 @@ cd VANIE
 - Test results XML: `app/build/test-results/testDebugUnitTest/`
 
 > **Windows tip:** If you clone into a folder containing non-ASCII or emoji characters (e.g., `VANIE👾`), Java/Gradle classpath URL decoding can fail on Windows. Clone into an ASCII path such as `C:\dev\VANIE` or map the workspace temporarily with `subst V: <repo-path>` before running Gradle.
+
+> **APK update note:** In-app updates use the APK committed at `app/build/outputs/apk/debug/app-debug.apk`. When publishing an app update, increment `versionCode` and `versionName`, rebuild the APK, and update both tracked APK files with the same signing key.
 
 ---
 

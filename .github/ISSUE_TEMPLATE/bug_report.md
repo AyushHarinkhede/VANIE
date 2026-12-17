@@ -18,7 +18,7 @@ assignees: ''
 <!-- What should have happened instead? -->
 
 ## Device & Build Details
-- **VANIE Version:** (e.g., `v3.7.0 Build 10` shown in Menu → App Update)
+- **VANIE Version:** (e.g., `v3.7.1 Build 11` shown in Menu → App Update)
 - **Android Version:** (e.g., Android 14)
 - **Device & OEM UI:** (e.g., Redmi / Xiaomi HyperOS, Samsung One UI, Pixel)
 - **Relevant Permissions Enabled:** Accessibility / Notification Access / Phone / Microphone
