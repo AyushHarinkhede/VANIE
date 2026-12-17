@@ -9,7 +9,7 @@
 [![Platform](https://img.shields.io/badge/Android-API%2026%2B%20(Oreo%E2%80%9314)-3DDC84?logo=android&logoColor=white)](app/build.gradle.kts)
 [![Kotlin](https://img.shields.io/badge/Kotlin-Android%20Jetpack%20Compose-7F52FF?logo=kotlin&logoColor=white)](app/build.gradle.kts)
 [![Embedded Python](https://img.shields.io/badge/Chaquopy-Python%203.11-3776AB?logo=python&logoColor=white)](app/src/main/python/VANIE_ENHANCED.py)
-[![Latest APK](https://img.shields.io/badge/APK-v3.5.0%20(Build%207)-6D28D9?logo=github&logoColor=white)](VANIE.apk)
+[![Latest APK](https://img.shields.io/badge/APK-v3.6.0%20(Build%208)-6D28D9?logo=github&logoColor=white)](VANIE.apk)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 [Quick Start APK](#-quick-start-install-pre-built-apk) • [Key Features](#-key-features) • [Usage Examples](#-usage-examples) • [Architecture](#%EF%B8%8F-architecture) • [Build from Source](#-build-from-source) • [Contributing](#-contributing)
@@ -24,6 +24,8 @@ Most mobile assistants lock basic system control behind cloud round-trips, give 
 
 - **Zero-latency offline device control** backed by embedded **Python 3.11** + **Kotlin NLP** + **Vosk** speech recognition.
 - **Always-on background (`"VANIE ..."`) voice control** for hands-free incoming call handling, notifications, multi-step UI automation, and hardware toggles—silent by default unless you ask.
+- **Varied Bilingual Offline Daily Chat (`VanieOfflineChatEngine`):** Natural English & Hinglish everyday conversations (`22` casual topics) with a rolling anti-repeat memory so back-to-back replies stay fresh offline.
+- **Continuous Hands-Free Voice Conversation:** Activate voice chat once to keep listening across follow-up turns & device commands until stopped manually or via farewell/done cues (`"bye"`, `"thanks"`, `"ab ho gaya"`, `"stop listening"`).
 - **11 AI Providers + Live Internet Grounding:** Bring your own key for Gemini, OpenAI, Groq, OpenRouter, Claude, Perplexity, DeepSeek, Mistral, Cerebras, xAI Grok, or any Custom OpenAI endpoint—automatically enriched with live web search and real-time API facts.
 - **15+ Zero-Key Live Internet APIs:** Works out of the box with no API key required for live news, crypto prices, weather & AQI, currency FX, country info, world time, translation, recipes, books, movies/anime, research papers, ISS tracking, and webpage reading.
 - **Built-in self-updating APK engine** (`VanieAppUpdater`) tracking [`VANIE.apk`](VANIE.apk) and [`app/build/outputs/apk/debug/app-debug.apk`](app/build/outputs/apk/debug/app-debug.apk) across `master` and `main` with Git Blob SHA-1 verification and resumable HTTP downloads.
@@ -32,11 +34,12 @@ Most mobile assistants lock basic system control behind cloud round-trips, give 
 
 ## ✨ Key Features
 
-### 📱 Hands-Free Live Device Control (Foreground & Background)
-- **Hardware & System Toggles:** Flashlight/torch, Wi-Fi, Bluetooth, auto-rotate, DND, Ring/Vibrate/Silent profiles, screen brightness slider, volume & mute, alarms, timers, and stopwatches (`VanieDeviceController`, `VanieSystemControlApi`).
-- **Accessibility UI Automation:** Open apps, tap/long-press on-screen labels, type text, scroll, swipe, go Back/Home/Recents, take screenshots, lock screen, and read screen contents (`VanieAccessibilityService`).
+### 📱 Hands-Free Live Device Control & Screen Automation
+- **Hardware & System Toggles:** Flashlight/torch, Wi-Fi, Bluetooth, Mobile Data, Location/GPS, Hotspot, Airplane Mode, Dark Mode, Battery Saver, Auto-Brightness, Auto-Rotate, DND, Ring/Vibrate/Silent profiles, screen brightness, volume & mute, alarms, timers, and stopwatches (`VanieDeviceController`, `VanieSystemControlApi`).
+- **Accessibility Live Screen Control:** Toggle on-screen switches with state awareness (`toggleSwitchByLabel`, `scrollToAndToggle`, Quick Settings live tiles), tap numbered controls (`tap option 2`), type into targeted fields (`type hello in search`), long-press, scroll, swipe, go Back/Home/Recents, take screenshots, lock screen, and read screen controls (`VanieAccessibilityService`).
+- **Direct Settings Launcher:** Jump directly to Android Settings screens by name (`NFC`, `Developer Options`, `Night Light`, `Display`, `Sound`, `Battery Saver`, `Apps`, `Privacy`, `Storage`, `VPN`, `Cast`, `Language`, and more).
 - **Multi-Step Compound Execution & Routines:** Run ordered action chains (e.g., Focus, Sleep, Driving, and Meeting presets, or arbitrary compound voice/chat instructions) step-by-step via `VanieLiveControlRunner`.
-- **Background Survival:** Foreground voice service (`VanieVoiceService`) with boot/update auto-restore (`VanieBootReceiver`).
+- **Continuous Foreground & Background Voice:** Stay hands-free across multi-turn foreground voice chats (ending cleanly on manual stop or `"bye"` / `"thanks"` / `"ab ho gaya"`) plus always-on `"VANIE ..."` background wake-word service (`VanieVoiceService`) with boot/update auto-restore (`VanieBootReceiver`).
 
 ### 📞 Silent-First Call & Message Voice Control
 - **No Unwanted Interruptions:** Incoming calls and notifications stay quiet by default (no repetitive caller nagging while muted).
@@ -44,7 +47,7 @@ Most mobile assistants lock basic system control behind cloud round-trips, give 
 - **WhatsApp & SMS Flows:** Draft messages with verbal confirmation (`"send it"` / `"bhej do"`), place WhatsApp calls, or reply directly to notifications.
 
 ### 🧠 Hybrid AI Brain, Web Search & Live Internet Knowledge
-- **On-Device Brain:** Embedded Chaquopy engine ([`VANIE_ENHANCED.py`](app/src/main/python/VANIE_ENHANCED.py)) paired with [`VanieQueryUnderstanding.kt`](app/src/main/java/com/vanie/ai/nlp/VanieQueryUnderstanding.kt) and [`VanieSelfLearningEngine.kt`](app/src/main/java/com/vanie/ai/brain/VanieSelfLearningEngine.kt).
+- **On-Device Brain:** Embedded Chaquopy engine ([`VANIE_ENHANCED.py`](app/src/main/python/VANIE_ENHANCED.py)) paired with [`VanieOfflineChatEngine.kt`](app/src/main/java/com/vanie/ai/brain/VanieOfflineChatEngine.kt), [`VanieQueryUnderstanding.kt`](app/src/main/java/com/vanie/ai/nlp/VanieQueryUnderstanding.kt), and [`VanieSelfLearningEngine.kt`](app/src/main/java/com/vanie/ai/brain/VanieSelfLearningEngine.kt).
 - **Multi-Provider Online AI ([`VanieOnlineApiClient.kt`](app/src/main/java/com/vanie/ai/api/VanieOnlineApiClient.kt)):** Supports Google Gemini, OpenAI, Groq, OpenRouter, Anthropic Claude, Perplexity (with citations), DeepSeek, Mistral, Cerebras, xAI Grok, and Custom endpoints.
 - **Live Internet Grounding & Search ([`VanieAgentOrchestrator.kt`](app/src/main/java/com/vanie/ai/brain/VanieAgentOrchestrator.kt)):** Automatically grounds factual and current-events AI prompts using **Tavily**, **Serper (Google Search)**, **Brave Search**, or VANIE's zero-key **Multi-Source Web Aggregator** (Google News RSS, Wikipedia EN/HI, Wikidata, DuckDuckGo Instant + Infobox, and OpenAlex).
 - **Zero-Key Live Internet Suite ([`VanieExtendedApis.kt`](app/src/main/java/com/vanie/ai/api/VanieExtendedApis.kt), [`ToolerApiSuite.kt`](app/src/main/java/com/vanie/ai/api/ToolerApiSuite.kt)):**
@@ -76,7 +79,10 @@ Most mobile assistants lock basic system control behind cloud round-trips, give 
 
 | Category | Example Prompt / Voice Command | What VANIE Does |
 | :--- | :--- | :--- |
-| **Hardware** | `"Turn on torch"` / `"Set brightness to 45%"` | Toggles camera flash or adjusts system screen brightness |
+| **Hardware & Settings** | `"Turn on torch"` / `"Dark mode on"` / `"Open NFC settings"` | Toggles hardware/system switches live or opens the exact Settings screen |
+| **Live Screen UI** | `"Read screen"` / `"Tap option 2"` / `"Toggle auto sync switch"` | Lists toggles with `[ON]`/`[OFF]` states, clicks indexed controls, or flips switches |
+| **Continuous Voice** | Tap Mic -> chat/commands -> `"Thanks"` or `"Ab ho gaya"` | Keeps listening turn-after-turn until stopped or closed with a final greeting |
+| **Offline Daily Chat** | `"Bore ho raha hoon"` / `"Khana khaya?"` / `"Thak gaya"` | Replies naturally in varied Hinglish/English without repeating back-to-back |
 | **Multi-Step Live** | `"Turn on DND and mute volume"` | Executes each step sequentially with live feedback |
 | **Routines** | `"Activate Focus mode"` / `"Sleep mode"` | Applies pre-configured DND, brightness, and audio profile steps |
 | **Live News & Web** | `"Latest news today"` / `"Summarize https://kotlinlang.org"` | Fetches live Google/Spaceflight news or reads webpage summaries |
@@ -94,7 +100,7 @@ Most mobile assistants lock basic system control behind cloud round-trips, give 
 
 ```text
 VANIE/
-├── VANIE.apk                                  # Ready-to-install pre-built APK (v3.5.0 Build 7)
+├── VANIE.apk                                  # Ready-to-install pre-built APK (v3.6.0 Build 8)
 ├── app/
 │   ├── build.gradle.kts                       # Android SDK 34, minSdk 26, Chaquopy 3.11, Compose M3
 │   ├── build/outputs/apk/debug/app-debug.apk  # Synced debug APK for Gradle & VanieAppUpdater
@@ -108,7 +114,7 @@ VANIE/
 │       │       ├── VanieApplication.kt        # Application bootstrap
 │       │       ├── accessibility/             # UI automation gestures, node search & screen reader
 │       │       ├── api/                       # Multi-provider AI, Web Search, Tooler & Extended Internet APIs
-│       │       ├── brain/                     # Agent orchestrator (with live web grounding) & self-learning store
+│       │       ├── brain/                     # Orchestrator (web grounding), offline daily chat & learning store
 │       │       ├── cloud/                     # Google OAuth & Drive chat backup sync
 │       │       ├── control/                   # Device controller, live runner, local HTTP API, config
 │       │       ├── nlp/                       # Kotlin NLP engine & query understanding guardrails
