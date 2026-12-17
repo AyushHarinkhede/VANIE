@@ -363,6 +363,61 @@ fun VanieNeuralGridBackground(modifier: Modifier = Modifier) {
                 )
             }
         }
+
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .blur(24.dp, edgeTreatment = BlurredEdgeTreatment.Rectangle)
+        ) {
+            val drift = sin(wavePhase) * size.height * 0.012f
+            val counterDrift = cos(wavePhase * 0.72f) * size.height * 0.009f
+            val softWaves = listOf(
+                Path().apply {
+                    moveTo(-size.width * 0.08f, size.height * 0.95f + drift * 0.35f)
+                    cubicTo(
+                        size.width * 0.24f, size.height * 0.90f - drift,
+                        size.width * 0.68f, size.height * 1.01f + drift,
+                        size.width * 1.08f, size.height * 0.93f - drift * 0.35f
+                    )
+                },
+                Path().apply {
+                    moveTo(-size.width * 0.08f, size.height * 0.90f - counterDrift * 0.4f)
+                    cubicTo(
+                        size.width * 0.30f, size.height * 0.86f + counterDrift,
+                        size.width * 0.70f, size.height * 0.97f - counterDrift,
+                        size.width * 1.08f, size.height * 0.89f + counterDrift * 0.4f
+                    )
+                }
+            )
+
+            softWaves.forEachIndexed { index, path ->
+                drawPath(
+                    path = path,
+                    brush = Brush.horizontalGradient(
+                        colors = if (index == 0) {
+                            listOf(
+                                Color.Transparent,
+                                VanieAuroraRoyalBlue.copy(alpha = 0.13f),
+                                VaniePeriwinkleMid.copy(alpha = 0.10f),
+                                VanieSoftLavender.copy(alpha = 0.06f),
+                                Color.Transparent
+                            )
+                        } else {
+                            listOf(
+                                Color.Transparent,
+                                VanieAuroraIndigo.copy(alpha = 0.11f),
+                                VaniePeriwinkleStart.copy(alpha = 0.08f),
+                                Color.Transparent
+                            )
+                        }
+                    ),
+                    style = Stroke(
+                        width = if (index == 0) 24.dp.toPx() else 18.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                )
+            }
+        }
     }
 }
 

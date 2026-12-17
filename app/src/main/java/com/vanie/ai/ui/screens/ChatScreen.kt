@@ -163,7 +163,6 @@ import com.vanie.ai.ui.components.LiquidGlassConfirmationDialog
 import com.vanie.ai.ui.components.LiquidGlassContainer
 import com.vanie.ai.ui.components.LiquidGlassUpdateDialog
 import com.vanie.ai.ui.components.VanieAvatarGraphic
-import com.vanie.ai.ui.components.VanieBrandWordmark
 import com.vanie.ai.ui.components.VanieChatControlsSheet
 import com.vanie.ai.ui.components.VanieNeuralGridBackground
 import com.vanie.ai.ui.components.VanieSendIcon
@@ -701,7 +700,6 @@ fun ChatScreen(
                 userName = displayName,
                 avatarPath = userProfile.avatarPath,
                 greeting = greetingLine,
-                showInlineGreeting = hasChatContent,
                 hasMessages = messages.isNotEmpty(),
                 hasUpdateBadge = updateState.updateAvailable || updateState.readyToInstall,
                 bgVoiceActive = automationSettings.bgVoiceControlEnabled,
@@ -852,7 +850,6 @@ private fun VanieTopControlBar(
     userName: String,
     avatarPath: String,
     greeting: String,
-    showInlineGreeting: Boolean,
     hasMessages: Boolean,
     hasUpdateBadge: Boolean,
     bgVoiceActive: Boolean = false,
@@ -861,6 +858,10 @@ private fun VanieTopControlBar(
     onRequestClearChat: () -> Unit,
     onOpenControls: () -> Unit
 ) {
+    val softRoundedFont = remember {
+        FontFamily(android.graphics.Typeface.create("sans-serif-rounded", android.graphics.Typeface.NORMAL))
+    }
+
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -896,60 +897,58 @@ private fun VanieTopControlBar(
             ) {
                 VanieAvatarGraphic(
                     avatarPath = avatarPath,
-                    avatarSize = if (showInlineGreeting) 40.dp else 44.dp,
-                    independentLogoSize = if (showInlineGreeting) 44.dp else 52.dp,
-                    pulseGlow = !showInlineGreeting
+                    avatarSize = 40.dp,
+                    independentLogoSize = 44.dp
                 )
 
                 Spacer(modifier = Modifier.width(10.dp))
 
                 Column {
-                    if (showInlineGreeting) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Text(
-                                text = greeting.trimEnd(','),
-                                fontSize = 10.sp,
-                                color = Color.White.copy(alpha = 0.68f),
-                                maxLines = 1
-                            )
-                            if (bgVoiceActive) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(6.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(0xFF34D399))
-                                )
+                    Text(
+                        text = remember(greeting) {
+                            buildAnnotatedString {
+                                val title = greeting.trimEnd(',')
+                                if (title.isNotEmpty()) {
+                                    append(title.first())
+                                    addStyle(
+                                        SpanStyle(fontWeight = FontWeight.Bold),
+                                        start = 0,
+                                        end = 1
+                                    )
+                                    append(title.drop(1))
+                                }
                             }
-                        }
+                        },
+                        fontSize = 16.sp,
+                        lineHeight = 20.sp,
+                        fontFamily = softRoundedFont,
+                        fontWeight = FontWeight.Medium,
+                        letterSpacing = 0.1.sp,
+                        color = Color.White.copy(alpha = 0.92f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
                         Text(
                             text = userName,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color.White,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                            fontFamily = softRoundedFont,
+                            fontWeight = FontWeight.Normal,
+                            color = VanieTextMuted.copy(alpha = 0.92f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                    } else {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            VanieBrandWordmark(
+                        if (bgVoiceActive) {
+                            Box(
                                 modifier = Modifier
-                                    .width(98.dp)
-                                    .height(22.dp)
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF34D399))
                             )
-                            if (bgVoiceActive) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(6.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(0xFF34D399))
-                                )
-                            }
                         }
                     }
                 }
