@@ -112,7 +112,6 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private val isContinuousVoiceSessionState = mutableStateOf(false)
     private val voicePartialTextState = mutableStateOf("")
     private val voiceRmsLevelState = mutableStateOf(0f)
-    private val voiceRmsDbState = mutableStateOf(0)
     private val isVanieSpeakingState = mutableStateOf(false)
     private var lastPartialUpdateAtMs = 0L
     private var accumulatedPauseDraft = ""
@@ -294,7 +293,6 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     isContinuousVoiceActive = isContinuousVoiceSessionState.value,
                     voicePartialText = voicePartialTextState.value,
                     voiceRmsLevel = voiceRmsLevelState.value,
-                    voiceRmsDb = voiceRmsDbState.value,
                     isVanieSpeaking = isVanieSpeakingState.value,
                     userProfile = userProfileState.value,
                     apiSettings = apiSettingsState.value,
@@ -440,7 +438,10 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             )
             VanieChatStorage.saveMessages(this, chatMessages)
             VanieHaptics.performDoubleTick(this)
-            if (isTtsReady && (userProfileState.value.ttsEnabled || fromVoice)) {
+            if (isTtsReady && (userProfileState.value.ttsEnabled || fromVoice) &&
+                VanieTtsUtils.cleanTextForTts(closingGreeting).isNotBlank()
+            ) {
+                isVanieSpeakingState.value = true
                 VanieTtsUtils.speakExpressive(
                     tts = textToSpeech,
                     text = closingGreeting,
@@ -523,11 +524,15 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                         VanieChatStorage.saveMessages(this@MainActivity, chatMessages)
                         VanieHaptics.performDoubleTick(this@MainActivity)
                         if (userProfileState.value.isGoogleLinked) scheduleCloudBackupUpload()
-                        val shouldSpeakCompound = isTtsReady && (userProfileState.value.ttsEnabled || fromVoice)
+                        val compoundSpeech = "Completed ${compoundSteps.size} live steps."
+                        val shouldSpeakCompound = isTtsReady &&
+                            (userProfileState.value.ttsEnabled || fromVoice) &&
+                            VanieTtsUtils.cleanTextForTts(compoundSpeech).isNotBlank()
                         if (shouldSpeakCompound) {
+                            isVanieSpeakingState.value = true
                             VanieTtsUtils.speakExpressive(
                                 tts = textToSpeech,
-                                text = "Completed ${compoundSteps.size} live steps.",
+                                text = compoundSpeech,
                                 utteranceId = "VANIE_CHAT_REPLY",
                                 speechSpeed = userProfileState.value.speechRate
                             )
@@ -606,8 +611,12 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
                     val quietMuteAction = resolution.actionCommand == ActionCommand.MUTE_CALL &&
                         VanieCallReceiver.currentCallPhase == com.vanie.ai.receiver.CallPhase.RINGING
-                    val shouldSpeak = isTtsReady && !quietMuteAction && (userProfileState.value.ttsEnabled || fromVoice)
+                    val shouldSpeak = isTtsReady &&
+                        !quietMuteAction &&
+                        (userProfileState.value.ttsEnabled || fromVoice) &&
+                        VanieTtsUtils.cleanTextForTts(finalResponse).isNotBlank()
                     if (shouldSpeak) {
+                        isVanieSpeakingState.value = true
                         VanieTtsUtils.speakExpressive(
                             tts = textToSpeech,
                             text = finalResponse,
@@ -1191,7 +1200,6 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         pendingVoiceAutoResumeAfterReply = false
         endVoiceSessionAfterSpeech = false
         voiceRmsLevelState.value = 0f
-        voiceRmsDbState.value = 0
         isVoiceListeningState.value = false
         voicePartialTextState.value = ""
         VanieVoiceService.isForegroundUiListening = false
@@ -1250,7 +1258,6 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             lastPartialUpdateAtMs = 0L
             accumulatedPauseDraft = ""
             voiceRmsLevelState.value = 0.08f
-            voiceRmsDbState.value = 0
             VanieVoiceService.isForegroundUiListening = true
             speechRecognizer?.destroy()
             speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
@@ -1263,12 +1270,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
                     override fun onBeginningOfSpeech() {}
                     override fun onRmsChanged(rmsdB: Float) {
-                        val (targetNorm, db) = VanieVoiceTranscriptProcessor.normalizeRmsDb(rmsdB)
+                        val (targetNorm, _) = VanieVoiceTranscriptProcessor.normalizeRmsDb(rmsdB)
                         voiceRmsLevelState.value = VanieVoiceTranscriptProcessor.smoothLevel(
                             voiceRmsLevelState.value,
                             targetNorm
                         )
-                        voiceRmsDbState.value = db
                     }
                     override fun onBufferReceived(buffer: ByteArray?) {}
                     override fun onEndOfSpeech() {}
@@ -1278,7 +1284,6 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                         accumulatedPauseDraft = ""
                         lastPartialUpdateAtMs = 0L
                         voiceRmsLevelState.value = 0f
-                        voiceRmsDbState.value = 0
                         isVoiceListeningState.value = false
                         voicePartialTextState.value = ""
                         try {
@@ -1347,7 +1352,6 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                         accumulatedPauseDraft = ""
                         lastPartialUpdateAtMs = 0L
                         voiceRmsLevelState.value = 0f
-                        voiceRmsDbState.value = 0
                         isVoiceListeningState.value = false
                         voicePartialTextState.value = ""
                         if (!isContinuousVoiceSessionState.value) {
@@ -1394,7 +1398,6 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             accumulatedPauseDraft = ""
             lastPartialUpdateAtMs = 0L
             voiceRmsLevelState.value = 0f
-            voiceRmsDbState.value = 0
             isVoiceListeningState.value = false
             if (!isContinuousVoiceSessionState.value) {
                 VanieVoiceService.isForegroundUiListening = false
@@ -1427,7 +1430,24 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             textToSpeech?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {
                     if (utteranceId != null && utteranceId.startsWith("VANIE_CHAT_REPLY")) {
-                        mainHandler.post { isVanieSpeakingState.value = true }
+                        mainHandler.post {
+                            isVanieSpeakingState.value = true
+                            voiceRmsLevelState.value = if (utteranceId.endsWith("_pause")) 0.22f else 0.58f
+                        }
+                    }
+                }
+
+                override fun onRangeStart(utteranceId: String?, start: Int, end: Int, frame: Int) {
+                    if (utteranceId != null && utteranceId.startsWith("VANIE_CHAT_REPLY")) {
+                        val wordLenBoost = ((end - start).coerceIn(1, 10) / 10f) * 0.42f
+                        val cadenceWave = kotlin.math.abs(kotlin.math.sin((start + frame) * 0.65)).toFloat() * 0.46f
+                        val target = (0.34f + wordLenBoost + cadenceWave).coerceIn(0.32f, 0.98f)
+                        mainHandler.post {
+                            voiceRmsLevelState.value = VanieVoiceTranscriptProcessor.smoothLevel(
+                                voiceRmsLevelState.value,
+                                target
+                            )
+                        }
                     }
                 }
                 @Deprecated("Deprecated in Java")
@@ -1463,6 +1483,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         val ttsBusy = textToSpeech?.isSpeaking == true
         if (ttsBusy) return
         isVanieSpeakingState.value = false
+        voiceRmsLevelState.value = 0f
         if (endVoiceSessionAfterSpeech) {
             endVoiceSessionAfterSpeech = false
             pendingVoiceAutoResumeAfterReply = false
