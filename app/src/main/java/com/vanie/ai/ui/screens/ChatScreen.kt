@@ -31,6 +31,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
@@ -332,6 +333,7 @@ fun ChatScreen(
     var isClearingChat by remember { mutableStateOf(false) }
 
     val listState = rememberLazyListState()
+    val suggestionListState = rememberLazyListState()
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val animatedMessageIds = remember { mutableStateMapOf<String, Boolean>() }
@@ -350,7 +352,7 @@ fun ChatScreen(
     var activeSuggestions by remember {
         mutableStateOf(
             VanieSuggestionEngine.generateFreshSuggestions(
-                count = 4,
+                count = 6,
                 userCity = userProfile.city,
                 userAge = userProfile.age
             )
@@ -367,7 +369,7 @@ fun ChatScreen(
     LaunchedEffect(suggestionBatchEpoch, userProfile.city, userProfile.age) {
         if (suggestionBatchEpoch > 0) {
             val nextBatch = VanieSuggestionEngine.generateFreshSuggestions(
-                count = 4,
+                count = 6,
                 excludeTitles = previousSuggestionTitles,
                 userCity = userProfile.city,
                 userAge = userProfile.age,
@@ -375,6 +377,7 @@ fun ChatScreen(
             )
             previousSuggestionTitles = activeSuggestions.map { it.title }.toSet()
             activeSuggestions = nextBatch
+            suggestionListState.animateScrollToItem(0)
         }
     }
 
@@ -471,165 +474,90 @@ fun ChatScreen(
                             .padding(vertical = 8.dp, horizontal = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        val (heroTitle, heroExtension) = remember(messages.size) {
+                        val heroTitle = remember(messages.size) {
                             VanieChatStorage.extendedHeroGreeting()
-                        }
-                        val fullAccentBrush = remember {
-                            Brush.horizontalGradient(
-                                colors = listOf(
-                                    VaniePeriwinkleStart,
-                                    VaniePeriwinkleMid,
-                                    VanieLavenderBeam,
-                                    VanieNeonViolet
-                                )
-                            )
-                        }
-                        val greetingTitleBrush = remember {
-                            Brush.horizontalGradient(
-                                colors = listOf(
-                                    VaniePeriwinkleStart,
-                                    VaniePeriwinkleSoft,
-                                    Color.White
-                                )
-                            )
-                        }
-                        val greetingSubBrush = remember {
-                            Brush.horizontalGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = 0.92f),
-                                    VanieSoftLavender.copy(alpha = 0.86f)
-                                )
-                            )
+                                .first
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = heroTitle,
-                                fontSize = 35.sp,
-                                fontFamily = FontFamily.SansSerif,
-                                fontWeight = FontWeight.Bold,
-                                lineHeight = 42.sp,
-                                letterSpacing = 0.6.sp,
-                                style = TextStyle(brush = greetingTitleBrush),
-                                modifier = Modifier.graphicsLayer {
-                                    scaleX = 1.04f
-                                    transformOrigin = TransformOrigin(0f, 0.5f)
-                                }
+                                text = heroTitle.trimEnd(','),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                letterSpacing = 0.2.sp,
+                                color = VanieTextMuted
                             )
-                            Spacer(modifier = Modifier.height(3.dp))
-                            Text(
-                                text = heroExtension,
-                                fontSize = 21.sp,
-                                fontFamily = FontFamily.SansSerif,
-                                fontWeight = FontWeight.SemiBold,
-                                lineHeight = 28.sp,
-                                letterSpacing = 0.45.sp,
-                                style = TextStyle(brush = greetingSubBrush)
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
+                            Spacer(modifier = Modifier.height(5.dp))
                             Text(
                                 text = displayName,
-                                fontSize = 46.sp,
-                                fontFamily = FontFamily.Serif,
-                                fontWeight = FontWeight.Bold,
-                                lineHeight = 54.sp,
-                                letterSpacing = 1.6.sp,
-                                style = TextStyle(brush = fullAccentBrush),
-                                modifier = Modifier.graphicsLayer {
-                                    scaleX = 1.06f
-                                    transformOrigin = TransformOrigin(0f, 0.5f)
-                                }
+                                fontSize = 32.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                lineHeight = 38.sp,
+                                letterSpacing = 0.1.sp,
+                                color = VanieTextPrimary
                             )
-                            Spacer(modifier = Modifier.height(10.dp))
-                            val profileHint = if (userProfile.city.isNotBlank()) {
-                                "${userProfile.city} • Tap to personalize profile & Google sync"
-                            } else {
-                                "Tap to customize profile & Google sync"
-                            }
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(Color.White.copy(alpha = 0.06f))
-                                    .border(0.8.dp, VaniePeriwinkleStart.copy(alpha = 0.28f), RoundedCornerShape(999.dp))
-                                    .padding(horizontal = 11.dp, vertical = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(6.dp)
-                                        .clip(CircleShape)
-                                        .background(VaniePeriwinkleStart)
-                                )
-                                Spacer(modifier = Modifier.width(7.dp))
-                                Text(
-                                    text = profileHint,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = VaniePeriwinkleSoft.copy(alpha = 0.90f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
                         }
                     }
 
                     Spacer(modifier = Modifier.weight(1f))
 
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = "Suggested for you",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = Color.White.copy(alpha = 0.62f)
-                        )
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(Color.White.copy(alpha = 0.08f))
-                                .border(0.8.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(999.dp))
-                                .clickable {
-                                    VanieHaptics.performClick(context)
-                                    previousSuggestionTitles = activeSuggestions.map { it.title }.toSet()
-                                    suggestionBatchEpoch++
-                                }
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Refresh,
-                                contentDescription = "Refresh suggestions",
-                                tint = VaniePeriwinkleSoft,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = "New Ideas",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = VaniePeriwinkleSoft
-                            )
-                        }
-                    }
-
                     LazyRow(
+                        state = suggestionListState,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         contentPadding = PaddingValues(bottom = 12.dp)
                     ) {
                         items(
                             items = activeSuggestions,
-                            key = { "${suggestionBatchEpoch}_${it.id}" }
+                            key = { it.id }
                         ) { item: StarterSuggestion ->
-                            GlassStarterCard(
-                                icon = resolveSuggestionIcon(item.iconKey),
-                                text = item.title,
+                            val itemVisibility = remember(item.id) {
+                                MutableTransitionState(false)
+                            }
+                            LaunchedEffect(item.id) {
+                                itemVisibility.targetState = true
+                            }
+                            AnimatedVisibility(
+                                visibleState = itemVisibility,
+                                modifier = Modifier.animateItemPlacement(
+                                    spring(
+                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                        stiffness = Spring.StiffnessMediumLow
+                                    )
+                                ),
+                                enter = fadeIn(tween(280)) +
+                                    scaleIn(
+                                        initialScale = 0.94f,
+                                        animationSpec = spring(
+                                            dampingRatio = Spring.DampingRatioNoBouncy,
+                                            stiffness = Spring.StiffnessMedium
+                                        )
+                                    ) +
+                                    slideInHorizontally(
+                                        initialOffsetX = { it / 8 },
+                                        animationSpec = tween(320, easing = FastOutSlowInEasing)
+                                    )
+                            ) {
+                                GlassStarterCard(
+                                    icon = resolveSuggestionIcon(item.iconKey),
+                                    text = item.title,
+                                    onClick = {
+                                        VanieHaptics.performClick(context)
+                                        onSendMessage(item.title)
+                                    }
+                                )
+                            }
+                        }
+                        item(key = "new_ideas_action") {
+                            GlassNewIdeasCard(
+                                modifier = Modifier.animateItemPlacement(
+                                    spring(
+                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                        stiffness = Spring.StiffnessMediumLow
+                                    )
+                                ),
                                 onClick = {
                                     VanieHaptics.performClick(context)
-                                    onSendMessage(item.title)
+                                    previousSuggestionTitles = activeSuggestions.map { it.title }.toSet()
+                                    suggestionBatchEpoch++
                                 }
                             )
                         }
@@ -1124,6 +1052,7 @@ private fun TopLiquidGlassButton(
 
 @Composable
 private fun GlassStarterCard(
+    modifier: Modifier = Modifier,
     icon: ImageVector,
     text: String,
     onClick: () -> Unit
@@ -1131,6 +1060,7 @@ private fun GlassStarterCard(
     val cardShape = RoundedCornerShape(24.dp)
     LiquidGlassContainer(
         modifier = Modifier
+            .then(modifier)
             .width(166.dp)
             .height(126.dp)
             .clickable(onClick = onClick),
@@ -1171,6 +1101,57 @@ private fun GlassStarterCard(
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis
             )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun GlassNewIdeasCard(
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val cardShape = RoundedCornerShape(24.dp)
+    LiquidGlassContainer(
+        modifier = Modifier
+            .then(modifier)
+            .width(142.dp)
+            .height(126.dp)
+            .clickable(onClick = onClick),
+        shape = cardShape,
+        topTint = Color(0xFF101322).copy(alpha = 0.86f),
+        bottomTint = Color(0xFF05060C).copy(alpha = 0.94f),
+        glowTint = VaniePeriwinkleStart.copy(alpha = 0.12f),
+        blurRadius = 16.dp
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.AutoAwesome,
+                contentDescription = null,
+                tint = VaniePeriwinkleSoft,
+                modifier = Modifier.size(22.dp)
+            )
+            Column {
+                Text(
+                    text = "New Ideas",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White.copy(alpha = 0.94f),
+                    maxLines = 1
+                )
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    text = "Explore more",
+                    fontSize = 11.sp,
+                    color = VanieTextMuted,
+                    maxLines = 1
+                )
+            }
         }
     }
 }
