@@ -39,6 +39,8 @@ import com.vanie.ai.control.VanieSystemControlApi
 import com.vanie.ai.nlp.ActionCommand
 import com.vanie.ai.nlp.VanieNlpEngine
 import com.vanie.ai.python.VaniePythonBridge
+import com.vanie.ai.telephony.VanieContactMatcher
+import com.vanie.ai.telephony.VaniePendingActionStore
 import com.vanie.ai.telephony.VanieTelephonyController
 import com.vanie.ai.util.VanieTtsUtils
 import kotlinx.coroutines.CoroutineScope
@@ -46,7 +48,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.util.Locale
 
 class VanieVoiceService : Service(), RecognitionListener, TextToSpeech.OnInitListener {
@@ -172,6 +173,8 @@ class VanieVoiceService : Service(), RecognitionListener, TextToSpeech.OnInitLis
     private val mainHandler = Handler(Looper.getMainLooper())
     @Volatile
     private var isDestroyed = false
+    @Volatile
+    private var interactiveWindowUntilMs = 0L
     private var consecutiveHardErrors = 0
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -196,9 +199,12 @@ class VanieVoiceService : Service(), RecognitionListener, TextToSpeech.OnInitLis
         if (intent?.action == ACTION_CALL_STATE_CHANGED) {
             isCallRingingNow = intent.getBooleanExtra(EXTRA_IS_RINGING, isCallRingingNow)
             isCallActiveNow = intent.getBooleanExtra(EXTRA_IS_OFFHOOK, isCallActiveNow)
+            if (!isCallRingingNow && !isCallActiveNow) {
+                interactiveWindowUntilMs = 0L
+            }
             consecutiveHardErrors = 0
             updateForegroundNotification(defaultStatusText())
-            if (isCallRingingNow && !isForegroundUiListening && !isTtsSpeaking) {
+            if ((isCallRingingNow || isCallActiveNow) && !isForegroundUiListening && !isTtsSpeaking) {
                 scheduleRetryListening(120L)
             }
         }
@@ -265,8 +271,8 @@ class VanieVoiceService : Service(), RecognitionListener, TextToSpeech.OnInitLis
 
     private fun defaultStatusText(): String {
         return when {
-            isCallRingingNow -> "Call incoming — say 'VANIE pick / disconnect / mute / kiska call'"
-            isCallActiveNow -> "In call — say 'VANIE mute / unmute / speaker / disconnect'"
+            isCallRingingNow -> "Call incoming — say 'VANIE' + pick / disconnect / mute / kiska call"
+            isCallActiveNow -> "Live call — say 'VANIE' to switch modes, speaker, mute, or ask anything"
             else -> "BG Live Control active — say 'VANIE' + any command"
         }
     }
@@ -290,7 +296,7 @@ class VanieVoiceService : Service(), RecognitionListener, TextToSpeech.OnInitLis
                 speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this)
                 speechRecognizer?.setRecognitionListener(this)
 
-                val silenceMs = if (isCallRingingNow) 950L else 1450L
+                val silenceMs = if (isCallRingingNow || isCallActiveNow) 1100L else 1450L
                 val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
@@ -326,19 +332,40 @@ class VanieVoiceService : Service(), RecognitionListener, TextToSpeech.OnInitLis
             Log.d(TAG, "BG spoken text: $spoken")
             handleSpokenCommand(spoken)
         }
+        val activeWindow = System.currentTimeMillis() < interactiveWindowUntilMs || VaniePendingActionStore.hasActive()
         if (isVoiceEnabled(this) && !isTtsSpeaking) {
-            scheduleRetryListening(if (isCallRingingNow) 350L else 950L)
+            scheduleRetryListening(if (isCallRingingNow || activeWindow) 280L else 900L)
         }
     }
 
     private fun handleSpokenCommand(input: String) {
-        if (!containsWakeWord(input)) return
+        val now = System.currentTimeMillis()
+        val hasWake = containsWakeWord(input)
+        val inFollowUpWindow = now < interactiveWindowUntilMs || VaniePendingActionStore.hasActive()
+        if (!hasWake && !inFollowUpWindow) return
 
-        val cleanCommand = stripWakeWord(input)
+        val cleanCommand = if (hasWake) stripWakeWord(input) else input.trim()
         if (cleanCommand.isEmpty()) {
-            speakOut("Yes, VANIE is ready.")
+            interactiveWindowUntilMs = now + 18_000L
+            updateForegroundNotification("Listening live... speak your command")
+            speakOut("Yes, I am listening.")
             return
         }
+
+        if (inFollowUpWindow && !hasWake && VanieContactMatcher.isRejectPhrase(cleanCommand) && !VaniePendingActionStore.hasActive()) {
+            interactiveWindowUntilMs = 0L
+            updateForegroundNotification(defaultStatusText())
+            return
+        }
+        if (Regex("^(?:thanks|thank you|bye|bye bye|ab ho gaya|ok done|done)$", RegexOption.IGNORE_CASE).matches(cleanCommand)) {
+            interactiveWindowUntilMs = 0L
+            updateForegroundNotification(defaultStatusText())
+            speakOut("Okay, reach out anytime.")
+            return
+        }
+
+        // Keep live follow-up open for 18s after any "Hey VANIE" cue or pending call/message step
+        interactiveWindowUntilMs = now + 18_000L
 
         serviceScope.launch {
             try {
@@ -358,16 +385,14 @@ class VanieVoiceService : Service(), RecognitionListener, TextToSpeech.OnInitLis
                     return@launch
                 }
 
-                // 2. Direct offline NLU device/call/message command
+                // 2. Direct offline NLU device/call/message/pending command
                 val offlineResult = nlpEngine.processMessage(cleanCommand)
                 if (offlineResult.actionCommand != ActionCommand.NONE) {
-                    val execFeedback = withContext(Dispatchers.Main) {
-                        systemControlApi.executeAction(
-                            offlineResult.actionCommand,
-                            offlineResult.targetName,
-                            offlineResult.messageBody
-                        )
-                    } ?: offlineResult.responseText
+                    val execFeedback = systemControlApi.executeAction(
+                        offlineResult.actionCommand,
+                        offlineResult.targetName,
+                        offlineResult.messageBody
+                    ) ?: offlineResult.responseText
 
                     automationConfig.recordEvent("bg_voice", "$cleanCommand -> $execFeedback")
                     updateForegroundNotification(defaultStatusText())
@@ -391,7 +416,8 @@ class VanieVoiceService : Service(), RecognitionListener, TextToSpeech.OnInitLis
                     hasInternet = hasNet,
                     history = emptyList(),
                     deviceContextSummary = deviceCtx,
-                    nluActionResolver = { desc -> nlpEngine.processMessage(desc).actionCommand }
+                    nluActionResolver = { desc -> nlpEngine.processMessage(desc).actionCommand },
+                    hasPendingDraftOrAlarm = VaniePendingActionStore.hasActive()
                 )
 
                 val replyToSpeak = if (resolution.plannedSteps.isNotEmpty()) {
@@ -404,13 +430,11 @@ class VanieVoiceService : Service(), RecognitionListener, TextToSpeech.OnInitLis
                     updateForegroundNotification(defaultStatusText())
                     resolution.responseText.ifBlank { "Executed ${steps.size} live steps." }
                 } else if (resolution.actionCommand != ActionCommand.NONE) {
-                    withContext(Dispatchers.Main) {
-                        systemControlApi.executeAction(
-                            resolution.actionCommand,
-                            resolution.targetName,
-                            resolution.messageBody
-                        )
-                    } ?: resolution.responseText
+                    systemControlApi.executeAction(
+                        resolution.actionCommand,
+                        resolution.targetName,
+                        resolution.messageBody
+                    ) ?: resolution.responseText
                 } else {
                     resolution.responseText
                 }

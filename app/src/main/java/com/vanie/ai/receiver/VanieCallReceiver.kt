@@ -329,7 +329,7 @@ class VanieCallReceiver : BroadcastReceiver() {
                             lastMissedReplyNumber = callerNum
                             lastMissedReplyAtMs = now
                             val resultMsg = VanieTelephonyController(appCtx)
-                                .sendSms(callerNum, settings.busyReplyTemplate)
+                                .sendSmsDirect(callerNum, callerLabel ?: callerNum, settings.busyReplyTemplate)
                             automationCfg.recordEvent(
                                 category = "call_auto_reply",
                                 summary = "Missed/rejected call auto-reply to ${callerLabel ?: callerNum}: $resultMsg"

@@ -54,7 +54,10 @@ import com.vanie.ai.nlp.VanieQueryUnderstanding
 import com.vanie.ai.notification.VanieNotificationService
 import com.vanie.ai.python.VaniePythonBridge
 import com.vanie.ai.receiver.VanieCallReceiver
+import com.vanie.ai.service.VanieFloatingBubbleService
 import com.vanie.ai.service.VanieVoiceService
+import com.vanie.ai.telephony.PendingActionKind
+import com.vanie.ai.telephony.VaniePendingActionStore
 import com.vanie.ai.telephony.VanieTelephonyController
 import com.vanie.ai.ui.screens.ChatMessage
 import com.vanie.ai.ui.screens.ChatScreen
@@ -119,6 +122,10 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private var pendingVoiceAutoResumeAfterReply = false
     @Volatile
     private var endVoiceSessionAfterSpeech = false
+    @Volatile
+    private var promptedOverlayThisLaunch = false
+    @Volatile
+    private var resumeVoiceOnForegroundReturn = false
     private var voiceHardErrorCount = 0
     private val restartVoiceRunnable = Runnable {
         if (isContinuousVoiceSessionState.value &&
@@ -322,6 +329,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     onToggleTypingAnim = { enabled -> updateTypingAnimEnabled(enabled) },
                     onToggleConciseMode = { enabled -> updateConciseMode(enabled) },
                     onToggleAutoListen = { enabled -> updateAutoListenAfterReply(enabled) },
+                    onToggleFloatingBubble = { enabled -> updateFloatingBubbleEnabled(enabled) },
                     onSaveApiConfig = { snapshot -> saveApiSettings(snapshot) },
                     onTestApiConnection = { snapshot -> testApiSettings(snapshot) },
                     onUpdateAutomation = { snapshot -> updateAutomationSettings(snapshot) },
@@ -496,7 +504,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     rawQuery = query,
                     history = historyCopy,
                     userName = userProfileState.value.name,
-                    userCity = userProfileState.value.city
+                    userCity = userProfileState.value.city,
+                    hasPendingDraftOrAlarm = VanieAlarmState.isWaitingForAmPm || telephonyController.hasPendingDraft()
                 )
                 val compoundSteps = if (!quickAnalysis.isInformationalQuestion) {
                     VanieLiveControlRunner.buildCompoundPlan(query) { seg -> offlineNlpEngine.processMessage(seg) }
@@ -566,6 +575,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                         .filter { it.isNotBlank() }
                         .joinToString("\n\n")
                 } else {
+                    val pendingBefore = VaniePendingActionStore.getActive()
                     val actionFeedback = executeAction(
                         resolution.actionCommand,
                         resolution.targetName,
@@ -573,6 +583,13 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     )
                     if (!actionFeedback.isNullOrBlank()) {
                         finalResponse = actionFeedback
+                    }
+                    // Yield mic cleanly when a confirmed phone call starts dialing
+                    if (resolution.actionCommand == ActionCommand.CONFIRM_PENDING_ACTION &&
+                        pendingBefore?.kind == PendingActionKind.CALL
+                    ) {
+                        isContinuousVoiceSessionState.value = false
+                        pendingVoiceAutoResumeAfterReply = false
                     }
                 }
 
@@ -1105,6 +1122,13 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
     }
 
+    private fun updateFloatingBubbleEnabled(enabled: Boolean) {
+        updateProfilePreference { it.copy(floatingBubbleEnabled = enabled) }
+        if (!enabled) {
+            VanieFloatingBubbleService.hideBubble(this)
+        }
+    }
+
     private fun saveApiSettings(snapshot: ApiSettingsSnapshot) {
         apiConfig.save(snapshot)
         apiSettingsState.value = apiConfig.load()
@@ -1187,13 +1211,23 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         } else {
             isContinuousVoiceSessionState.value = userProfileState.value.autoListenAfterReply
             voiceHardErrorCount = 0
+            if (userProfileState.value.floatingBubbleEnabled &&
+                !VanieFloatingBubbleService.canDrawOverlay(this) &&
+                !promptedOverlayThisLaunch
+            ) {
+                promptedOverlayThisLaunch = true
+                Toast.makeText(
+                    this,
+                    "Tip: Enable Display over other apps in Menu for Floating Bubble mode",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
             startVoiceListening()
         }
     }
 
-    private fun stopContinuousVoiceSession() {
+    private fun releaseForegroundVoiceEngine() {
         mainHandler.removeCallbacks(restartVoiceRunnable)
-        val buffered = accumulatedPauseDraft
         accumulatedPauseDraft = ""
         lastPartialUpdateAtMs = 0L
         isContinuousVoiceSessionState.value = false
@@ -1211,6 +1245,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             speechRecognizer = null
         } catch (_: Exception) {
         }
+    }
+
+    private fun stopContinuousVoiceSession() {
+        val buffered = accumulatedPauseDraft
+        releaseForegroundVoiceEngine()
         if (buffered.isNotBlank()) {
             val formatted = VanieVoiceTranscriptProcessor.finalizeSpokenSentence(buffered)
             if (formatted.isNotBlank() && !VanieVoiceTranscriptProcessor.isVoiceExitCommand(formatted)) {
@@ -1416,6 +1455,48 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        val bubbleWasVoice = VanieFloatingBubbleService.wasVoiceSessionActive()
+        if (VanieFloatingBubbleService.isBubbleRunning) {
+            VanieFloatingBubbleService.hideBubble(this)
+        }
+        if ((resumeVoiceOnForegroundReturn || bubbleWasVoice) &&
+            userProfileState.value.autoListenAfterReply &&
+            !isDestroyed &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        ) {
+            resumeVoiceOnForegroundReturn = false
+            isContinuousVoiceSessionState.value = true
+            mainHandler.postDelayed({
+                if (!isDestroyed && !isVoiceListeningState.value && !isThinkingState.value && !isVanieSpeakingState.value) {
+                    startVoiceListening()
+                }
+            }, 260L)
+        } else {
+            resumeVoiceOnForegroundReturn = false
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations && !isFinishing) {
+            val liveWasActive = isContinuousVoiceSessionState.value ||
+                isVoiceListeningState.value ||
+                pendingVoiceAutoResumeAfterReply
+            if (liveWasActive) {
+                resumeVoiceOnForegroundReturn = true
+                releaseForegroundVoiceEngine()
+                if (userProfileState.value.floatingBubbleEnabled &&
+                    VanieFloatingBubbleService.canDrawOverlay(this) &&
+                    ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                ) {
+                    VanieFloatingBubbleService.showBubble(this, autoStartVoice = true)
+                }
+            }
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         appUpdater.onHostResume()
@@ -1578,6 +1659,14 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                         appUpdater.startUpdate(forceDownload = false, autoInstallAfterDownload = true)
                         "Checking GitHub and downloading the latest VANIE APK to replace the app..."
                     }
+                }
+                ActionCommand.FLOATING_BUBBLE_ON -> {
+                    mainHandler.post { updateProfilePreference { it.copy(floatingBubbleEnabled = true) } }
+                    systemControlApi.executeAction(action, targetName, messageBody)
+                }
+                ActionCommand.FLOATING_BUBBLE_OFF -> {
+                    mainHandler.post { updateProfilePreference { it.copy(floatingBubbleEnabled = false) } }
+                    systemControlApi.executeAction(action, targetName, messageBody)
                 }
                 else -> systemControlApi.executeAction(action, targetName, messageBody)
             }

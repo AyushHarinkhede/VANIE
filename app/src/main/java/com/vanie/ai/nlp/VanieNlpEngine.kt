@@ -12,6 +12,9 @@ import com.vanie.ai.brain.VanieOfflineChatEngine
 import com.vanie.ai.control.VanieAlarmState
 import com.vanie.ai.control.VanieStopwatch
 import com.vanie.ai.control.VanieTaskManager
+import com.vanie.ai.telephony.PendingStep
+import com.vanie.ai.telephony.VanieContactMatcher
+import com.vanie.ai.telephony.VaniePendingActionStore
 
 data class NlpResult(
     val intent: String,
@@ -151,7 +154,15 @@ enum class ActionCommand {
     AUTO_BRIGHTNESS_OFF,
     OPEN_DEVICE_SETTING,
     TOGGLE_SCREEN_SWITCH,
-    TAP_SCREEN_INDEX
+    TAP_SCREEN_INDEX,
+    APP_SEARCH_IN_SCREEN,
+    SUBMIT_SCREEN_INPUT,
+    CONFIRM_PENDING_ACTION,
+    CANCEL_PENDING_ACTION,
+    SELECT_CONTACT_OPTION,
+    SUPPLY_DRAFT_BODY,
+    FLOATING_BUBBLE_ON,
+    FLOATING_BUBBLE_OFF
 }
 
 class VanieNlpEngine(private val context: Context) {
@@ -243,6 +254,61 @@ class VanieNlpEngine(private val context: Context) {
 
         val lower = cleanInput.lowercase()
         var bestIntent = "general"
+
+        // 0. Pending Call / Message Confirmation, Contact Disambiguation & Draft Body Capture
+        val activePending = VaniePendingActionStore.getActive()
+        if (activePending != null) {
+            if (VanieContactMatcher.isRejectPhrase(cleanInput)) {
+                return NlpResult(
+                    intent = "cancel_pending_action",
+                    confidence = 1.0f,
+                    sentiment = "neutral",
+                    sentimentConfidence = 0.9f,
+                    responseText = "Cancelling pending action...",
+                    actionCommand = ActionCommand.CANCEL_PENDING_ACTION
+                )
+            }
+            if (activePending.step == PendingStep.AWAITING_FINAL_CONFIRM &&
+                VanieContactMatcher.isConfirmPhrase(cleanInput)
+            ) {
+                return NlpResult(
+                    intent = "confirm_pending_action",
+                    confidence = 1.0f,
+                    sentiment = "positive",
+                    sentimentConfidence = 0.95f,
+                    responseText = "Confirmed. Executing now...",
+                    actionCommand = ActionCommand.CONFIRM_PENDING_ACTION
+                )
+            }
+            if (activePending.step == PendingStep.AWAITING_CONTACT_CHOICE) {
+                val chosen = VanieContactMatcher.parseSpokenCandidateChoice(cleanInput, activePending.candidates)
+                if (chosen != null || Regex("^(?:option|number|no\\.?\\s*)?[1-9]$").matches(lower) ||
+                    cleanInput.length <= 42 && !lower.startsWith("what ") && !lower.startsWith("who ")
+                ) {
+                    return NlpResult(
+                        intent = "select_contact_option",
+                        confidence = 0.98f,
+                        sentiment = "neutral",
+                        sentimentConfidence = 0.9f,
+                        responseText = "Selecting contact...",
+                        actionCommand = ActionCommand.SELECT_CONTACT_OPTION,
+                        targetName = cleanInput
+                    )
+                }
+            }
+            if (activePending.step == PendingStep.AWAITING_MESSAGE_BODY) {
+                return NlpResult(
+                    intent = "supply_draft_body",
+                    confidence = 0.98f,
+                    sentiment = "neutral",
+                    sentimentConfidence = 0.9f,
+                    responseText = "Preparing message text...",
+                    actionCommand = ActionCommand.SUPPLY_DRAFT_BODY,
+                    targetName = activePending.selectedContact?.name,
+                    messageBody = cleanInput
+                )
+            }
+        }
 
         // 1. Math Calculation Check
         val mathMatch = Regex("(\\d+\\.?\\d*)\\s*([+\\-*/])\\s*(\\d+\\.?\\d*)").find(cleanInput)
@@ -357,8 +423,17 @@ class VanieNlpEngine(private val context: Context) {
             lower.contains("scroll up") || lower.contains("upar scroll") -> bestIntent = "scroll_up"
             lower.contains("swipe left") || lower.contains("left swipe") -> bestIntent = "swipe_left"
             lower.contains("swipe right") || lower.contains("right swipe") -> bestIntent = "swipe_right"
-            lower.contains("read screen") || lower.contains("inspect screen") || lower.contains("screen padho") || lower.contains("screen par kya hai") -> bestIntent = "read_screen"
-            !isQuestion && Regex("^(?:tap|click|press|select)\\s+(?:item|option|number|no\\.?)\\s*#?\\d+$").containsMatchIn(lower) -> bestIntent = "tap_screen_index"
+            lower.contains("read screen") || lower.contains("inspect screen") || lower.contains("screen padho") ||
+                lower.contains("screen par kya hai") || lower.contains("what is on screen") || lower.contains("kya options hain") -> bestIntent = "read_screen"
+            !isQuestion && Regex("^(?:tap|click|press|select|choose|open)\\s+(?:item|option|number|no\\.?)?\\s*#?\\d+$|^(?:tap|click|press|select|choose)\\s+(?:the\\s+)?(?:first|second|third|fourth|fifth|1st|2nd|3rd|4th|5th|pehla|pahla|dusra|doosra|tisra|teesra|chautha|panchva)(?:\\s+(?:option|item|button|one|wala))?$").containsMatchIn(lower) -> bestIntent = "tap_screen_index"
+            !isQuestion && !lower.startsWith("search web ") && !lower.startsWith("google search ") &&
+                (lower.startsWith("search inside ") || lower.startsWith("search in app ") || lower.startsWith("in app search ") ||
+                    lower.startsWith("search for ") || lower.startsWith("search ") || lower.endsWith(" search karo")) -> bestIntent = "app_search_in_screen"
+            !isQuestion && Regex("^(?:press enter|hit enter|submit|submit karo)$").matches(lower) -> bestIntent = "submit_screen_input"
+            !isQuestion && Regex("^(?:clear text|clear input|clear box|clear search)$").matches(lower) -> bestIntent = "clear_screen_input"
+            !isQuestion && Regex("^(?:scroll to top|go to top|upar jao|top par jao)$").matches(lower) -> bestIntent = "scroll_screen_top"
+            !isQuestion && Regex("\\b(?:floating bubble|live bubble|hover bubble|screen bubble|bubble)\\b.*\\b(on|enable|start|show|chalu)\\b|\\b(?:show|open|start|enable)\\s+(?:floating|live)?\\s*bubble\\b").containsMatchIn(lower) -> bestIntent = "floating_bubble_on"
+            !isQuestion && Regex("\\b(?:floating bubble|live bubble|hover bubble|screen bubble|bubble)\\b.*\\b(off|disable|stop|close|hide|band)\\b|\\b(?:close|hide|stop|disable)\\s+(?:floating|live)?\\s*bubble\\b").containsMatchIn(lower) -> bestIntent = "floating_bubble_off"
             !isQuestion && (lower.startsWith("scroll to ") || lower.contains("scroll and tap ")) -> bestIntent = "scroll_to_tap"
             !isQuestion && (lower.startsWith("long press ") || lower.startsWith("hold ")) -> bestIntent = "long_press_text"
             !isQuestion && (lower.startsWith("tap ") || lower.startsWith("click ") || lower.startsWith("press ")) -> bestIntent = "tap_text"
@@ -401,8 +476,11 @@ class VanieNlpEngine(private val context: Context) {
             !isQuestion && Regex("\\b(previous song|previous track|last song|pichla gaana)\\b").containsMatchIn(lower) -> bestIntent = "media_previous"
             lower.contains("auto rotate on") || lower.contains("rotation on") || lower.contains("rotate on") -> bestIntent = "rotate_on"
             lower.contains("auto rotate off") || lower.contains("rotation off") || lower.contains("rotate off") -> bestIntent = "rotate_off"
-            lower.contains("speaker on") || lower.contains("speakerphone on") || lower.contains("loudspeaker on") -> bestIntent = "speaker_on"
-            lower.contains("speaker off") || lower.contains("speakerphone off") || lower.contains("loudspeaker off") -> bestIntent = "speaker_off"
+            lower.contains("speaker off") || lower.contains("speakerphone off") || lower.contains("loudspeaker off") ||
+                lower.contains("off speaker") || lower.contains("speaker band") || lower.contains("speaker hatao") -> bestIntent = "speaker_off"
+            lower.contains("speaker on") || lower.contains("speakerphone on") || lower.contains("loudspeaker on") ||
+                lower.contains("put on speaker") || lower.contains("put call on speaker") || lower.contains("on speaker") ||
+                lower.contains("speaker lagao") || lower.contains("speaker chalu") -> bestIntent = "speaker_on"
 
             // Autonomous Call & Message Modes + Local System API
             !isQuestion && Regex("\\b(auto answer|auto pickup|khudse call utha|auto call pickup).*\\b(on|enable|start|chalu)\\b").containsMatchIn(lower) -> bestIntent = "auto_answer_on"
@@ -478,10 +556,15 @@ class VanieNlpEngine(private val context: Context) {
             (lower.contains("call ") && lower.contains("whatsapp"))) -> bestIntent = "send_whatsapp_call"
 
             !isQuestion && (Regex("^\\s*(?:please\\s+)?(?:call|dial)\\s+\\w+").containsMatchIn(lower) || lower.contains("phone karo") ||
-            lower.contains("call lagaao") || lower.contains("call lagao") || lower.contains("milaao")) -> bestIntent = "make_call"
+                lower.contains("phone lagao") || lower.contains("call karo") ||
+                lower.contains("call lagaao") || lower.contains("call lagao") || lower.contains("milaao")) -> bestIntent = "make_call"
 
-            !isQuestion && (lower.contains("send whatsapp") || lower.contains("whatsapp karo") || lower.contains("message on whatsapp") || lower.contains("whatsapp bhejo")) -> bestIntent = "send_whatsapp"
-            !isQuestion && (Regex("^\\s*(?:send\\s+)?(?:text|sms)\\s+").containsMatchIn(lower) || lower.contains("sms bhejo") || lower.contains("message karo")) -> bestIntent = "send_sms"
+            !isQuestion && (lower.contains("send whatsapp") || lower.contains("whatsapp karo") ||
+                lower.contains("message on whatsapp") || lower.contains("whatsapp bhejo") ||
+                Regex("^\\s*(?:please\\s+)?whatsapp\\s+(?:to\\s+)?\\w+").containsMatchIn(lower)) -> bestIntent = "send_whatsapp"
+            !isQuestion && (Regex("^\\s*(?:send\\s+)?(?:text|sms)\\s+").containsMatchIn(lower) ||
+                Regex("^\\s*(?:please\\s+)?(?:send\\s+)?message\\s+(?:to\\s+)?\\w+").containsMatchIn(lower) ||
+                lower.contains("sms bhejo") || lower.contains("message karo")) -> bestIntent = "send_sms"
 
             // App Launcher ("open <app>", "launch <app>", "<app> kholo")
             !isQuestion && (lower.startsWith("open ") || lower.startsWith("launch ") || lower.contains("kholo") || lower.contains("खोलो")) -> bestIntent = "launch_app"
@@ -752,8 +835,42 @@ class VanieNlpEngine(private val context: Context) {
             }
             "tap_screen_index" -> {
                 actionCommand = ActionCommand.TAP_SCREEN_INDEX
-                targetName = Regex("\\d+").find(cleanInput)?.value ?: "1"
+                val resolvedIdx = parseSpokenIndexToken(cleanInput)
+                targetName = resolvedIdx.toString()
                 responseText = "Tapping screen item $targetName..."
+            }
+            "app_search_in_screen" -> {
+                actionCommand = ActionCommand.APP_SEARCH_IN_SCREEN
+                val searchQuery = cleanInput
+                    .replace(Regex("(?i)^(?:please\\s+)?(?:search inside|search in app|in app search|search for|search)\\s+"), "")
+                    .replace(Regex("(?i)\\s+search karo$"), "")
+                    .trim()
+                    .ifBlank { cleanInput }
+                targetName = searchQuery
+                responseText = "Searching '$searchQuery' in app..."
+            }
+            "submit_screen_input" -> {
+                actionCommand = ActionCommand.SUBMIT_SCREEN_INPUT
+                targetName = "submit_input"
+                responseText = "Submitting input..."
+            }
+            "clear_screen_input" -> {
+                actionCommand = ActionCommand.SUBMIT_SCREEN_INPUT
+                targetName = "clear_input"
+                responseText = "Clearing text input..."
+            }
+            "scroll_screen_top" -> {
+                actionCommand = ActionCommand.SUBMIT_SCREEN_INPUT
+                targetName = "scroll_top"
+                responseText = "Scrolling to top..."
+            }
+            "floating_bubble_on" -> {
+                actionCommand = ActionCommand.FLOATING_BUBBLE_ON
+                responseText = "Enabling floating live VANIE bubble..."
+            }
+            "floating_bubble_off" -> {
+                actionCommand = ActionCommand.FLOATING_BUBBLE_OFF
+                responseText = "Closing floating VANIE bubble..."
             }
             "toggle_screen_switch" -> {
                 actionCommand = ActionCommand.TOGGLE_SCREEN_SWITCH
@@ -1217,6 +1334,20 @@ class VanieNlpEngine(private val context: Context) {
         }
         clean = clean.replace(Regex("(?i)\\b(to|for|person|naam|name|ko|call|on whatsapp|in whatsapp)\\b"), "").trim()
         return if (clean.isNotBlank()) clean else null
+    }
+
+    private fun parseSpokenIndexToken(input: String): Int {
+        val low = input.lowercase()
+        val d = Regex("\\b([1-9][0-9]?)\\b").find(low)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        if (d != null && d > 0) return d
+        return when {
+            Regex("\\b(first|1st|pehla|pahla)\\b").containsMatchIn(low) -> 1
+            Regex("\\b(second|2nd|dusra|doosra)\\b").containsMatchIn(low) -> 2
+            Regex("\\b(third|3rd|tisra|teesra)\\b").containsMatchIn(low) -> 3
+            Regex("\\b(fourth|4th|chautha)\\b").containsMatchIn(low) -> 4
+            Regex("\\b(fifth|5th|panchva|panchwa)\\b").containsMatchIn(low) -> 5
+            else -> 1
+        }
     }
 
     private fun extractContactAndMessage(input: String): Pair<String?, String?> {

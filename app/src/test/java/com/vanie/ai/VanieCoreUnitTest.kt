@@ -41,7 +41,15 @@ import com.vanie.ai.notification.VanieNotificationService
 import com.vanie.ai.python.VaniePythonBridge
 import com.vanie.ai.receiver.CallPhase
 import com.vanie.ai.receiver.VanieCallReceiver
+import com.vanie.ai.accessibility.VanieAccessibilityService
 import com.vanie.ai.service.VanieVoiceService
+import com.vanie.ai.telephony.ContactResolutionResult
+import com.vanie.ai.telephony.PendingActionKind
+import com.vanie.ai.telephony.PendingStep
+import com.vanie.ai.telephony.PendingTelephonyInteraction
+import com.vanie.ai.telephony.ResolvedContact
+import com.vanie.ai.telephony.VanieContactMatcher
+import com.vanie.ai.telephony.VaniePendingActionStore
 import com.vanie.ai.ui.screens.ChatMessage
 import kotlinx.coroutines.runBlocking
 import com.vanie.ai.update.VanieAppUpdater
@@ -438,6 +446,10 @@ class VanieCoreUnitTest {
         assertTrue(xfer.contains("8s left"))
         assertEquals(ActionCommand.CHECK_APP_UPDATE, VaniePythonBridge.resolveExactActionTag("CHECK_APP_UPDATE"))
         assertEquals(ActionCommand.INSTALL_APP_UPDATE, VaniePythonBridge.resolveExactActionTag("INSTALL_APP_UPDATE"))
+
+        // Release semver check prevents false endless updates when release tag omits numeric build code
+        assertFalse(VanieAppUpdater.isNewerRemoteBuild(10L, "3.7.0", 65_000_000L, 0L, "3.7.0", 65_000_000L))
+        assertTrue(VanieAppUpdater.isNewerRemoteBuild(10L, "3.7.0", 65_000_000L, 0L, "3.8.0", 65_200_000L))
     }
 
     @Test
@@ -1487,5 +1499,131 @@ class VanieCoreUnitTest {
         assertTrue(upgradedProfile.autoListenAfterReply)
         val explicitOffProfile = VanieChatStorage.parseProfileJsonSafe("""{"name":"Ayush","continuousVoiceV2":true,"autoListenAfterReply":false}""")
         assertFalse(explicitOffProfile.autoListenAfterReply)
+    }
+
+    @Test
+    fun deepAppControlContactConfirmationAndVoiceCallWork() {
+        try {
+            // 1. Offline fuzzy, phonetic & duplicate-name contact matching
+            val phoneBook = listOf(
+                ResolvedContact("1", "Mom", "+91 9811111111"),
+                ResolvedContact("2", "Mom", "9811111111"), // duplicate formatted same number
+                ResolvedContact("3", "Rahul Sharma", "+91 9822222221"),
+                ResolvedContact("4", "Rahul Verma", "+91 9822222222"),
+                ResolvedContact("5", "Priya", "+91 9833333331"),
+                ResolvedContact("6", "Priya", "+91 9833333332"), // identical name, different number
+                ResolvedContact("7", "Ayush", "+91 9844444444")
+            )
+
+            // Same person + same normalized 10-digit number deduplicates to SingleMatch
+            val momMatch = VanieContactMatcher.rankCandidates("Mom", phoneBook)
+            assertTrue(momMatch is ContactResolutionResult.SingleMatch)
+            assertEquals("Mom", (momMatch as ContactResolutionResult.SingleMatch).contact.name)
+
+            // Phonetic offline match ("Aayush" -> "Ayush")
+            val phoneticMatch = VanieContactMatcher.rankCandidates("Aayush", phoneBook)
+            assertTrue(phoneticMatch is ContactResolutionResult.SingleMatch)
+            assertEquals("Ayush", (phoneticMatch as ContactResolutionResult.SingleMatch).contact.name)
+
+            // Shared token ("Rahul" -> "Rahul Sharma" + "Rahul Verma") triggers guided disambiguation
+            val rahulMatch = VanieContactMatcher.rankCandidates("Rahul", phoneBook)
+            assertTrue(rahulMatch is ContactResolutionResult.MultipleMatches)
+            assertEquals(2, (rahulMatch as ContactResolutionResult.MultipleMatches).matches.size)
+
+            // Identical contact name with two distinct numbers preserves both for disambiguation
+            val priyaMatch = VanieContactMatcher.rankCandidates("Priya", phoneBook)
+            assertTrue(priyaMatch is ContactResolutionResult.MultipleMatches)
+            assertEquals(2, (priyaMatch as ContactResolutionResult.MultipleMatches).matches.size)
+
+            // 2. Spoken choice & Yes/Agree / No/Disagree confirmation detection
+            // Shorter exact-token match ("Rahul Verma", len 11) ranks #1 before ("Rahul Sharma", len 12)
+            val candidates = rahulMatch.matches
+            assertEquals("Rahul Verma", candidates[0].name)
+            assertEquals("Rahul Sharma", candidates[1].name)
+            assertEquals("Rahul Sharma", VanieContactMatcher.parseSpokenCandidateChoice("2", candidates)?.name)
+            assertEquals("Rahul Sharma", VanieContactMatcher.parseSpokenCandidateChoice("dusra wala", candidates)?.name)
+            assertEquals("Rahul Verma", VanieContactMatcher.parseSpokenCandidateChoice("first", candidates)?.name)
+            assertEquals("Rahul Sharma", VanieContactMatcher.parseSpokenCandidateChoice("call Rahul Sharma", candidates)?.name)
+
+            assertTrue(VanieContactMatcher.isConfirmPhrase("yes"))
+            assertTrue(VanieContactMatcher.isConfirmPhrase("I agree"))
+            assertTrue(VanieContactMatcher.isConfirmPhrase("haanji"))
+            assertTrue(VanieContactMatcher.isRejectPhrase("no"))
+            assertTrue(VanieContactMatcher.isRejectPhrase("disagree"))
+            assertTrue(VanieContactMatcher.isRejectPhrase("mat karo"))
+
+            // 3. Pending interaction store + QueryUnderstanding guard (keeps Yes/No/Draft in device routing)
+            VaniePendingActionStore.set(
+                PendingTelephonyInteraction(
+                    kind = PendingActionKind.CALL,
+                    step = PendingStep.AWAITING_FINAL_CONFIRM,
+                    originalQuery = "Mom",
+                    selectedContact = momMatch.contact
+                )
+            )
+            assertEquals(
+                QueryKind.DEVICE_OR_UTILITY,
+                VanieQueryUnderstanding.analyze("yes", hasPendingDraftOrAlarm = false).queryKind
+            )
+            assertEquals(
+                QueryKind.DEVICE_OR_UTILITY,
+                VanieQueryUnderstanding.analyze("agree", hasPendingDraftOrAlarm = false).queryKind
+            )
+            assertEquals(
+                QueryKind.DEVICE_OR_UTILITY,
+                VanieQueryUnderstanding.analyze("disagree", hasPendingDraftOrAlarm = false).queryKind
+            )
+
+            VaniePendingActionStore.set(
+                PendingTelephonyInteraction(
+                    kind = PendingActionKind.WHATSAPP_MESSAGE,
+                    step = PendingStep.AWAITING_MESSAGE_BODY,
+                    originalQuery = "Ayush",
+                    selectedContact = phoneticMatch.contact
+                )
+            )
+            assertEquals(
+                QueryKind.DEVICE_OR_UTILITY,
+                VanieQueryUnderstanding.analyze("I will reach home in 15 minutes", hasPendingDraftOrAlarm = false).queryKind
+            )
+            VaniePendingActionStore.clear()
+            assertNull(VaniePendingActionStore.getActive())
+
+            // 4. Deep in-app screen ordinals, action tags & floating bubble commands
+            assertEquals(1, VanieAccessibilityService.resolveSpokenItemIndex("first"))
+            assertEquals(2, VanieAccessibilityService.resolveSpokenItemIndex("dusra"))
+            assertEquals(3, VanieAccessibilityService.resolveSpokenItemIndex("tap 3"))
+            assertEquals(5, VanieAccessibilityService.resolveSpokenItemIndex("fifth option"))
+
+            assertEquals(ActionCommand.APP_SEARCH_IN_SCREEN, VaniePythonBridge.resolveExactActionTag("APP_SEARCH_IN_SCREEN"))
+            assertEquals(ActionCommand.SUBMIT_SCREEN_INPUT, VaniePythonBridge.resolveExactActionTag("SUBMIT_SCREEN_INPUT"))
+            assertEquals(ActionCommand.CONFIRM_PENDING_ACTION, VaniePythonBridge.resolveExactActionTag("CONFIRM_PENDING_ACTION"))
+            assertEquals(ActionCommand.CANCEL_PENDING_ACTION, VaniePythonBridge.resolveExactActionTag("CANCEL_PENDING_ACTION"))
+            assertEquals(ActionCommand.SELECT_CONTACT_OPTION, VaniePythonBridge.resolveExactActionTag("SELECT_CONTACT_OPTION"))
+            assertEquals(ActionCommand.SUPPLY_DRAFT_BODY, VaniePythonBridge.resolveExactActionTag("SUPPLY_DRAFT_BODY"))
+            assertEquals(ActionCommand.FLOATING_BUBBLE_ON, VaniePythonBridge.resolveExactActionTag("FLOATING_BUBBLE_ON"))
+            assertEquals(ActionCommand.FLOATING_BUBBLE_OFF, VaniePythonBridge.resolveExactActionTag("FLOATING_BUBBLE_OFF"))
+
+            assertEquals(
+                QueryKind.DEVICE_OR_UTILITY,
+                VanieQueryUnderstanding.analyze("search lo-fi beats here").queryKind
+            )
+            assertEquals(
+                QueryKind.DEVICE_OR_UTILITY,
+                VanieQueryUnderstanding.analyze("start floating bubble").queryKind
+            )
+            assertEquals(
+                QueryKind.DEVICE_OR_UTILITY,
+                VanieQueryUnderstanding.analyze("hey VANIE put on speaker").queryKind
+            )
+
+            // 5. Floating bubble preference persistence defaults cleanly to enabled
+            val defaultBubbleProfile = VanieChatStorage.parseProfileJsonSafe("""{"name":"Ayush"}""")
+            assertTrue(defaultBubbleProfile.floatingBubbleEnabled)
+            val disabledBubbleProfile = VanieChatStorage.parseProfileJsonSafe("""{"name":"Ayush","floatingBubbleEnabled":false}""")
+            assertFalse(disabledBubbleProfile.floatingBubbleEnabled)
+        } finally {
+            VaniePendingActionStore.clear()
+        }
     }
 }

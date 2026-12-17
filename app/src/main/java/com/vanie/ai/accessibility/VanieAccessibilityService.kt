@@ -111,19 +111,15 @@ class VanieAccessibilityService : AccessibilityService() {
             val query = targetText.trim().lowercase()
             if (query.isBlank()) return false
 
+            if (!longPress && Regex("^(?:item|option|number|no\\.?\\s*)?[1-9][0-9]?$|^(?:first|second|third|fourth|fifth|pehla|pahla|dusra|doosra|tisra|teesra)$").matches(query)) {
+                val idx = resolveSpokenItemIndex(query)
+                if (idx != null && tapNodeByIndex(idx)) return true
+            }
+
             val candidates = mutableListOf<AccessibilityNodeInfo>()
             collectAllNodes(root, candidates)
 
-            val exact = candidates.firstOrNull { node ->
-                val t = node.text?.toString()?.trim()?.lowercase() ?: ""
-                val d = node.contentDescription?.toString()?.trim()?.lowercase() ?: ""
-                t == query || d == query
-            }
-            val partial = exact ?: candidates.firstOrNull { node ->
-                val t = node.text?.toString()?.trim()?.lowercase() ?: ""
-                val d = node.contentDescription?.toString()?.trim()?.lowercase() ?: ""
-                t.contains(query) || d.contains(query)
-            } ?: return false
+            val partial = findBestMatchingNode(candidates, query) ?: return false
 
             val targetAction = if (longPress) {
                 AccessibilityNodeInfo.ACTION_LONG_CLICK
@@ -153,6 +149,109 @@ class VanieAccessibilityService : AccessibilityService() {
             val snapshot = inspectInteractiveNodes(limit = 45)
             val node = snapshot.nodes.firstOrNull { it.index == indexOneBased } ?: return false
             return tapByCoordinates(node.centerX.toFloat(), node.centerY.toFloat())
+        }
+
+        fun resolveSpokenItemIndex(rawTarget: String): Int? {
+            val clean = rawTarget.trim().lowercase()
+            val num = Regex("\\b([1-9][0-9]?)\\b").find(clean)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            if (num != null && num > 0) return num
+            return when {
+                Regex("\\b(first|1st|pehla|pahla|pehli)\\b").containsMatchIn(clean) -> 1
+                Regex("\\b(second|2nd|dusra|doosra|dusri)\\b").containsMatchIn(clean) -> 2
+                Regex("\\b(third|3rd|tisra|teesra|tisri)\\b").containsMatchIn(clean) -> 3
+                Regex("\\b(fourth|4th|chautha|chauthi)\\b").containsMatchIn(clean) -> 4
+                Regex("\\b(fifth|5th|panchva|panchwa|panchvi)\\b").containsMatchIn(clean) -> 5
+                else -> null
+            }
+        }
+
+        fun searchInCurrentApp(query: String): Pair<Boolean, String> {
+            val clean = query.trim()
+            if (clean.isBlank()) return false to "Please specify what to search inside the app."
+            val service = instance ?: return false to "VANIE Accessibility Service is not enabled."
+            var root = service.rootInActiveWindow ?: return false to "No active app window detected."
+
+            var searchInput = findEditableFieldByHint(root, "search")
+                ?: root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeIf { it.isEditable }
+                ?: findFirstEditableNode(root)
+
+            if (searchInput == null) {
+                // Tap Search/Explore icon or bar inside any open app, then wait for input field to open
+                val openedSearch = tapNodeByText("search") ||
+                    tapNodeByText("search or type") ||
+                    tapNodeByText("find") ||
+                    tapNodeByText("explore")
+                if (openedSearch) {
+                    try {
+                        Thread.sleep(460L)
+                    } catch (_: InterruptedException) {
+                        return false to "Search interrupted."
+                    }
+                    root = service.rootInActiveWindow ?: root
+                    searchInput = findEditableFieldByHint(root, "search")
+                        ?: root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeIf { it.isEditable }
+                        ?: findFirstEditableNode(root)
+                }
+            }
+
+            if (searchInput == null) {
+                return false to "No search bar found on the current screen."
+            }
+
+            searchInput.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+            val args = Bundle().apply {
+                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, clean)
+            }
+            val typed = searchInput.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+            if (!typed) {
+                return false to "Could not enter '$clean' into the search box."
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                searchInput.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+            }
+            // Fallback submit if an explicit Search / Go button exists next to the input
+            tapNodeByText("search")
+            return true to "Searched for '$clean' in the current app."
+        }
+
+        fun performEditorAction(op: String): Pair<Boolean, String> {
+            val service = instance ?: return false to "VANIE Accessibility Service is not enabled."
+            val root = service.rootInActiveWindow ?: return false to "No active screen detected."
+            return when (op.lowercase().trim()) {
+                "clear", "clear_input" -> {
+                    val field = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeIf { it.isEditable }
+                        ?: findFirstEditableNode(root)
+                        ?: return false to "No editable input field found to clear."
+                    val args = Bundle().apply {
+                        putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "")
+                    }
+                    val ok = field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+                    ok to if (ok) "Cleared active text field." else "Could not clear text field."
+                }
+                "scroll_top" -> {
+                    var moved = false
+                    repeat(4) {
+                        if (scrollScreen(forward = false)) moved = true else return@repeat
+                        try {
+                            Thread.sleep(240L)
+                        } catch (_: InterruptedException) {
+                            return moved to "Scrolled up."
+                        }
+                    }
+                    moved to if (moved) "Scrolled back to top." else "Already at top or not scrollable."
+                }
+                else -> {
+                    val field = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeIf { it.isEditable }
+                        ?: findFirstEditableNode(root)
+                    if (field != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                        field.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+                    ) {
+                        return true to "Submitted input."
+                    }
+                    val tapped = tapNodeByText("send") || tapNodeByText("submit") || tapNodeByText("search") || tapNodeByText("done") || tapNodeByText("next")
+                    tapped to if (tapped) "Submitted current screen action." else "No submit or send control found on screen."
+                }
+            }
         }
 
         fun toggleSwitchByLabel(

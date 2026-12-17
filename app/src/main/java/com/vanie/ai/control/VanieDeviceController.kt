@@ -825,6 +825,15 @@ class VanieDeviceController(private val context: Context) {
                 "dnd", "notification_policy" -> Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
                 "accessibility" -> Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
                 "notification_listener", "notifications" -> Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                "overlay", "bubble", "draw_over_apps" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION).apply {
+                        data = Uri.parse("package:${appContext.packageName}")
+                    }
+                } else {
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        data = Uri.parse("package:${appContext.packageName}")
+                    }
+                }
                 else -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
                     data = Uri.parse("package:${appContext.packageName}")
                 }
@@ -928,6 +937,10 @@ class VanieDeviceController(private val context: Context) {
             }
             "swipe_left" -> VanieAccessibilityService.swipeDirection("left") to "Swiped left."
             "swipe_right" -> VanieAccessibilityService.swipeDirection("right") to "Swiped right."
+            "search_in_app" -> VanieAccessibilityService.searchInCurrentApp(argument.orEmpty())
+            "submit_input" -> VanieAccessibilityService.performEditorAction("submit")
+            "clear_input" -> VanieAccessibilityService.performEditorAction("clear_input")
+            "scroll_top" -> VanieAccessibilityService.performEditorAction("scroll_top")
             "split_screen" -> {
                 val ok = VanieAccessibilityService.toggleSplitScreen()
                 ok to if (ok) "Toggled split-screen mode." else "Split screen is unsupported or unavailable here."
