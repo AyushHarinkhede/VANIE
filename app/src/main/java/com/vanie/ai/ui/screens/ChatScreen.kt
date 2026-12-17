@@ -31,6 +31,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
@@ -508,20 +509,42 @@ fun ChatScreen(
                             items = activeSuggestions,
                             key = { it.id }
                         ) { item: StarterSuggestion ->
-                            GlassStarterCard(
+                            val itemVisibility = remember(item.id) {
+                                MutableTransitionState(false)
+                            }
+                            LaunchedEffect(item.id) {
+                                itemVisibility.targetState = true
+                            }
+                            AnimatedVisibility(
+                                visibleState = itemVisibility,
                                 modifier = Modifier.animateItemPlacement(
                                     spring(
                                         dampingRatio = Spring.DampingRatioNoBouncy,
                                         stiffness = Spring.StiffnessMediumLow
                                     )
                                 ),
-                                icon = resolveSuggestionIcon(item.iconKey),
-                                text = item.title,
-                                onClick = {
-                                    VanieHaptics.performClick(context)
-                                    onSendMessage(item.title)
-                                }
-                            )
+                                enter = fadeIn(tween(280)) +
+                                    scaleIn(
+                                        initialScale = 0.94f,
+                                        animationSpec = spring(
+                                            dampingRatio = Spring.DampingRatioNoBouncy,
+                                            stiffness = Spring.StiffnessMedium
+                                        )
+                                    ) +
+                                    slideInHorizontally(
+                                        initialOffsetX = { it / 8 },
+                                        animationSpec = tween(320, easing = FastOutSlowInEasing)
+                                    )
+                            ) {
+                                GlassStarterCard(
+                                    icon = resolveSuggestionIcon(item.iconKey),
+                                    text = item.title,
+                                    onClick = {
+                                        VanieHaptics.performClick(context)
+                                        onSendMessage(item.title)
+                                    }
+                                )
+                            }
                         }
                         item(key = "new_ideas_action") {
                             GlassNewIdeasCard(
