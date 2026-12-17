@@ -9,7 +9,7 @@
 [![Platform](https://img.shields.io/badge/Android-API%2026%2B%20(Oreo%E2%80%9314)-3DDC84?logo=android&logoColor=white)](app/build.gradle.kts)
 [![Kotlin](https://img.shields.io/badge/Kotlin-Android%20Jetpack%20Compose-7F52FF?logo=kotlin&logoColor=white)](app/build.gradle.kts)
 [![Embedded Python](https://img.shields.io/badge/Chaquopy-Python%203.11-3776AB?logo=python&logoColor=white)](app/src/main/python/VANIE_ENHANCED.py)
-[![Latest APK](https://img.shields.io/badge/APK-v3.6.0%20(Build%208)-6D28D9?logo=github&logoColor=white)](VANIE.apk)
+[![Latest APK](https://img.shields.io/badge/APK-v3.6.1%20(Build%209)-6D28D9?logo=github&logoColor=white)](VANIE.apk)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 [Quick Start APK](#-quick-start-install-pre-built-apk) • [Key Features](#-key-features) • [Usage Examples](#-usage-examples) • [Architecture](#%EF%B8%8F-architecture) • [Build from Source](#-build-from-source) • [Contributing](#-contributing)
@@ -25,7 +25,7 @@ Most mobile assistants lock basic system control behind cloud round-trips, give 
 - **Zero-latency offline device control** backed by embedded **Python 3.11** + **Kotlin NLP** + **Vosk** speech recognition.
 - **Always-on background (`"VANIE ..."`) voice control** for hands-free incoming call handling, notifications, multi-step UI automation, and hardware toggles—silent by default unless you ask.
 - **Varied Bilingual Offline Daily Chat (`VanieOfflineChatEngine`):** Natural English & Hinglish everyday conversations (`22` casual topics) with a rolling anti-repeat memory so back-to-back replies stay fresh offline.
-- **Continuous Hands-Free Voice Conversation:** Activate voice chat once to keep listening across follow-up turns & device commands until stopped manually or via farewell/done cues (`"bye"`, `"thanks"`, `"ab ho gaya"`, `"stop listening"`).
+- **Continuous Hands-Free Voice Conversation & Live Visualizer:** Activate voice chat once to keep listening across follow-up turns & device commands until stopped manually or via farewell/done cues (`"bye"`, `"thanks"`, `"ab ho gaya"`, `"stop listening"`), paired with a distraction-free dual-color waveform and word-synced equalizer button (`Coral-Rose` for user speech, `Aqua-Cyan` for VANIE replies).
 - **11 AI Providers + Live Internet Grounding:** Bring your own key for Gemini, OpenAI, Groq, OpenRouter, Claude, Perplexity, DeepSeek, Mistral, Cerebras, xAI Grok, or any Custom OpenAI endpoint—automatically enriched with live web search and real-time API facts.
 - **15+ Zero-Key Live Internet APIs:** Works out of the box with no API key required for live news, crypto prices, weather & AQI, currency FX, country info, world time, translation, recipes, books, movies/anime, research papers, ISS tracking, and webpage reading.
 - **Built-in self-updating APK engine** (`VanieAppUpdater`) tracking [`VANIE.apk`](VANIE.apk) and [`app/build/outputs/apk/debug/app-debug.apk`](app/build/outputs/apk/debug/app-debug.apk) across `master` and `main` with Git Blob SHA-1 verification and resumable HTTP downloads.
@@ -100,7 +100,7 @@ Most mobile assistants lock basic system control behind cloud round-trips, give 
 
 ```text
 VANIE/
-├── VANIE.apk                                  # Ready-to-install pre-built APK (v3.6.0 Build 8)
+├── VANIE.apk                                  # Ready-to-install pre-built APK (v3.6.1 Build 9)
 ├── app/
 │   ├── build.gradle.kts                       # Android SDK 34, minSdk 26, Chaquopy 3.11, Compose M3
 │   ├── build/outputs/apk/debug/app-debug.apk  # Synced debug APK for Gradle & VanieAppUpdater
