@@ -1742,7 +1742,7 @@ fun VanieChatControlsSheet(
                 ControlSwitchRow(
                     icon = Icons.Rounded.GraphicEq,
                     title = "Background Live Voice ('VANIE')",
-                    subtitle = "Stay active in BG for call pick/cut/mute, caller name & step device control",
+                    subtitle = "Listens for voice commands in the background with an ongoing notification; needs microphone and notification access",
                     checked = automationSettings.bgVoiceControlEnabled,
                     onCheckedChange = {
                         onUpdateAutomation(automationSettings.copy(bgVoiceControlEnabled = it))
@@ -1852,20 +1852,42 @@ fun VanieChatControlsSheet(
                     ControlActionPill(
                         modifier = Modifier.weight(1f),
                         icon = Icons.Rounded.SettingsSuggest,
+                        label = "App Info",
+                        enabled = true,
+                        accent = VanieMicBlueStart,
+                        onClick = { onOpenSpecialPermission("app_details") }
+                    )
+                    ControlActionPill(
+                        modifier = Modifier.weight(1f),
+                        icon = Icons.Rounded.SettingsSuggest,
                         label = "Accessibility",
                         enabled = true,
                         accent = VanieMicBlueStart,
                         onClick = { onOpenSpecialPermission("accessibility") }
                     )
-                    ControlActionPill(
-                        modifier = Modifier.weight(1f),
-                        icon = Icons.Rounded.NotificationsActive,
-                        label = "Notifications",
-                        enabled = true,
-                        accent = VanieNeonViolet,
-                        onClick = { onOpenSpecialPermission("notification_listener") }
-                    )
                 }
+
+                Text(
+                    text = "Screen control can read visible labels and perform taps, typing, or scrolling for your commands. Android requires you to enable Accessibility manually.",
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp,
+                    color = VanieTextMuted
+                )
+                Text(
+                    text = "If Android shows “Controlled by restricted setting” (often after sideloading): open App Info → ⋮ → Allow restricted settings, then return to Accessibility and enable VANIE. Apps cannot grant this restriction themselves.",
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp,
+                    color = VanieTextSecondary
+                )
+
+                ControlActionPill(
+                    modifier = Modifier.fillMaxWidth(),
+                    icon = Icons.Rounded.NotificationsActive,
+                    label = "Notification Access",
+                    enabled = true,
+                    accent = VanieNeonViolet,
+                    onClick = { onOpenSpecialPermission("notification_listener") }
+                )
 
                 ControlActionPill(
                     modifier = Modifier.fillMaxWidth(),
