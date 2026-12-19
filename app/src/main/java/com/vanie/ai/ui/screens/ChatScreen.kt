@@ -466,41 +466,6 @@ fun ChatScreen(
                             end = 22.dp
                         )
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(26.dp))
-                            .clickable {
-                                VanieHaptics.performClick(context)
-                                showProfileSheet = true
-                            }
-                            .padding(vertical = 8.dp, horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        val heroTitle = remember(messages.size) {
-                            VanieChatStorage.extendedHeroGreeting()
-                                .first
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = heroTitle.trimEnd(','),
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                                letterSpacing = 0.2.sp,
-                                color = VanieTextMuted
-                            )
-                            Spacer(modifier = Modifier.height(5.dp))
-                            Text(
-                                text = displayName,
-                                fontSize = 32.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                lineHeight = 38.sp,
-                                letterSpacing = 0.1.sp,
-                                color = VanieTextPrimary
-                            )
-                        }
-                    }
-
                     Spacer(modifier = Modifier.weight(1f))
 
                     LazyRow(
@@ -701,6 +666,7 @@ fun ChatScreen(
                 userName = displayName,
                 avatarPath = userProfile.avatarPath,
                 greeting = greetingLine,
+                isChatActive = hasChatContent,
                 hasMessages = messages.isNotEmpty(),
                 hasUpdateBadge = updateState.updateAvailable || updateState.readyToInstall,
                 bgVoiceActive = automationSettings.bgVoiceControlEnabled,
@@ -852,6 +818,7 @@ private fun VanieTopControlBar(
     userName: String,
     avatarPath: String,
     greeting: String,
+    isChatActive: Boolean,
     hasMessages: Boolean,
     hasUpdateBadge: Boolean,
     bgVoiceActive: Boolean = false,
@@ -899,8 +866,8 @@ private fun VanieTopControlBar(
             ) {
                 VanieAvatarGraphic(
                     avatarPath = avatarPath,
-                    avatarSize = 40.dp,
-                    independentLogoSize = 44.dp
+                    avatarSize = if (isChatActive) 40.dp else 50.dp,
+                    independentLogoSize = if (isChatActive) 44.dp else 54.dp
                 )
 
                 Spacer(modifier = Modifier.width(10.dp))
@@ -921,12 +888,16 @@ private fun VanieTopControlBar(
                                 }
                             }
                         },
-                        fontSize = 16.sp,
-                        lineHeight = 20.sp,
+                        fontSize = if (isChatActive) 16.sp else 15.sp,
+                        lineHeight = if (isChatActive) 20.sp else 19.sp,
                         fontFamily = softRoundedFont,
-                        fontWeight = FontWeight.Medium,
+                        fontWeight = FontWeight.SemiBold,
                         letterSpacing = 0.1.sp,
-                        color = Color.White.copy(alpha = 0.92f),
+                        color = if (isChatActive) {
+                            Color.White.copy(alpha = 0.92f)
+                        } else {
+                            VanieTextMuted.copy(alpha = 0.96f)
+                        },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -936,11 +907,15 @@ private fun VanieTopControlBar(
                     ) {
                         Text(
                             text = userName,
-                            fontSize = 12.sp,
-                            lineHeight = 16.sp,
+                            fontSize = if (isChatActive) 12.sp else 21.sp,
+                            lineHeight = if (isChatActive) 16.sp else 25.sp,
                             fontFamily = softRoundedFont,
-                            fontWeight = FontWeight.Normal,
-                            color = VanieTextMuted.copy(alpha = 0.92f),
+                            fontWeight = if (isChatActive) FontWeight.Normal else FontWeight.Bold,
+                            color = if (isChatActive) {
+                                VanieTextMuted.copy(alpha = 0.92f)
+                            } else {
+                                VanieTextPrimary
+                            },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )

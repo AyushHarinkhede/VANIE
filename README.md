@@ -12,7 +12,7 @@ VANIE combines on-device command handling and speech tools with optional online 
 ## Download and install
 
 **[Download the latest VANIE APK](https://github.com/AyushHarinkhede/VANIE/raw/refs/heads/main/VANIE.apk)**
-Current build: **3.7.3 (version code 13)**.
+Current build: **3.7.4 (version code 14)**.
 
 1. Download `VANIE.apk` on your Android device.
 2. Open it and follow Android's install prompt. If asked, allow your browser or file manager to install apps.
