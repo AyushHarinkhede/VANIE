@@ -366,7 +366,6 @@ fun LiquidGlassConfirmationDialog(
                 }
             }
         }
-        }
     }
 }
 
@@ -2323,6 +2322,7 @@ private fun GoogleAccountSyncCard(
                 }
             }
         }
+    }
     }
 }
 
