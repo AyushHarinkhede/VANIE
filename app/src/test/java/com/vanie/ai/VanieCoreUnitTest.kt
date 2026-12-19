@@ -1515,6 +1515,10 @@ class VanieCoreUnitTest {
         // 4. Seamless continuous-voice migration default in storage profile parser
         val upgradedProfile = VanieChatStorage.parseProfileJsonSafe("""{"name":"Ayush","autoListenAfterReply":false}""")
         assertTrue(upgradedProfile.autoListenAfterReply)
+        val animationEnabledProfile = VanieChatStorage.parseProfileJsonSafe(
+            """{"name":"Ayush","typingAnimationEnabled":false}"""
+        )
+        assertTrue(animationEnabledProfile.typingAnimationEnabled)
         val explicitOffProfile = VanieChatStorage.parseProfileJsonSafe("""{"name":"Ayush","continuousVoiceV2":true,"autoListenAfterReply":false}""")
         assertFalse(explicitOffProfile.autoListenAfterReply)
     }

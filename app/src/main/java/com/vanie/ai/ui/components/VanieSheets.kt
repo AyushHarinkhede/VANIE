@@ -54,7 +54,6 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DeleteSweep
@@ -112,8 +111,6 @@ import com.vanie.ai.api.ApiProvider
 import com.vanie.ai.api.ApiSettingsSnapshot
 import com.vanie.ai.api.WebSearchProvider
 import com.vanie.ai.control.AutomationSettingsSnapshot
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 import com.vanie.ai.ui.theme.VanieGlassBorder
 import com.vanie.ai.ui.theme.VanieLavenderBeam
@@ -134,17 +131,6 @@ import kotlin.math.roundToInt
 
 private val MatteSheetCardBg = Color(0xFF0E1220).copy(alpha = 0.76f)
 private val MatteSheetCardBorder = Color.White.copy(alpha = 0.085f)
-
-private val quickChatPromptChips = listOf(
-    "Top news today",
-    "Bitcoin price",
-    "Focus mode",
-    "Kiska call hai",
-    "Kiska message hai",
-    "System report",
-    "ISS location",
-    "Set 5 min timer"
-)
 
 /**
  * Animated bottom pop-up Liquid Glass hover card overlay with scrim blur/dim,
@@ -786,7 +772,6 @@ fun VanieUserProfileSheet(
     onDismiss: () -> Unit,
     onGoogleSignIn: () -> Unit = {},
     onGooglePkceSignIn: (String) -> Unit = {},
-    onGoogleSyncNow: () -> Unit = {},
     onGoogleSignOut: () -> Unit = {},
     onSaveProfile: (name: String, age: Int?, city: String, bio: String, avatarPath: String) -> Unit
 ) {
@@ -826,18 +811,39 @@ fun VanieUserProfileSheet(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Your Profile",
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
-                Text(
-                    text = "Customize identity, avatar & cloud backup",
-                    fontSize = 11.sp,
-                    color = VanieTextMuted
-                )
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(VanieVioletCore.copy(alpha = 0.32f))
+                        .border(1.dp, VaniePeriwinkleStart.copy(alpha = 0.28f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AccountCircle,
+                        contentDescription = null,
+                        tint = VanieLavenderBeam,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(11.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        text = "Your Profile",
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                    Text(
+                        text = "Personalize your identity and preferences",
+                        fontSize = 11.sp,
+                        color = VanieTextMuted
+                    )
+                }
             }
             IconButton(
                 onClick = onDismiss,
@@ -956,7 +962,7 @@ fun VanieUserProfileSheet(
             }
         }
 
-        // Google Login & Cloud Sync Card
+        // Google account card
         GoogleAccountSyncCard(
             profile = profile,
             syncBusy = googleSyncBusy,
@@ -964,7 +970,6 @@ fun VanieUserProfileSheet(
             customClientId = customGoogleClientId,
             onGoogleSignIn = onGoogleSignIn,
             onGooglePkceSignIn = onGooglePkceSignIn,
-            onGoogleSyncNow = onGoogleSyncNow,
             onGoogleSignOut = onGoogleSignOut
         )
 
@@ -1054,7 +1059,7 @@ fun VanieUserProfileSheet(
 /**
  * Animated Liquid Glass Menu Hover Sheet:
  * Top Update button -> Profile card -> Export/Clear (with Confirmation) ->
- * Voice Replies -> Simple Choose AI Radio selector (on tap) -> Chat Add-ons -> Device Controls.
+ * Voice Replies -> System routing -> Chat Add-ons -> Device Controls.
  */
 @Composable
 fun VanieChatControlsSheet(
@@ -1064,21 +1069,13 @@ fun VanieChatControlsSheet(
     automationSettings: AutomationSettingsSnapshot = AutomationSettingsSnapshot(),
     accessibilityControlConnected: Boolean = false,
     updateState: VanieAppUpdater.UpdateUiState = VanieAppUpdater.UpdateUiState(),
-    googleSyncBusy: Boolean = false,
-    googleSyncStatus: String? = null,
-    customGoogleClientId: String = "",
     apiTestStatus: String?,
     hasMessages: Boolean,
     onDismiss: () -> Unit,
     onOpenProfile: () -> Unit,
     onOpenUpdateDialog: () -> Unit,
-    onGoogleSignIn: () -> Unit = {},
-    onGooglePkceSignIn: (String) -> Unit = {},
-    onGoogleSyncNow: () -> Unit = {},
-    onGoogleSignOut: () -> Unit = {},
     onToggleTts: (Boolean) -> Unit,
     onChangeSpeechRate: (Float) -> Unit = {},
-    onToggleTypingAnim: (Boolean) -> Unit,
     onToggleConciseMode: (Boolean) -> Unit = {},
     onToggleAutoListen: (Boolean) -> Unit = {},
     onToggleFloatingBubble: (Boolean) -> Unit = {},
@@ -1133,23 +1130,50 @@ fun VanieChatControlsSheet(
         )
     }
 
-    val activeAiLabel = if (!onlineAiEnabled) {
-        "VANIE Offline Brain"
-    } else {
-        selectedProvider.displayName
+    val activeAiLabel = when {
+        !onlineAiEnabled && (liveWebGrounding || liveToolApis) ->
+            "Offline brain + smart live API routing"
+        !onlineAiEnabled -> "VANIE Offline Brain"
+        liveWebGrounding || liveToolApis ->
+            "${selectedProvider.displayName} + smart web/API routing"
+        else -> selectedProvider.displayName
     }
 
     LiquidGlassHoverSheet(
         visible = visible,
         onDismiss = onDismiss
     ) {
-        // Clean Menu Title Header
-        Text(
-            text = "Menu",
-            fontSize = 20.sp,
-            fontWeight = FontWeight.Bold,
-            color = Color.White
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(VanieVioletCore.copy(alpha = 0.32f))
+                    .border(1.dp, VaniePeriwinkleStart.copy(alpha = 0.28f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.SettingsSuggest,
+                    contentDescription = null,
+                    tint = VanieLavenderBeam,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(11.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    text = "Menu",
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
+                Text(
+                    text = "Personalize how VANIE works",
+                    fontSize = 11.sp,
+                    color = VanieTextMuted
+                )
+            }
+        }
 
         // 1. User Profile Info Card
         Row(
@@ -1200,18 +1224,6 @@ fun VanieChatControlsSheet(
                 modifier = Modifier.size(18.dp)
             )
         }
-
-        // Google Login & Cloud Backup Card right inside Menu
-        GoogleAccountSyncCard(
-            profile = profile,
-            syncBusy = googleSyncBusy,
-            syncStatus = googleSyncStatus,
-            customClientId = customGoogleClientId,
-            onGoogleSignIn = onGoogleSignIn,
-            onGooglePkceSignIn = onGooglePkceSignIn,
-            onGoogleSyncNow = onGoogleSyncNow,
-            onGoogleSignOut = onGoogleSignOut
-        )
 
         // 2. Export Chat & Clear Chat (both trigger confirmation warnings — never direct!)
         Row(
@@ -1316,7 +1328,47 @@ fun VanieChatControlsSheet(
             }
         }
 
-        // 4. Simple Choose AI Button -> Tap opens Radio Select List (zero raw API jargon!)
+        // System routing chooses between the configured AI, live web search and utility APIs.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(
+                    Brush.horizontalGradient(
+                        colors = listOf(
+                            VanieVioletCore.copy(alpha = 0.26f),
+                            VanieMicBlueStart.copy(alpha = 0.16f)
+                        )
+                    )
+                )
+                .border(1.dp, VaniePeriwinkleStart.copy(alpha = 0.26f), RoundedCornerShape(20.dp))
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.SettingsSuggest,
+                contentDescription = null,
+                tint = VanieLavenderBeam,
+                modifier = Modifier.size(21.dp)
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    text = "System",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
+                Text(
+                    text = "VANIE understands each request and routes it to the best available AI, web source or live utility.",
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                    color = VanieTextSecondary
+                )
+            }
+        }
+
+        // AI provider and API credentials are configured inside System settings.
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1346,7 +1398,7 @@ fun VanieChatControlsSheet(
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
                         Text(
-                            text = "Choose AI",
+                            text = "AI provider",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = Color.White
@@ -1360,7 +1412,7 @@ fun VanieChatControlsSheet(
                 }
                 Icon(
                     imageVector = if (showAiChooser) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                    contentDescription = "Choose AI",
+                    contentDescription = "AI provider settings",
                     tint = VanieLavenderBeam
                 )
             }
@@ -1483,7 +1535,7 @@ fun VanieChatControlsSheet(
             }
         }
 
-        // 4b. Live Internet Info & Search APIs
+        // Live Internet Info & Search APIs remain part of the System group.
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1513,13 +1565,17 @@ fun VanieChatControlsSheet(
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
                         Text(
-                            text = "Internet Info & Live APIs",
+                            text = "Live Knowledge & APIs",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = Color.White
                         )
                         Text(
-                            text = if (liveWebGrounding) selectedSearchProvider.displayName else "Internet Grounding Off",
+                            text = if (liveWebGrounding) {
+                                "${selectedSearchProvider.displayName} · automatic"
+                            } else {
+                                "Live web grounding off"
+                            },
                             fontSize = 12.sp,
                             color = VanieTextMuted
                         )
@@ -1527,7 +1583,7 @@ fun VanieChatControlsSheet(
                 }
                 Icon(
                     imageVector = if (showInternetInfoPanel) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                    contentDescription = "Internet Info & Live APIs",
+                    contentDescription = "Live Knowledge & APIs",
                     tint = VaniePeriwinkleStart
                 )
             }
@@ -1615,14 +1671,6 @@ fun VanieChatControlsSheet(
 
         // 5. Useful Chat Add-ons
         ControlSwitchRow(
-            icon = Icons.Rounded.AutoAwesome,
-            title = "Answer Reveal Animation",
-            subtitle = "Animate VANIE replies word-by-word",
-            checked = profile.typingAnimationEnabled,
-            onCheckedChange = onToggleTypingAnim
-        )
-
-        ControlSwitchRow(
             icon = Icons.Rounded.GraphicEq,
             title = "Continuous Voice Chat",
             subtitle = "Keep listening until stopped or 'bye' / 'thanks' / 'ab ho gaya'",
@@ -1645,46 +1693,6 @@ fun VanieChatControlsSheet(
             checked = profile.conciseMode,
             onCheckedChange = onToggleConciseMode
         )
-
-        // Quick Chat Starters inside Menu
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
-                .background(MatteSheetCardBg)
-                .border(1.dp, MatteSheetCardBorder, RoundedCornerShape(20.dp))
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                text = "Quick Chat Actions",
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = Color.White
-            )
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(quickChatPromptChips) { promptText ->
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(Color.White.copy(alpha = 0.08f))
-                            .border(1.dp, VanieGlassBorder, RoundedCornerShape(999.dp))
-                            .clickable {
-                                VanieHaptics.performClick(context)
-                                onDismiss()
-                                onQuickPromptClick(promptText)
-                            }
-                            .padding(horizontal = 12.dp, vertical = 7.dp)
-                    ) {
-                        Text(
-                            text = promptText,
-                            fontSize = 12.sp,
-                            color = VanieSoftLavender
-                        )
-                    }
-                }
-            }
-        }
 
         // 6. Smart Device Control & Automation
         Column(
@@ -2087,6 +2095,12 @@ private fun GlassProfileField(
     )
 }
 
+private fun maskGoogleEmail(email: String): String {
+    val separator = email.indexOf('@')
+    if (separator <= 0) return "••••"
+    return "${email.take(1)}••••${email.substring(separator)}"
+}
+
 @Composable
 private fun GoogleAccountSyncCard(
     profile: VanieUserProfile,
@@ -2095,59 +2109,43 @@ private fun GoogleAccountSyncCard(
     customClientId: String,
     onGoogleSignIn: () -> Unit,
     onGooglePkceSignIn: (String) -> Unit,
-    onGoogleSyncNow: () -> Unit,
     onGoogleSignOut: () -> Unit
 ) {
     val context = LocalContext.current
     var showPkceInput by remember { mutableStateOf(false) }
+    var showEmail by remember(profile.email) { mutableStateOf(false) }
     var pkceClientIdDraft by remember(customClientId) { mutableStateOf(customClientId) }
     val isLinked = profile.isGoogleLinked && profile.email.isNotBlank()
-
-    val cardGradient = if (isLinked) {
-        Brush.verticalGradient(
-            colors = listOf(
-                Color(0xFF101933).copy(alpha = 0.92f),
-                Color(0xFF080D1B).copy(alpha = 0.96f)
-            )
+    val errorStatus = syncStatus?.takeIf { status ->
+        val normalized = status.lowercase(Locale.US)
+        listOf(
+            "failed", "error", "could not", "offline", "denied", "permission",
+            "canceled", "cancelled", "invalid", "not found", "choose", "select", "enter a valid"
         )
-    } else {
-        Brush.verticalGradient(
-            colors = listOf(
-                Color(0xFF121830).copy(alpha = 0.88f),
-                Color(0xFF0A0D1B).copy(alpha = 0.94f)
-            )
-        )
-    }
-    val cardBorderColor = if (isLinked) {
-        Color(0xFF34D399).copy(alpha = 0.34f)
-    } else {
-        VaniePeriwinkleStart.copy(alpha = 0.24f)
+            .any { normalized.contains(it) }
     }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(22.dp))
-            .background(cardGradient)
-            .border(1.dp, cardBorderColor, RoundedCornerShape(22.dp))
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color(0xFF121830).copy(alpha = 0.90f),
+                        Color(0xFF0A0D1B).copy(alpha = 0.96f)
+                    )
+                )
+            )
+            .border(1.dp, VaniePeriwinkleStart.copy(alpha = 0.24f), RoundedCornerShape(22.dp))
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         if (isLinked) {
-            val formattedLastSync = remember(profile.lastCloudSyncMs) {
-                if (profile.lastCloudSyncMs > 0L) {
-                    "Synced " + SimpleDateFormat("dd MMM, hh:mm a", Locale.US).format(Date(profile.lastCloudSyncMs))
-                } else {
-                    "Google Drive backup linked"
-                }
-            }
-            val cleanSubtitle = syncStatus
-                ?.takeIf { it.isNotBlank() && !it.startsWith("Connected as ", ignoreCase = true) }
-                ?: formattedLastSync
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
             ) {
                 Box(
                     modifier = Modifier
@@ -2159,105 +2157,58 @@ private fun GoogleAccountSyncCard(
                 ) {
                     VanieGoogleLogoIcon(modifier = Modifier.size(20.dp))
                 }
-                Spacer(modifier = Modifier.width(11.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Google Cloud Backup",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
-                    Text(
-                        text = cleanSubtitle,
-                        fontSize = 11.sp,
-                        color = VanieTextSecondary.copy(alpha = 0.85f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Spacer(modifier = Modifier.width(8.dp))
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(Color(0xFF10B981).copy(alpha = 0.16f))
-                        .border(1.dp, Color(0xFF34D399).copy(alpha = 0.42f), RoundedCornerShape(999.dp))
-                        .padding(horizontal = 9.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFF34D399))
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text(
-                        text = "Connected",
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFF6EE7B7)
-                    )
-                }
             }
 
-            // Dedicated full-width email badge so long Gmail addresses never truncate awkwardly
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xFF070A16).copy(alpha = 0.82f))
-                    .border(1.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(14.dp))
-                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                    .background(Color(0xFF070A16).copy(alpha = 0.70f))
+                    .padding(start = 12.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.CloudDone,
-                    contentDescription = null,
-                    tint = Color(0xFF34D399),
-                    modifier = Modifier.size(15.dp)
-                )
-                Spacer(modifier = Modifier.width(9.dp))
                 Text(
-                    text = profile.email,
+                    text = if (showEmail) profile.email else maskGoogleEmail(profile.email),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                     color = Color.White.copy(alpha = 0.94f),
-                    maxLines = 2,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f),
                     overflow = TextOverflow.Ellipsis
                 )
+                IconButton(
+                    onClick = { showEmail = !showEmail },
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(
+                        imageVector = if (showEmail) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                        contentDescription = if (showEmail) "Hide email" else "Show email",
+                        tint = VanieTextMuted,
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
             }
 
-            Row(
+            ControlActionPill(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                ControlActionPill(
-                    modifier = Modifier.weight(1f),
-                    icon = Icons.Rounded.CloudSync,
-                    label = if (syncBusy) "Syncing..." else "Sync Backup",
-                    enabled = !syncBusy,
-                    accent = VaniePeriwinkleStart,
-                    onClick = {
-                        VanieHaptics.performClick(context)
-                        onGoogleSyncNow()
-                    }
-                )
-                ControlActionPill(
-                    modifier = Modifier.weight(0.9f),
-                    icon = Icons.AutoMirrored.Rounded.Logout,
-                    label = "Disconnect",
-                    enabled = !syncBusy,
-                    accent = Color(0xFFF87171),
-                    onClick = {
-                        VanieHaptics.performClick(context)
-                        onGoogleSignOut()
-                    }
-                )
+                icon = Icons.AutoMirrored.Rounded.Logout,
+                label = if (syncBusy) "Please wait..." else "Logout",
+                enabled = !syncBusy,
+                accent = Color(0xFFF87171),
+                onClick = {
+                    VanieHaptics.performClick(context)
+                    onGoogleSignOut()
+                }
+            )
+
+            errorStatus?.let {
+                Text(text = it, fontSize = 11.sp, lineHeight = 15.sp, color = Color(0xFFFCA5A5))
             }
         } else {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
             ) {
                 Box(
                     modifier = Modifier
@@ -2268,22 +2219,6 @@ private fun GoogleAccountSyncCard(
                     contentAlignment = Alignment.Center
                 ) {
                     VanieGoogleLogoIcon(modifier = Modifier.size(20.dp))
-                }
-                Spacer(modifier = Modifier.width(11.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Google Account Sync",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
-                    Text(
-                        text = "Back up profile, photo & chats safely to Drive",
-                        fontSize = 11.sp,
-                        color = VanieTextMuted,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
                 }
             }
 
@@ -2316,30 +2251,15 @@ private fun GoogleAccountSyncCard(
                 VanieGoogleLogoIcon(modifier = Modifier.size(20.dp))
                 Spacer(modifier = Modifier.width(12.dp))
                 Text(
-                    text = if (syncBusy) "Connecting to Google..." else "Continue with Google",
+                    text = if (syncBusy) "Connecting..." else "Sign in",
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Color.White
                 )
             }
 
-            if (!syncStatus.isNullOrBlank()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color.White.copy(alpha = 0.045f))
-                        .padding(horizontal = 10.dp, vertical = 7.dp)
-                ) {
-                    Text(
-                        text = syncStatus,
-                        fontSize = 11.sp,
-                        lineHeight = 16.sp,
-                        color = VanieTextSecondary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+            errorStatus?.let {
+                Text(text = it, fontSize = 11.sp, lineHeight = 15.sp, color = Color(0xFFFCA5A5))
             }
 
             Row(

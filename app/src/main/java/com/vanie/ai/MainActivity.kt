@@ -336,11 +336,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     },
                     onGoogleSignIn = { startGoogleSignIn() },
                     onGooglePkceSignIn = { clientId -> startGooglePkceSignIn(clientId) },
-                    onGoogleSyncNow = { syncGoogleAccountNow(preferRemoteCloud = false, quiet = false) },
                     onGoogleSignOut = { signOutGoogleAccount() },
                     onToggleTts = { enabled -> updateTtsEnabled(enabled) },
                     onChangeSpeechRate = { rate -> updateSpeechRate(rate) },
-                    onToggleTypingAnim = { enabled -> updateTypingAnimEnabled(enabled) },
                     onToggleConciseMode = { enabled -> updateConciseMode(enabled) },
                     onToggleAutoListen = { enabled -> updateAutoListenAfterReply(enabled) },
                     onToggleFloatingBubble = { enabled -> updateFloatingBubbleEnabled(enabled) },
@@ -474,7 +472,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     sender = "vanie",
                     text = closingGreeting,
                     timestamp = currentTimeLabel(),
-                    animateTyping = userProfileState.value.typingAnimationEnabled
+                    animateTyping = true
                 )
             )
             VanieChatStorage.saveMessages(this, chatMessages)
@@ -568,7 +566,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                                 sender = "vanie",
                                 text = cleanStepReply,
                                 timestamp = currentTimeLabel(),
-                                animateTyping = userProfileState.value.typingAnimationEnabled
+                                animateTyping = true
                             )
                         )
                         VanieChatStorage.saveMessages(this@MainActivity, chatMessages)
@@ -658,7 +656,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                             sender = "vanie",
                             text = finalResponse,
                             timestamp = currentTimeLabel(),
-                            animateTyping = userProfileState.value.typingAnimationEnabled
+                            animateTyping = true
                         )
                     )
                     VanieChatStorage.saveMessages(this@MainActivity, chatMessages)
@@ -694,7 +692,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                             sender = "vanie",
                             text = "I processed your command offline.",
                             timestamp = currentTimeLabel(),
-                            animateTyping = userProfileState.value.typingAnimationEnabled
+                            animateTyping = true
                         )
                     )
                     VanieChatStorage.saveMessages(this@MainActivity, chatMessages)
@@ -999,7 +997,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     bio = snapshotProfile.bio,
                     ttsEnabled = snapshotProfile.ttsEnabled,
                     speechRate = snapshotProfile.speechRate,
-                    typingAnimationEnabled = snapshotProfile.typingAnimationEnabled,
+                    typingAnimationEnabled = true,
                     conciseMode = snapshotProfile.conciseMode,
                     autoListenAfterReply = snapshotProfile.autoListenAfterReply
                 ),
@@ -1090,7 +1088,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             cloudFileId = remoteFileId.orEmpty(),
             ttsEnabled = cloudProf?.ttsEnabled ?: curProf.ttsEnabled,
             speechRate = cloudProf?.speechRate ?: curProf.speechRate,
-            typingAnimationEnabled = cloudProf?.typingAnimationEnabled ?: curProf.typingAnimationEnabled,
+            typingAnimationEnabled = true,
             conciseMode = cloudProf?.conciseMode ?: curProf.conciseMode,
             autoListenAfterReply = cloudProf?.autoListenAfterReply ?: curProf.autoListenAfterReply
         )
@@ -1106,7 +1104,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 bio = updatedProfile.bio,
                 ttsEnabled = updatedProfile.ttsEnabled,
                 speechRate = updatedProfile.speechRate,
-                typingAnimationEnabled = updatedProfile.typingAnimationEnabled,
+                typingAnimationEnabled = true,
                 conciseMode = updatedProfile.conciseMode,
                 autoListenAfterReply = updatedProfile.autoListenAfterReply
             ),
@@ -1203,10 +1201,6 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     private fun updateSpeechRate(rate: Float) {
         updateProfilePreference { it.copy(speechRate = rate.coerceIn(0.75f, 1.35f)) }
-    }
-
-    private fun updateTypingAnimEnabled(enabled: Boolean) {
-        updateProfilePreference { it.copy(typingAnimationEnabled = enabled) }
     }
 
     private fun updateConciseMode(enabled: Boolean) {

@@ -332,11 +332,9 @@ fun ChatScreen(
     onSaveProfile: (name: String, age: Int?, city: String, bio: String, avatarPath: String) -> Unit = { _, _, _, _, _ -> },
     onGoogleSignIn: () -> Unit = {},
     onGooglePkceSignIn: (String) -> Unit = {},
-    onGoogleSyncNow: () -> Unit = {},
     onGoogleSignOut: () -> Unit = {},
     onToggleTts: (Boolean) -> Unit = {},
     onChangeSpeechRate: (Float) -> Unit = {},
-    onToggleTypingAnim: (Boolean) -> Unit = {},
     onToggleConciseMode: (Boolean) -> Unit = {},
     onToggleAutoListen: (Boolean) -> Unit = {},
     onToggleFloatingBubble: (Boolean) -> Unit = {},
@@ -680,9 +678,7 @@ fun ChatScreen(
                                     VanieLiquidBubble(
                                         message = msg,
                                         isFreshMessage = !isAlreadySeen,
-                                        hasAnimated = !msg.animateTyping ||
-                                            !userProfile.typingAnimationEnabled ||
-                                            animatedMessageIds.containsKey(msg.id),
+                                        hasAnimated = !msg.animateTyping || animatedMessageIds.containsKey(msg.id),
                                         onContentGrowth = {
                                             withFrameNanos { }
                                             val latestIndex = messageIndex
@@ -832,7 +828,6 @@ fun ChatScreen(
             onDismiss = { showProfileSheet = false },
             onGoogleSignIn = onGoogleSignIn,
             onGooglePkceSignIn = onGooglePkceSignIn,
-            onGoogleSyncNow = onGoogleSyncNow,
             onGoogleSignOut = onGoogleSignOut,
             onSaveProfile = onSaveProfile
         )
@@ -844,9 +839,6 @@ fun ChatScreen(
             automationSettings = automationSettings,
             accessibilityControlConnected = accessibilityControlConnected,
             updateState = updateState,
-            googleSyncBusy = googleSyncBusy,
-            googleSyncStatus = googleSyncStatus,
-            customGoogleClientId = customGoogleClientId,
             apiTestStatus = apiTestStatus,
             hasMessages = messages.isNotEmpty() && !isThinking,
             onDismiss = { showControlsSheet = false },
@@ -857,13 +849,8 @@ fun ChatScreen(
                     onCheckUpdate()
                 }
             },
-            onGoogleSignIn = onGoogleSignIn,
-            onGooglePkceSignIn = onGooglePkceSignIn,
-            onGoogleSyncNow = onGoogleSyncNow,
-            onGoogleSignOut = onGoogleSignOut,
             onToggleTts = onToggleTts,
             onChangeSpeechRate = onChangeSpeechRate,
-            onToggleTypingAnim = onToggleTypingAnim,
             onToggleConciseMode = onToggleConciseMode,
             onToggleAutoListen = onToggleAutoListen,
             onToggleFloatingBubble = onToggleFloatingBubble,

@@ -107,7 +107,7 @@ object VanieChatStorage {
                 lastCloudSyncMs = lng("lastCloudSyncMs", 0L),
                 ttsEnabled = bool("ttsEnabled", false),
                 speechRate = flt("speechRate", 1.0f).coerceIn(0.75f, 1.35f),
-                typingAnimationEnabled = bool("typingAnimationEnabled", true),
+                typingAnimationEnabled = true,
                 conciseMode = bool("conciseMode", false),
                 autoListenAfterReply = resolvedAutoListen,
                 floatingBubbleEnabled = bool("floatingBubbleEnabled", true)
@@ -120,7 +120,8 @@ object VanieChatStorage {
     fun saveProfile(context: Context, profile: VanieUserProfile) {
         try {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val jsonObj = JsonParser.parseString(gson.toJson(profile)).asJsonObject
+            val normalizedProfile = profile.copy(typingAnimationEnabled = true)
+            val jsonObj = JsonParser.parseString(gson.toJson(normalizedProfile)).asJsonObject
             jsonObj.addProperty("continuousVoiceV2", true)
             prefs.edit().putString(KEY_PROFILE, jsonObj.toString()).apply()
         } catch (_: Exception) {
