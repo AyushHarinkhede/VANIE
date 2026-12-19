@@ -366,6 +366,7 @@ fun LiquidGlassConfirmationDialog(
                 }
             }
         }
+        }
     }
 }
 
@@ -2319,7 +2320,6 @@ private fun GoogleAccountSyncCard(
                             onGooglePkceSignIn(pkceClientIdDraft.trim())
                         }
                     )
-                }
                 }
             }
         }

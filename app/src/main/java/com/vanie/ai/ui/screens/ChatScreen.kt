@@ -1367,52 +1367,41 @@ private fun TopLiquidGlassButton(
         label = "topButtonGlow"
     )
 
-    Box(
+    LiquidGlassContainer(
         modifier = Modifier
             .size(34.dp)
             .graphicsLayer {
                 scaleX = pressScale
                 scaleY = pressScale
-            }
-            .shadow(
-                elevation = if (enabled) 8.dp else 2.dp,
-                shape = CircleShape,
-                ambientColor = surfaceGlow,
-                spotColor = surfaceGlow
-            )
-            .clip(CircleShape)
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = if (enabled) 0.16f else 0.04f),
-                        Color(0xFF070A16).copy(alpha = if (enabled) 0.72f else 0.45f)
-                    )
-                )
-            )
-            .border(
-                width = 0.55.dp,
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = if (enabled) 0.18f else 0.08f),
-                        Color.White.copy(alpha = if (enabled) 0.05f else 0.02f)
-                    )
-                ),
-                shape = CircleShape
-            )
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                enabled = enabled,
-                onClick = onClick
-            ),
-        contentAlignment = Alignment.Center
+            },
+        shape = CircleShape,
+        topTint = Color.White.copy(alpha = if (enabled) 0.12f else 0.04f),
+        bottomTint = Color(0xFF070A16).copy(alpha = if (enabled) 0.76f else 0.48f),
+        glowTint = surfaceGlow,
+        glowSecondaryTint = VaniePeriwinkleStart.copy(alpha = if (enabled) 0.08f else 0.02f),
+        borderStart = Color.White.copy(alpha = if (enabled) 0.30f else 0.10f),
+        borderMid = VaniePeriwinkleStart.copy(alpha = if (enabled) 0.22f else 0.05f),
+        borderEnd = Color.White.copy(alpha = if (enabled) 0.10f else 0.03f),
+        blurRadius = 12.dp
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = if (enabled) Color.White else Color.White.copy(alpha = 0.32f),
-            modifier = Modifier.size(18.dp)
-        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    enabled = enabled,
+                    onClick = onClick
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = if (enabled) Color.White else Color.White.copy(alpha = 0.32f),
+                modifier = Modifier.size(18.dp)
+            )
+        }
     }
 }
 
