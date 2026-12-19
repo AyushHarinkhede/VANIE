@@ -14,7 +14,8 @@ VANIE combines on-device command handling and speech tools with optional online 
 ## Download and install
 
 **[Download the current VANIE APK](https://github.com/AyushHarinkhede/VANIE/raw/refs/heads/main/VANIE.apk)**
-Current build: **3.7.7 (version code 17)**. Tagged, versioned APKs and checksums are published in [GitHub Releases](https://github.com/AyushHarinkhede/VANIE/releases) when the release signing secrets are configured.
+Current build: **3.7.7 (version code 17)**. Pushing a matching version tag from `main` publishes the already-signed APK and its checksum to [GitHub Releases](https://github.com/AyushHarinkhede/VANIE/releases).
+The current main-branch APK checksum is in [`VANIE.apk.sha256`](VANIE.apk.sha256).
 
 1. Download `VANIE.apk` on your Android device.
 2. Open it and follow Android's install prompt. If asked, allow your browser or file manager to install apps.
@@ -23,13 +24,13 @@ Current build: **3.7.7 (version code 17)**. Tagged, versioned APKs and checksums
 
 VANIE's screen-control service can read visible screen content and perform requested taps, typing, or scrolling while enabled. Review Android's permission prompts and only enable features you want to use.
 
-When a versioned release is available, download `VANIE.apk` and `SHA256SUMS.txt` from the same [GitHub Release](https://github.com/AyushHarinkhede/VANIE/releases). On Windows, verify the download with:
+For the main-branch download, compare the SHA-256 with [`VANIE.apk.sha256`](VANIE.apk.sha256). For a versioned release, download `VANIE.apk` and `SHA256SUMS.txt` from the same [GitHub Release](https://github.com/AyushHarinkhede/VANIE/releases). On Windows, verify the download with:
 
 ```powershell
 Get-FileHash .\VANIE.apk -Algorithm SHA256
 ```
 
-Compare the displayed hash with the `VANIE.apk` entry in `SHA256SUMS.txt`. The in-app updater also checks the APK package/version, signing certificate, and GitHub blob hash before installation.
+Compare the displayed hash with the checksum file for the download source (`VANIE.apk.sha256` or the `VANIE.apk` entry in `SHA256SUMS.txt`). The in-app updater verifies the APK package, version, and signing certificate; main-branch downloads are also checked against their GitHub blob hash.
 
 ## What VANIE can do
 
@@ -94,11 +95,11 @@ The in-app updater checks the current APK on `main` and the latest GitHub Releas
 
 1. Increase `versionCode` and update `versionName` in `app/build.gradle.kts`.
 2. Build and verify the APK with the **same signing key** used for currently distributed builds; Android rejects updates signed by a different key.
-3. Update the tracked root `VANIE.apk` fallback. Do not commit generated files under `app/build/`.
+3. Update the tracked root `VANIE.apk` fallback and its `VANIE.apk.sha256` checksum. Do not commit generated files under `app/build/`.
 4. Push source and the fallback APK to `main` so existing updater clients can discover the update.
 5. Push a tag matching the version name (for example, `v3.7.7`) from a commit on `main`. The release workflow attaches a signed `VANIE.apk` and `SHA256SUMS.txt`.
 
-The release workflow requires the existing signing key in GitHub Actions secrets. See [CONTRIBUTING.md](CONTRIBUTING.md#publishing-a-compatible-android-release) before creating a release tag. APK files are binary downloads and do not render as source previews on GitHub.
+See [CONTRIBUTING.md](CONTRIBUTING.md#publishing-a-compatible-android-release) before creating a release tag. APK files are binary downloads and do not render as source previews on GitHub.
 
 ## Contributing credit
 

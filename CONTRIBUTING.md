@@ -25,7 +25,7 @@ On Windows, use `gradlew.bat` from a normal ASCII-only path if the JDK has troub
 - **Device actions and accessibility:** `control/`, `service/`, and `notification/`
 - **Online providers:** `api/`; network features remain optional and must handle unavailable providers explicitly.
 - **Local conversation/profile storage:** `util/VanieChatStorage.kt`
-- **App updates:** `update/VanieAppUpdater.kt` checks the canonical APK on `main` and compatible GitHub Release assets. It verifies package metadata, signing certificate, and the repository blob before install.
+- **App updates:** `update/VanieAppUpdater.kt` checks the canonical APK on `main` and compatible GitHub Release assets. It verifies package metadata and signing certificate; main-branch APK downloads are additionally verified against the repository blob.
 
 Keep permissions user-controlled and explain them in the UI. Do not add code that bypasses Android permission, authentication, or application security boundaries. Treat screen contents, profile information, and credentials as sensitive.
 
@@ -48,13 +48,12 @@ The root `VANIE.apk` is retained as a compatibility fallback for existing update
 
 1. On `main`, increment `versionCode` and set `versionName` in `app/build.gradle.kts`.
 2. Build the APK and verify that it is signed with the same certificate used by the currently distributed app. Android will reject an update signed by a different key.
-3. Update the root `VANIE.apk` fallback for clients that have not yet moved to Release downloads.
-4. Configure repository Actions secrets: `VANIE_KEYSTORE_BASE64`, `VANIE_KEYSTORE_PASSWORD`, `VANIE_KEY_ALIAS`, and `VANIE_KEY_PASSWORD`. The key must match the existing app signer. Never commit or paste the keystore into an issue or pull request.
-5. Push a tag matching the app version (for example `v3.7.7`) from a commit on `main`. The Android Release workflow checks the tag/version and signer, then uploads `VANIE.apk` and `SHA256SUMS.txt`.
+3. Update the root `VANIE.apk` fallback and `VANIE.apk.sha256` checksum for clients that have not yet moved to Release downloads.
+4. Push a tag matching the app version (for example `v3.7.7`) from a commit on `main`. The Android Release workflow checks the tag/version, APK metadata, and signer, then uploads the already-signed `VANIE.apk` and `SHA256SUMS.txt`. No signing key is uploaded to GitHub Actions.
 
-The currently distributed APK uses the Android debug signing certificate. Its SHA-256 fingerprint is pinned in the release workflow to prevent accidentally publishing an APK that installed users cannot update to. Do not replace that key as part of routine releases.
+The currently distributed APK uses the Android debug signing certificate. Its SHA-256 fingerprint is pinned in the release workflow to prevent accidentally publishing an APK that installed users cannot update to. Build locally with the existing key before pushing the version tag; never commit or share the keystore. Do not replace that key as part of routine releases.
 
-The in-app updater checks `main` directly (not the repository's default branch), uses cache-busted metadata requests and immutable commit URLs, and validates the APK's package/version, signer, and GitHub blob hash before installation. If an update is not offered, first check that the APK `versionCode` is higher, the APK exists at the canonical path or in the latest Release, and the signing certificate matches.
+The in-app updater checks `main` directly (not the repository's default branch), uses cache-busted metadata requests and immutable commit URLs, and validates the APK's package/version and signer before installation. Main-branch downloads are also checked against their GitHub blob hash. If an update is not offered, first check that the APK `versionCode` is higher, the APK exists at the canonical path or in the latest Release, and the signing certificate matches.
 
 ## FAQ
 
