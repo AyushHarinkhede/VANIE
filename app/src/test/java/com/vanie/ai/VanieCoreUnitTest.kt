@@ -463,6 +463,22 @@ class VanieCoreUnitTest {
         assertEquals("Good morning,", VanieChatStorage.extendedHeroGreeting(8).first)
         assertTrue(VanieChatStorage.extendedHeroGreeting(14).second.length >= 20)
         assertTrue(VanieChatStorage.extendedHeroGreeting(19).second.contains("tuned in"))
+        assertEquals(
+            "Turn on the flashlight",
+            VanieChatStorage.buildChatSessionTitle(
+                listOf(
+                    ChatMessage(sender = "vanie", text = "Ready"),
+                    ChatMessage(sender = "user", text = "Turn on the flashlight")
+                )
+            )
+        )
+        assertEquals("New chat", VanieChatStorage.buildChatSessionTitle(emptyList()))
+        assertEquals(
+            "${"A".repeat(45)}...",
+            VanieChatStorage.buildChatSessionTitle(
+                listOf(ChatMessage(sender = "user", text = "A".repeat(60)))
+            )
+        )
 
         val profile = VanieUserProfile(name = "Ayush", city = "Bhopal", bio = "Android Engineer")
         val transcript = VanieChatStorage.buildExportTranscript(

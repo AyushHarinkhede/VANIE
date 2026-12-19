@@ -42,6 +42,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -53,6 +54,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
@@ -75,9 +77,12 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Reply
 import androidx.compose.material.icons.rounded.AddComment
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Devices
@@ -85,12 +90,15 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.FlashlightOn
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.ThumbDown
+import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Icon
@@ -132,6 +140,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -155,6 +164,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import com.vanie.ai.api.ApiSettingsSnapshot
 import com.vanie.ai.control.AutomationSettingsSnapshot
 import com.vanie.ai.control.VanieLiveControlBus
@@ -191,10 +201,15 @@ import com.vanie.ai.ui.theme.VanieVoidBlack
 import com.vanie.ai.update.VanieAppUpdater
 import com.vanie.ai.util.StarterSuggestion
 import com.vanie.ai.util.VanieChatStorage
+import com.vanie.ai.util.VanieChatSession
 import com.vanie.ai.util.VanieHaptics
 import com.vanie.ai.util.VanieResponseFormatter
 import com.vanie.ai.util.VanieSuggestionEngine
 import com.vanie.ai.util.VanieUserProfile
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 import java.util.UUID
 import kotlin.math.PI
 import kotlin.math.abs
@@ -208,7 +223,12 @@ data class ChatMessage(
     val sender: String, // "user" or "vanie"
     val text: String,
     val timestamp: String = "Now",
-    val animateTyping: Boolean = false
+    val timestampMs: Long = System.currentTimeMillis(),
+    val animateTyping: Boolean = false,
+    val replyToMessageId: String? = null,
+    val replyToText: String? = null,
+    val replyToSender: String? = null,
+    val reaction: String? = null
 )
 
 private fun resolveSuggestionIcon(iconKey: String): ImageVector = when (iconKey) {
@@ -281,6 +301,7 @@ private class LiquidChatBubbleShape(
 @Composable
 fun ChatScreen(
     messages: List<ChatMessage>,
+    chatSessions: List<VanieChatSession> = emptyList(),
     isThinking: Boolean,
     isVoiceListening: Boolean = false,
     isContinuousVoiceActive: Boolean = false,
@@ -298,11 +319,15 @@ fun ChatScreen(
     customGoogleClientId: String = "",
     apiTestStatus: String? = null,
     onSendMessage: (String) -> Unit,
+    onSendReply: (String, ChatMessage?) -> Unit = { text, _ -> onSendMessage(text) },
     onMicClick: () -> Unit = {},
     onStopVoiceSession: () -> Unit = {},
     onStopSpeaking: () -> Unit = {},
     onNewChat: () -> Unit = {},
     onClearChat: () -> Unit = {},
+    onOpenChatHistory: () -> Unit = {},
+    onOpenChatSession: (String) -> Unit = {},
+    onToggleMessageReaction: (String, String) -> Unit = { _, _ -> },
     onExportChat: () -> Unit = {},
     onSaveProfile: (name: String, age: Int?, city: String, bio: String, avatarPath: String) -> Unit = { _, _, _, _, _ -> },
     onGoogleSignIn: () -> Unit = {},
@@ -333,7 +358,10 @@ fun ChatScreen(
     var showClearConfirm by remember { mutableStateOf(false) }
     var showExportConfirm by remember { mutableStateOf(false) }
     var showUpdateDialog by remember { mutableStateOf(false) }
+    var showChatHistory by remember { mutableStateOf(false) }
     var isClearingChat by remember { mutableStateOf(false) }
+    var replyingToMessage by remember { mutableStateOf<ChatMessage?>(null) }
+    var selectedMessageId by remember { mutableStateOf<String?>(null) }
 
     val listState = rememberLazyListState()
     val suggestionListState = rememberLazyListState()
@@ -387,7 +415,8 @@ fun ChatScreen(
     val statusTopPad = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottomBarInsetPad = WindowInsets.navigationBars.union(WindowInsets.ime).asPaddingValues().calculateBottomPadding()
 
-    val anyOverlayOpen = showProfileSheet || showControlsSheet || showClearConfirm || showExportConfirm || showUpdateDialog
+    val anyOverlayOpen = showProfileSheet || showControlsSheet || showClearConfirm ||
+        showExportConfirm || showUpdateDialog || showChatHistory
     val backdropBlurRadius by animateDpAsState(
         targetValue = if (anyOverlayOpen) 18.dp else 0.dp,
         animationSpec = tween(240),
@@ -417,8 +446,11 @@ fun ChatScreen(
     }
 
     fun triggerAnimatedClear() {
-        if (messages.isNotEmpty() && !isClearingChat) {
+        if (messages.isNotEmpty() && !isClearingChat && !isThinking) {
             isClearingChat = true
+            textState = ""
+            replyingToMessage = null
+            selectedMessageId = null
         }
     }
 
@@ -436,8 +468,10 @@ fun ChatScreen(
         if (trimmed.isNotEmpty()) {
             VanieHaptics.performSuccess(context)
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-            onSendMessage(trimmed)
+            onSendReply(trimmed, replyingToMessage)
             textState = ""
+            replyingToMessage = null
+            selectedMessageId = null
         }
     }
 
@@ -548,6 +582,8 @@ fun ChatScreen(
                         key = { _, message -> message.id }
                     ) { messageIndex, msg ->
                         val isUser = msg.sender == "user"
+                        val messageDay = messageDateKey(msg)
+                        val previousDay = messages.getOrNull(messageIndex - 1)?.let(::messageDateKey)
                         val isAlreadySeen = remember(msg.id) { seenMessageIds.containsKey(msg.id) }
                         val visibleState = remember(msg.id) {
                             MutableTransitionState(isAlreadySeen).apply {
@@ -564,7 +600,7 @@ fun ChatScreen(
 
                         val cornerOrigin = if (isUser) TransformOrigin(0.95f, 1f) else TransformOrigin(0.05f, 1f)
 
-                        Box(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .animateItemPlacement(
@@ -572,8 +608,33 @@ fun ChatScreen(
                                         dampingRatio = Spring.DampingRatioLowBouncy,
                                         stiffness = Spring.StiffnessMediumLow
                                     )
-                                )
+                                ),
+                            horizontalAlignment = if (isUser) Alignment.End else Alignment.Start
                         ) {
+                            if (previousDay != messageDay) {
+                                ChatDateSeparator(messageDateLabel(msg))
+                            }
+                            if (selectedMessageId == msg.id) {
+                                MessageActionToolbar(
+                                    isAssistant = !isUser,
+                                    selectedReaction = msg.reaction,
+                                    onCopy = { copyToClipboard(msg.text) },
+                                    onReply = {
+                                        replyingToMessage = msg
+                                        selectedMessageId = null
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    },
+                                    onLike = {
+                                        onToggleMessageReaction(msg.id, "like")
+                                        selectedMessageId = null
+                                    },
+                                    onDislike = {
+                                        onToggleMessageReaction(msg.id, "dislike")
+                                        selectedMessageId = null
+                                    }
+                                )
+                                Spacer(modifier = Modifier.height(5.dp))
+                            }
                             AnimatedVisibility(
                                 visibleState = visibleState,
                                 enter = fadeIn(tween(if (isUser) 240 else 280, easing = FastOutSlowInEasing)) +
@@ -602,11 +663,18 @@ fun ChatScreen(
                                         animationSpec = tween(200)
                                     )
                             ) {
+                                val onSwipeReply = {
+                                    replyingToMessage = msg
+                                    selectedMessageId = null
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
                                 if (isUser) {
                                     UserLiquidBubble(
                                         message = msg,
                                         isFreshMessage = !isAlreadySeen,
-                                        onLongPress = { copyToClipboard(msg.text) }
+                                        onClick = { selectedMessageId = null },
+                                        onLongPress = { selectedMessageId = msg.id },
+                                        onSwipeReply = onSwipeReply
                                     )
                                 } else {
                                     VanieLiquidBubble(
@@ -629,9 +697,17 @@ fun ChatScreen(
                                             }
                                         },
                                         onAnimationComplete = { animatedMessageIds[msg.id] = true },
-                                        onLongPress = { copyToClipboard(msg.text) }
+                                        onClick = { selectedMessageId = null },
+                                        onLongPress = { selectedMessageId = msg.id },
+                                        onSwipeReply = onSwipeReply
                                     )
                                 }
+                            }
+                            if (!isUser && !msg.reaction.isNullOrBlank()) {
+                                MessageReactionIndicator(
+                                    reaction = msg.reaction.orEmpty(),
+                                    modifier = Modifier.padding(start = 16.dp, top = 3.dp)
+                                )
                             }
                         }
                     }
@@ -667,7 +743,8 @@ fun ChatScreen(
                 avatarPath = userProfile.avatarPath,
                 greeting = greetingLine,
                 isChatActive = hasChatContent,
-                hasMessages = messages.isNotEmpty(),
+                isChatBusy = isThinking,
+                hasMessages = messages.isNotEmpty() && !isThinking,
                 hasUpdateBadge = updateState.updateAvailable || updateState.readyToInstall,
                 bgVoiceActive = automationSettings.bgVoiceControlEnabled,
                 onProfileClick = {
@@ -676,6 +753,9 @@ fun ChatScreen(
                 },
                 onNewChat = {
                     VanieHaptics.performClick(context)
+                    textState = ""
+                    replyingToMessage = null
+                    selectedMessageId = null
                     onNewChat()
                 },
                 onRequestClearChat = {
@@ -685,6 +765,13 @@ fun ChatScreen(
                 onOpenControls = {
                     VanieHaptics.performClick(context)
                     showControlsSheet = true
+                },
+                onOpenChatHistory = {
+                    VanieHaptics.performClick(context)
+                    if (!isThinking) {
+                        onOpenChatHistory()
+                        showChatHistory = true
+                    }
                 }
             )
 
@@ -715,11 +802,27 @@ fun ChatScreen(
                     VanieHaptics.performClick(context)
                     onStopSpeaking()
                 },
+                replyTo = replyingToMessage,
+                onCancelReply = { replyingToMessage = null },
                 onSend = { submitText() }
             )
         }
 
         // 5. Animated Liquid-Glass Pop-up Hover Sheets & Confirmation Modals
+        if (showChatHistory) {
+            ChatHistoryDialog(
+                sessions = chatSessions,
+                onDismiss = { showChatHistory = false },
+                onOpenSession = { sessionId ->
+                    textState = ""
+                    replyingToMessage = null
+                    selectedMessageId = null
+                    onOpenChatSession(sessionId)
+                    showChatHistory = false
+                }
+            )
+        }
+
         VanieUserProfileSheet(
             visible = showProfileSheet,
             profile = userProfile,
@@ -745,7 +848,7 @@ fun ChatScreen(
             googleSyncStatus = googleSyncStatus,
             customGoogleClientId = customGoogleClientId,
             apiTestStatus = apiTestStatus,
-            hasMessages = messages.isNotEmpty(),
+            hasMessages = messages.isNotEmpty() && !isThinking,
             onDismiss = { showControlsSheet = false },
             onOpenProfile = { showProfileSheet = true },
             onOpenUpdateDialog = {
@@ -778,9 +881,9 @@ fun ChatScreen(
             visible = showClearConfirm,
             icon = Icons.Rounded.WarningAmber,
             accent = Color(0xFFF87171),
-            title = "Last Warning: Clear Chat?",
-            message = "This will permanently erase all messages in this conversation. Saved user profile and preferences will stay intact.",
-            confirmLabel = "Clear All",
+            title = "Clear Current Chat?",
+            message = "This removes the active conversation only. Chats saved in Chat History and your profile will stay intact.",
+            confirmLabel = "Clear Chat",
             cancelLabel = "Keep Chat",
             onConfirm = { triggerAnimatedClear() },
             onDismiss = { showClearConfirm = false }
@@ -813,19 +916,258 @@ fun ChatScreen(
 }
 
 @Composable
+private fun ChatHistoryDialog(
+    sessions: List<VanieChatSession>,
+    onDismiss: () -> Unit,
+    onOpenSession: (String) -> Unit
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 520.dp)
+                .heightIn(max = 640.dp)
+                .clip(RoundedCornerShape(28.dp))
+                .background(Color(0xFF090B17).copy(alpha = 0.98f))
+                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(28.dp))
+                .padding(18.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column {
+                    Text(
+                        text = "Chat history",
+                        fontSize = 21.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = VanieTextPrimary
+                    )
+                    Text(
+                        text = "Pick up where you left off",
+                        fontSize = 12.sp,
+                        color = VanieTextMuted
+                    )
+                }
+                MessageActionButton(
+                    icon = Icons.Rounded.Close,
+                    contentDescription = "Close chat history",
+                    selected = false,
+                    onClick = onDismiss
+                )
+            }
+            Spacer(modifier = Modifier.height(14.dp))
+            if (sessions.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 32.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Your previous chats will appear here after you start a new chat.",
+                        fontSize = 14.sp,
+                        color = VanieTextMuted
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .heightIn(max = 500.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(sessions, key = { it.id }) { session ->
+                        val preview = session.messages.lastOrNull()?.text.orEmpty()
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(Color.White.copy(alpha = 0.055f))
+                                .border(
+                                    1.dp,
+                                    Color.White.copy(alpha = 0.08f),
+                                    RoundedCornerShape(18.dp)
+                                )
+                                .clickable { onOpenSession(session.id) }
+                                .padding(horizontal = 14.dp, vertical = 12.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = session.title,
+                                    modifier = Modifier.weight(1f),
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = VanieTextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = sessionDateLabel(session.updatedAtMs),
+                                    fontSize = 10.sp,
+                                    color = VanieTextMuted,
+                                    maxLines = 1
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = preview,
+                                fontSize = 12.sp,
+                                color = VanieTextSecondary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${session.messages.size} messages",
+                                modifier = Modifier.padding(top = 5.dp),
+                                fontSize = 10.sp,
+                                color = VanieTextMuted.copy(alpha = 0.86f)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChatDateSeparator(label: String) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 5.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            modifier = Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .background(Color.White.copy(alpha = 0.075f))
+                .padding(horizontal = 11.dp, vertical = 5.dp),
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Medium,
+            color = VanieTextMuted
+        )
+    }
+}
+
+@Composable
+private fun MessageActionToolbar(
+    isAssistant: Boolean,
+    selectedReaction: String?,
+    onCopy: () -> Unit,
+    onReply: () -> Unit,
+    onLike: () -> Unit,
+    onDislike: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(Color(0xFF111426).copy(alpha = 0.94f))
+            .border(1.dp, Color.White.copy(alpha = 0.13f), RoundedCornerShape(999.dp))
+            .padding(horizontal = 4.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        MessageActionButton(Icons.Rounded.ContentCopy, "Copy message", false, onCopy)
+        MessageActionButton(Icons.AutoMirrored.Rounded.Reply, "Reply to message", false, onReply)
+        if (isAssistant) {
+            MessageActionButton(Icons.Rounded.ThumbUp, "Like response", selectedReaction == "like", onLike)
+            MessageActionButton(Icons.Rounded.ThumbDown, "Dislike response", selectedReaction == "dislike", onDislike)
+        }
+    }
+}
+
+@Composable
+private fun MessageActionButton(
+    icon: ImageVector,
+    contentDescription: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(29.dp)
+            .clip(CircleShape)
+            .background(if (selected) VaniePeriwinkleStart.copy(alpha = 0.25f) else Color.Transparent)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = if (selected) VaniePeriwinkleSoft else VanieTextMuted,
+            modifier = Modifier.size(15.dp)
+        )
+    }
+}
+
+@Composable
+private fun MessageReactionIndicator(reaction: String, modifier: Modifier = Modifier) {
+    Icon(
+        imageVector = if (reaction == "like") Icons.Rounded.ThumbUp else Icons.Rounded.ThumbDown,
+        contentDescription = if (reaction == "like") "Liked response" else "Disliked response",
+        tint = if (reaction == "like") Color(0xFF86EFAC) else Color(0xFFFDA4AF),
+        modifier = modifier.size(14.dp)
+    )
+}
+
+private fun messageTimestampMs(message: ChatMessage): Long =
+    message.timestampMs.takeIf { it > 0L } ?: System.currentTimeMillis()
+
+private fun messageDateKey(message: ChatMessage): String {
+    val calendar = Calendar.getInstance().apply {
+        timeInMillis = messageTimestampMs(message)
+    }
+    return "${calendar.get(Calendar.YEAR)}-${calendar.get(Calendar.DAY_OF_YEAR)}"
+}
+
+private fun messageDateLabel(message: ChatMessage): String {
+    val messageCalendar = Calendar.getInstance().apply {
+        timeInMillis = messageTimestampMs(message)
+    }
+    val today = Calendar.getInstance()
+    return if (
+        messageCalendar.get(Calendar.YEAR) == today.get(Calendar.YEAR) &&
+        messageCalendar.get(Calendar.DAY_OF_YEAR) == today.get(Calendar.DAY_OF_YEAR)
+    ) {
+        "Today"
+    } else {
+        SimpleDateFormat("MMMM d, yyyy", Locale.getDefault())
+            .format(Date(messageTimestampMs(message)))
+    }
+}
+
+private fun messageTimeLabel(message: ChatMessage): String =
+    SimpleDateFormat("h:mm a", Locale.getDefault())
+        .format(Date(messageTimestampMs(message)))
+
+private fun sessionDateLabel(timestampMs: Long): String =
+    SimpleDateFormat("MMM d, yyyy", Locale.getDefault()).format(Date(timestampMs))
+
+@Composable
 private fun VanieTopControlBar(
     modifier: Modifier = Modifier,
     userName: String,
     avatarPath: String,
     greeting: String,
     isChatActive: Boolean,
+    isChatBusy: Boolean,
     hasMessages: Boolean,
     hasUpdateBadge: Boolean,
     bgVoiceActive: Boolean = false,
     onProfileClick: () -> Unit,
     onNewChat: () -> Unit,
     onRequestClearChat: () -> Unit,
-    onOpenControls: () -> Unit
+    onOpenControls: () -> Unit,
+    onOpenChatHistory: () -> Unit
 ) {
     val softRoundedFont = remember {
         FontFamily(android.graphics.Typeface.create("sans-serif-rounded", android.graphics.Typeface.NORMAL))
@@ -954,13 +1296,20 @@ private fun VanieTopControlBar(
                         TopLiquidGlassButton(
                             icon = Icons.Rounded.EditNote,
                             contentDescription = "New Chat",
-                            enabled = true,
+                            enabled = !isChatBusy,
                             onClick = onNewChat
                         )
 
                         TopLiquidGlassButton(
+                            icon = Icons.Rounded.History,
+                            contentDescription = "Chat History",
+                            enabled = !isChatBusy,
+                            onClick = onOpenChatHistory
+                        )
+
+                        TopLiquidGlassButton(
                             icon = Icons.Rounded.DeleteOutline,
-                            contentDescription = "Clear Chat History",
+                            contentDescription = "Clear Current Chat",
                             enabled = hasMessages,
                             onClick = onRequestClearChat
                         )
@@ -1186,6 +1535,24 @@ private fun GlassNewIdeasCard(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
+private fun Modifier.replySwipeGesture(messageId: String, onSwipeReply: () -> Unit): Modifier =
+    pointerInput(messageId) {
+        val replyThreshold = 72.dp.toPx()
+        var dragDistance = 0f
+        detectHorizontalDragGestures(
+            onHorizontalDrag = { change, dragAmount ->
+                dragDistance += dragAmount
+                change.consume()
+            },
+            onDragEnd = {
+                if (abs(dragDistance) >= replyThreshold) onSwipeReply()
+                dragDistance = 0f
+            },
+            onDragCancel = { dragDistance = 0f }
+        )
+    }
+
 /**
  * VANIE Liquid Glass Message Bubble with smooth frontier-fade word reveal animation,
  * frosted translucent liquid glass depth (preserving exact shape & color), and liquid sheen.
@@ -1198,6 +1565,8 @@ private fun VanieLiquidBubble(
     hasAnimated: Boolean,
     onContentGrowth: suspend () -> Unit,
     onAnimationComplete: () -> Unit,
+    onClick: () -> Unit,
+    onSwipeReply: () -> Unit,
     onLongPress: () -> Unit
 ) {
     val formattedAnnotated = remember(message.id, message.text) {
@@ -1294,6 +1663,7 @@ private fun VanieLiquidBubble(
         Box(
             modifier = Modifier
                 .widthIn(min = 76.dp, max = 324.dp)
+                .replySwipeGesture(message.id, onSwipeReply)
                 .clip(bubbleShape)
                 .animateContentSize(
                     animationSpec = spring(
@@ -1315,7 +1685,7 @@ private fun VanieLiquidBubble(
                 .combinedClickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                    onClick = {},
+                    onClick = onClick,
                     onLongClick = onLongPress
                 )
         ) {
@@ -1375,13 +1745,25 @@ private fun VanieLiquidBubble(
             } else {
                 formattedAnnotated
             }
-            Text(
-                text = renderedText,
-                fontSize = 15.sp,
-                lineHeight = 22.sp,
-                color = VanieTextPrimary,
-                modifier = Modifier.padding(start = 22.dp, end = 16.dp, top = 12.dp, bottom = 12.dp)
-            )
+            Column(
+                modifier = Modifier.padding(start = 22.dp, end = 16.dp, top = 12.dp, bottom = 8.dp)
+            ) {
+                Text(
+                    text = renderedText,
+                    fontSize = 15.sp,
+                    lineHeight = 22.sp,
+                    color = VanieTextPrimary
+                )
+                Text(
+                    text = messageTimeLabel(message),
+                    modifier = Modifier
+                        .align(Alignment.End)
+                        .padding(top = 2.dp),
+                    fontSize = 9.sp,
+                    lineHeight = 11.sp,
+                    color = VanieTextMuted.copy(alpha = 0.88f)
+                )
+            }
         }
     }
 }
@@ -1395,6 +1777,8 @@ private fun VanieLiquidBubble(
 private fun UserLiquidBubble(
     message: ChatMessage,
     isFreshMessage: Boolean = false,
+    onClick: () -> Unit,
+    onSwipeReply: () -> Unit,
     onLongPress: () -> Unit
 ) {
     val bubbleShape = remember { LiquidChatBubbleShape(isUser = true) }
@@ -1414,6 +1798,7 @@ private fun UserLiquidBubble(
         Box(
             modifier = Modifier
                 .widthIn(min = 64.dp, max = 306.dp)
+                .replySwipeGesture(message.id, onSwipeReply)
                 .clip(bubbleShape)
                 .border(
                     width = 1.dp,
@@ -1429,7 +1814,7 @@ private fun UserLiquidBubble(
                 .combinedClickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                    onClick = {},
+                    onClick = onClick,
                     onLongClick = onLongPress
                 )
         ) {
@@ -1443,13 +1828,60 @@ private fun UserLiquidBubble(
                 liquidFrostAlpha = 0.05f,
                 shimmerSweepProgress = sheenProgress.value
             )
-            Text(
-                text = message.text,
-                fontSize = 15.sp,
-                lineHeight = 22.sp,
-                color = Color.White,
-                modifier = Modifier.padding(start = 16.dp, end = 22.dp, top = 11.dp, bottom = 11.dp)
-            )
+            Column(
+                modifier = Modifier.padding(start = 16.dp, end = 22.dp, top = 11.dp, bottom = 8.dp)
+            ) {
+                if (!message.replyToText.isNullOrBlank()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 7.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color.Black.copy(alpha = 0.16f))
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(2.dp)
+                                .height(32.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(Color.White.copy(alpha = 0.8f))
+                        )
+                        Column(modifier = Modifier.padding(start = 7.dp)) {
+                            Text(
+                                text = if (message.replyToSender == "user") "You" else "VANIE",
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White.copy(alpha = 0.9f),
+                                maxLines = 1
+                            )
+                            Text(
+                                text = message.replyToText.orEmpty(),
+                                fontSize = 10.sp,
+                                color = Color.White.copy(alpha = 0.82f),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = message.text,
+                    fontSize = 15.sp,
+                    lineHeight = 22.sp,
+                    color = Color.White
+                )
+                Text(
+                    text = messageTimeLabel(message),
+                    modifier = Modifier
+                        .align(Alignment.End)
+                        .padding(top = 2.dp),
+                    fontSize = 9.sp,
+                    lineHeight = 11.sp,
+                    color = Color.White.copy(alpha = 0.76f)
+                )
+            }
         }
     }
 }
@@ -1589,6 +2021,8 @@ private fun VanieBottomInputBar(
     onMicClick: () -> Unit,
     onStopVoiceSession: () -> Unit,
     onStopSpeaking: () -> Unit,
+    replyTo: ChatMessage?,
+    onCancelReply: () -> Unit,
     onSend: () -> Unit
 ) {
     val isTyping = value.isNotBlank()
@@ -1821,6 +2255,53 @@ private fun VanieBottomInputBar(
             .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
             .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
+        if (replyTo != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 5.dp, vertical = 4.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color(0xFF101326).copy(alpha = 0.94f))
+                    .border(1.dp, Color.White.copy(alpha = 0.11f), RoundedCornerShape(16.dp))
+                    .padding(start = 11.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(2.dp)
+                        .height(34.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(VaniePeriwinkleStart)
+                )
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = 9.dp, end = 6.dp)
+                ) {
+                    Text(
+                        text = "Replying to ${if (replyTo.sender == "user") "you" else "VANIE"}",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = VaniePeriwinkleSoft,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = replyTo.text,
+                        fontSize = 11.sp,
+                        color = VanieTextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                MessageActionButton(
+                    icon = Icons.Rounded.Close,
+                    contentDescription = "Cancel reply",
+                    selected = false,
+                    onClick = onCancelReply
+                )
+            }
+        }
+
         // Single Expanding Dark-Blurred Liquid Glass Capsule (clean, no extra strip above!)
         Box(
             modifier = Modifier

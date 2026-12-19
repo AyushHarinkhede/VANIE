@@ -22,6 +22,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 import kotlin.math.min
 
 data class VanieUserProfile(
@@ -43,10 +44,21 @@ data class VanieUserProfile(
     val floatingBubbleEnabled: Boolean = true
 )
 
+data class VanieChatSession(
+    val id: String,
+    val title: String,
+    val updatedAtMs: Long,
+    val messages: List<ChatMessage>
+)
+
 object VanieChatStorage {
     private const val PREFS_NAME = "vanie_chat_state_v2"
     private const val KEY_MESSAGES = "chat_messages_json"
+    private const val KEY_CHAT_SESSIONS = "chat_sessions_json"
+    private const val KEY_ACTIVE_SESSION_ID = "active_chat_session_id"
     private const val KEY_PROFILE = "user_profile_json"
+    private const val MAX_CHAT_HISTORY_SESSIONS = 50
+    private const val MAX_MESSAGES_PER_SESSION = 120
     private val gson = Gson()
 
     fun loadProfile(context: Context): VanieUserProfile {
@@ -211,10 +223,15 @@ object VanieChatStorage {
     fun loadMessages(context: Context): List<ChatMessage> {
         return try {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            ensureActiveSessionId(context)
             val raw = prefs.getString(KEY_MESSAGES, null) ?: return emptyList()
             val type = object : TypeToken<List<ChatMessage>>() {}.type
             val parsed: List<ChatMessage>? = gson.fromJson(raw, type)
-            parsed?.map { it.copy(animateTyping = false) } ?: emptyList()
+            val normalized = normalizeMessages(parsed.orEmpty())
+            if (normalized != parsed) {
+                prefs.edit().putString(KEY_MESSAGES, gson.toJson(normalized)).apply()
+            }
+            normalized
         } catch (_: Exception) {
             emptyList()
         }
@@ -223,10 +240,55 @@ object VanieChatStorage {
     fun saveMessages(context: Context, messages: List<ChatMessage>) {
         try {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val trimmed = messages.takeLast(120).map { it.copy(animateTyping = false) }
+            ensureActiveSessionId(context)
+            val trimmed = normalizeMessages(messages).takeLast(MAX_MESSAGES_PER_SESSION)
             prefs.edit().putString(KEY_MESSAGES, gson.toJson(trimmed)).apply()
         } catch (_: Exception) {
         }
+    }
+
+    fun loadChatSessions(context: Context): List<VanieChatSession> {
+        return readChatSessions(context).sortedByDescending { it.updatedAtMs }
+    }
+
+    fun startNewSession(context: Context, currentMessages: List<ChatMessage>) {
+        archiveActiveSession(context, currentMessages)
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit()
+            .putString(KEY_ACTIVE_SESSION_ID, UUID.randomUUID().toString())
+            .putString(KEY_MESSAGES, gson.toJson(emptyList<ChatMessage>()))
+            .apply()
+    }
+
+    fun openChatSession(
+        context: Context,
+        sessionId: String,
+        currentMessages: List<ChatMessage>
+    ): List<ChatMessage>? {
+        val sessions = readChatSessions(context)
+        val selected = sessions.firstOrNull { it.id == sessionId } ?: return null
+        archiveActiveSession(context, currentMessages)
+        val normalized = normalizeMessages(selected.messages).takeLast(MAX_MESSAGES_PER_SESSION)
+        val remainingSessions = readChatSessions(context)
+            .filterNot { it.id == selected.id }
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit()
+            .putString(KEY_CHAT_SESSIONS, gson.toJson(remainingSessions))
+            .putString(KEY_ACTIVE_SESSION_ID, selected.id)
+            .putString(KEY_MESSAGES, gson.toJson(normalized))
+            .apply()
+        return normalized
+    }
+
+    fun clearCurrentSession(context: Context) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val activeId = ensureActiveSessionId(context)
+        val remainingSessions = readChatSessions(context).filterNot { it.id == activeId }
+        prefs.edit()
+            .putString(KEY_CHAT_SESSIONS, gson.toJson(remainingSessions))
+            .putString(KEY_ACTIVE_SESSION_ID, UUID.randomUUID().toString())
+            .putString(KEY_MESSAGES, gson.toJson(emptyList<ChatMessage>()))
+            .apply()
     }
 
     fun clearMessages(context: Context) {
@@ -235,6 +297,88 @@ object VanieChatStorage {
             prefs.edit().remove(KEY_MESSAGES).apply()
         } catch (_: Exception) {
         }
+    }
+
+    fun buildChatSessionTitle(messages: List<ChatMessage>): String {
+        val firstUserMessage = messages.firstOrNull { it.sender == "user" }?.text
+        val title = firstUserMessage.orEmpty().trim().replace(Regex("\\s+"), " ")
+        if (title.isBlank()) return "New chat"
+        return if (title.length > 48) "${title.take(45).trimEnd()}..." else title
+    }
+
+    private fun archiveActiveSession(context: Context, messages: List<ChatMessage>) {
+        if (messages.isEmpty()) return
+        val normalized = normalizeMessages(messages).takeLast(MAX_MESSAGES_PER_SESSION)
+        val id = ensureActiveSessionId(context)
+        val archived = VanieChatSession(
+            id = id,
+            title = buildChatSessionTitle(normalized),
+            updatedAtMs = System.currentTimeMillis(),
+            messages = normalized
+        )
+        val updatedSessions = (readChatSessions(context).filterNot { it.id == id } + archived)
+            .sortedByDescending { it.updatedAtMs }
+            .take(MAX_CHAT_HISTORY_SESSIONS)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_CHAT_SESSIONS, gson.toJson(updatedSessions))
+            .apply()
+    }
+
+    private fun readChatSessions(context: Context): List<VanieChatSession> {
+        return try {
+            val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(KEY_CHAT_SESSIONS, null) ?: return emptyList()
+            val type = object : TypeToken<List<VanieChatSession>>() {}.type
+            val parsed: List<VanieChatSession>? = gson.fromJson(raw, type)
+            parsed.orEmpty()
+                .filter { it.id.isNotBlank() && it.messages.isNotEmpty() }
+                .map { session ->
+                    session.copy(messages = normalizeMessages(session.messages))
+                }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun ensureActiveSessionId(context: Context): String {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val current = prefs.getString(KEY_ACTIVE_SESSION_ID, null)
+            ?.takeIf { it.isNotBlank() }
+        if (current != null) return current
+        return UUID.randomUUID().toString().also { id ->
+            prefs.edit().putString(KEY_ACTIVE_SESSION_ID, id).apply()
+        }
+    }
+
+    private fun normalizeMessages(messages: List<ChatMessage>): List<ChatMessage> {
+        return messages.map { message ->
+            message.copy(
+                timestampMs = message.timestampMs.takeIf { it > 0L }
+                    ?: resolveLegacyTimestamp(message.timestamp),
+                animateTyping = false
+            )
+        }
+    }
+
+    private fun resolveLegacyTimestamp(timestamp: String): Long {
+        val parsedTime = listOf("HH:mm", "h:mm a")
+            .firstNotNullOfOrNull { pattern ->
+                try {
+                    SimpleDateFormat(pattern, Locale.getDefault()).parse(timestamp)
+                } catch (_: Exception) {
+                    null
+                }
+            }
+        val calendar = Calendar.getInstance()
+        if (parsedTime != null) {
+            val parsedCalendar = Calendar.getInstance().apply { time = parsedTime }
+            calendar.set(Calendar.HOUR_OF_DAY, parsedCalendar.get(Calendar.HOUR_OF_DAY))
+            calendar.set(Calendar.MINUTE, parsedCalendar.get(Calendar.MINUTE))
+            calendar.set(Calendar.SECOND, 0)
+            calendar.set(Calendar.MILLISECOND, 0)
+        }
+        return calendar.timeInMillis
     }
 
     fun timeGreeting(hourOfDay: Int = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)): String {

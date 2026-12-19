@@ -64,6 +64,7 @@ import com.vanie.ai.ui.screens.ChatMessage
 import com.vanie.ai.ui.screens.ChatScreen
 import com.vanie.ai.ui.theme.VANIETheme
 import com.vanie.ai.update.VanieAppUpdater
+import com.vanie.ai.util.VanieChatSession
 import com.vanie.ai.util.VanieChatStorage
 import com.vanie.ai.util.VanieHaptics
 import com.vanie.ai.util.VanieResponseFormatter
@@ -111,6 +112,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     private val aiChatHistory = mutableListOf<ChatHistoryTurn>()
     private val chatMessages = mutableStateListOf<ChatMessage>()
+    private val chatSessionsState = mutableStateListOf<VanieChatSession>()
     private val isThinkingState = mutableStateOf(false)
     private val isVoiceListeningState = mutableStateOf(false)
     private val isContinuousVoiceSessionState = mutableStateOf(false)
@@ -297,6 +299,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             VANIETheme {
                 ChatScreen(
                     messages = chatMessages,
+                    chatSessions = chatSessionsState,
                     isThinking = isThinkingState.value,
                     isVoiceListening = isVoiceListeningState.value,
                     isContinuousVoiceActive = isContinuousVoiceSessionState.value,
@@ -314,11 +317,19 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     customGoogleClientId = customGoogleClientIdState.value,
                     apiTestStatus = apiTestStatusState.value,
                     onSendMessage = { query -> handleUserMessage(query, fromVoice = false) },
+                    onSendReply = { query, message ->
+                        handleUserMessage(query, fromVoice = false, replyContext = message)
+                    },
                     onMicClick = { toggleVoiceInput() },
                     onStopVoiceSession = { stopContinuousVoiceSession() },
                     onStopSpeaking = { stopVanieSpeaking() },
                     onNewChat = { startNewChatSession() },
-                    onClearChat = { clearChatHistory() },
+                    onClearChat = { clearCurrentChat() },
+                    onOpenChatHistory = { refreshChatSessions() },
+                    onOpenChatSession = { sessionId -> openChatSession(sessionId) },
+                    onToggleMessageReaction = { messageId, reaction ->
+                        toggleMessageReaction(messageId, reaction)
+                    },
                     onExportChat = { exportChatHistory() },
                     onSaveProfile = { name, age, city, bio, avatarPath ->
                         saveUserProfile(name, age, city, bio, avatarPath)
@@ -397,12 +408,13 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         val savedMessages = VanieChatStorage.loadMessages(this)
         chatMessages.clear()
         chatMessages.addAll(savedMessages)
+        refreshChatSessions()
         aiChatHistory.clear()
         for (msg in savedMessages.takeLast(12)) {
             aiChatHistory.add(
                 ChatHistoryTurn(
                     role = if (msg.sender == "user") "user" else "assistant",
-                    text = msg.text
+                    text = messageTextForContext(msg)
                 )
             )
         }
@@ -412,16 +424,29 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         return SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
     }
 
-    private fun handleUserMessage(rawQuery: String, fromVoice: Boolean = false) {
+    private fun handleUserMessage(
+        rawQuery: String,
+        fromVoice: Boolean = false,
+        replyContext: ChatMessage? = null
+    ) {
         val query = rawQuery.trim()
         if (query.isEmpty() || isThinkingState.value) return
+        val contextualQuery = replyContext?.let { repliedMessage ->
+            val repliedSpeaker = if (repliedMessage.sender == "user") "the user" else "VANIE"
+            "The user is replying to this message from $repliedSpeaker: " +
+                "\"${repliedMessage.text.take(1200)}\"\n\n" +
+                "Use it as context for the user's reply: $query"
+        } ?: query
 
         mainHandler.removeCallbacks(restartVoiceRunnable)
         chatMessages.add(
             ChatMessage(
                 sender = "user",
                 text = query,
-                timestamp = currentTimeLabel()
+                timestamp = currentTimeLabel(),
+                replyToMessageId = replyContext?.id,
+                replyToText = replyContext?.text,
+                replyToSender = replyContext?.sender
             )
         )
         VanieChatStorage.saveMessages(this, chatMessages)
@@ -491,7 +516,15 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     baseSettings
                 }
                 val hasInternet = onlineApiClient.isNetworkAvailable()
-                val historyCopy = synchronized(aiChatHistory) { aiChatHistory.toList() }
+                val priorHistory = synchronized(aiChatHistory) { aiChatHistory.toList() }
+                val historyCopy = if (replyContext == null) {
+                    priorHistory
+                } else {
+                    priorHistory + ChatHistoryTurn(
+                        role = if (replyContext.sender == "user") "user" else "assistant",
+                        text = replyContext.text
+                    )
+                }
                 val callPhase = VanieCallReceiver.currentCallPhase
                 val callInfoPart = if (callPhase != com.vanie.ai.receiver.CallPhase.IDLE) {
                     "Call ${callPhase.name} (${VanieCallReceiver.lastCallerName ?: "Unknown"})"
@@ -525,7 +558,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     withContext(Dispatchers.Main) {
                         syncAutomationState()
                         synchronized(aiChatHistory) {
-                            aiChatHistory.add(ChatHistoryTurn("user", query))
+                            aiChatHistory.add(ChatHistoryTurn("user", contextualQuery))
                             aiChatHistory.add(ChatHistoryTurn("assistant", cleanStepReply))
                             while (aiChatHistory.size > 12) aiChatHistory.removeAt(0)
                         }
@@ -562,7 +595,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
                 val hasPending = VanieAlarmState.isWaitingForAmPm || telephonyController.hasPendingDraft()
                 val resolution = agentOrchestrator.processQuery(
-                    query = query,
+                    query = contextualQuery,
                     offlineNlp = pyResult,
                     settings = settings,
                     hasInternet = hasInternet,
@@ -612,7 +645,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     }
 
                     synchronized(aiChatHistory) {
-                        aiChatHistory.add(ChatHistoryTurn("user", query))
+                        aiChatHistory.add(ChatHistoryTurn("user", contextualQuery))
                         aiChatHistory.add(ChatHistoryTurn("assistant", finalResponse))
                         while (aiChatHistory.size > 12) {
                             aiChatHistory.removeAt(0)
@@ -672,9 +705,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     }
 
     private fun startNewChatSession() {
+        if (isThinkingState.value) return
+        VanieChatStorage.startNewSession(this, chatMessages.toList())
         chatMessages.clear()
         aiChatHistory.clear()
-        VanieChatStorage.clearMessages(this)
+        refreshChatSessions()
         textToSpeech?.stop()
         if (userProfileState.value.isGoogleLinked) {
             scheduleCloudBackupUpload()
@@ -682,15 +717,70 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         Toast.makeText(this, "Started a new chat", Toast.LENGTH_SHORT).show()
     }
 
-    private fun clearChatHistory() {
+    private fun clearCurrentChat() {
+        if (isThinkingState.value) return
         chatMessages.clear()
         aiChatHistory.clear()
-        VanieChatStorage.clearMessages(this)
+        VanieChatStorage.clearCurrentSession(this)
+        refreshChatSessions()
         textToSpeech?.stop()
         if (userProfileState.value.isGoogleLinked) {
             scheduleCloudBackupUpload()
         }
-        Toast.makeText(this, "Chat history cleared", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Current chat cleared", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun refreshChatSessions() {
+        chatSessionsState.clear()
+        chatSessionsState.addAll(VanieChatStorage.loadChatSessions(this))
+    }
+
+    private fun openChatSession(sessionId: String) {
+        if (isThinkingState.value) {
+            Toast.makeText(this, "Wait for the current response to finish", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val restoredMessages = VanieChatStorage.openChatSession(
+            context = this,
+            sessionId = sessionId,
+            currentMessages = chatMessages.toList()
+        )
+        if (restoredMessages == null) {
+            refreshChatSessions()
+            Toast.makeText(this, "This chat is no longer available", Toast.LENGTH_SHORT).show()
+            return
+        }
+        chatMessages.clear()
+        chatMessages.addAll(restoredMessages)
+        synchronized(aiChatHistory) {
+            aiChatHistory.clear()
+            restoredMessages.takeLast(12).forEach { message ->
+                aiChatHistory.add(
+                    ChatHistoryTurn(
+                        role = if (message.sender == "user") "user" else "assistant",
+                        text = messageTextForContext(message)
+                    )
+                )
+            }
+        }
+        refreshChatSessions()
+        textToSpeech?.stop()
+    }
+
+    private fun messageTextForContext(message: ChatMessage): String {
+        val quotedText = message.replyToText?.takeIf { it.isNotBlank() } ?: return message.text
+        val speaker = if (message.replyToSender == "user") "the user" else "VANIE"
+        return "Replying to $speaker: \"$quotedText\"\n${message.text}"
+    }
+
+    private fun toggleMessageReaction(messageId: String, reaction: String) {
+        val index = chatMessages.indexOfFirst { it.id == messageId }
+        if (index < 0) return
+        val current = chatMessages[index]
+        chatMessages[index] = current.copy(
+            reaction = reaction.takeUnless { current.reaction == it }
+        )
+        VanieChatStorage.saveMessages(this, chatMessages)
     }
 
     private fun exportChatHistory() {
