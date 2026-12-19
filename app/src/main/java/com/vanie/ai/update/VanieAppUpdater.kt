@@ -47,7 +47,7 @@ import kotlin.math.roundToInt
 
 /**
  * In-app APK updater for https://github.com/AyushHarinkhede/VANIE
- * targeting app/build/outputs/apk/debug/app-debug.apk on main:
+ * targeting VANIE.apk on main, with the old debug APK path as a migration fallback:
  * - Multi-source GitHub resolution (Commits-by-path REST API + rate-limit-free Atom feed + immutable commit-SHA raw CDN)
  * - Cryptographic Git Blob SHA-1 & APK cert verification (detects same-version rebuilds accurately)
  * - Chunked HTTP Range resume across retries/pauses with live transfer speed (MB/s) & ETA
@@ -2121,7 +2121,7 @@ class VanieAppUpdater(
         private const val APK_REPO_PATH = "VANIE.apk"
         private const val APK_ROOT_FALLBACK = "app/build/outputs/apk/debug/app-debug.apk"
         private const val GRADLE_FILE_PATH = "app/build.gradle.kts"
-        private const val APK_FILE_NAME = "VANIE-update.apk"
+        private const val APK_FILE_NAME = "VANIE.apk"
         private const val TEMP_PART_NAME = "VANIE-update.apk.part"
         private const val TEMP_META_NAME = "VANIE-update.apk.meta"
         private const val MIN_APK_BYTES = 1_000_000L
