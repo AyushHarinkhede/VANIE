@@ -9,23 +9,15 @@ Thumbs.db
 .vscode/*
 !.vscode/launch.json
 
-# Build outputs (keep debug APK & root VANIE.apk tracked for in-app GitHub updates)
-/build
-/app/build/*
-!/app/build/outputs/
-/app/build/outputs/*
-!/app/build/outputs/apk/
-/app/build/outputs/apk/*
-!/app/build/outputs/apk/debug/
-/app/build/outputs/apk/debug/*
-!/app/build/outputs/apk/debug/app-debug.apk
+# Build outputs (only the current root APK is kept as a migration fallback)
+/build/
+/app/build/
 /captures
 .externalNativeBuild
 .cxx
 
 # Packages & Diagnostics
 *.apk
-!/app/build/outputs/apk/debug/app-debug.apk
 !/VANIE.apk
 *.aab
 *.hprof

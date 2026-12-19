@@ -6,13 +6,15 @@ VANIE combines on-device command handling and speech tools with optional online 
 
 [![Android](https://img.shields.io/badge/Platform-Android-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://developer.android.com/)
 [![Kotlin](https://img.shields.io/badge/Kotlin-1.9.24-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](https://kotlinlang.org/)
+[![Android CI](https://github.com/AyushHarinkhede/VANIE/actions/workflows/android-ci.yml/badge.svg?branch=main)](https://github.com/AyushHarinkhede/VANIE/actions/workflows/android-ci.yml)
+[![Latest Release](https://img.shields.io/github/v/release/AyushHarinkhede/VANIE?display_name=tag)](https://github.com/AyushHarinkhede/VANIE/releases)
 [![License](https://img.shields.io/github/license/AyushHarinkhede/VANIE?style=for-the-badge)](LICENSE)
 [![Stars](https://img.shields.io/github/stars/AyushHarinkhede/VANIE?style=for-the-badge&logo=github)](https://github.com/AyushHarinkhede/VANIE/stargazers)
 
 ## Download and install
 
-**[Download the latest VANIE APK](https://github.com/AyushHarinkhede/VANIE/raw/refs/heads/main/VANIE.apk)**
-Current build: **3.7.6 (version code 16)**.
+**[Download the current VANIE APK](https://github.com/AyushHarinkhede/VANIE/raw/refs/heads/main/VANIE.apk)**
+Current build: **3.7.7 (version code 17)**. Tagged, versioned APKs and checksums are published in [GitHub Releases](https://github.com/AyushHarinkhede/VANIE/releases) when the release signing secrets are configured.
 
 1. Download `VANIE.apk` on your Android device.
 2. Open it and follow Android's install prompt. If asked, allow your browser or file manager to install apps.
@@ -20,6 +22,14 @@ Current build: **3.7.6 (version code 16)**.
 4. To control other apps, open VANIE's **Controls** menu and follow the two Accessibility setup steps. Android requires you to approve this sensitive access manually; VANIE cannot enable it for you.
 
 VANIE's screen-control service can read visible screen content and perform requested taps, typing, or scrolling while enabled. Review Android's permission prompts and only enable features you want to use.
+
+When a versioned release is available, download `VANIE.apk` and `SHA256SUMS.txt` from the same [GitHub Release](https://github.com/AyushHarinkhede/VANIE/releases). On Windows, verify the download with:
+
+```powershell
+Get-FileHash .\VANIE.apk -Algorithm SHA256
+```
+
+Compare the displayed hash with the `VANIE.apk` entry in `SHA256SUMS.txt`. The in-app updater also checks the APK package/version, signing certificate, and GitHub blob hash before installation.
 
 ## What VANIE can do
 
@@ -80,14 +90,19 @@ The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 
 ## Publishing an app update
 
-The in-app updater checks the latest APK committed to the default branch. For an update to become available:
+The in-app updater checks the current APK on `main` and the latest GitHub Release. It verifies the APK's application ID, version, signing certificate, and GitHub blob hash. To publish an update:
 
 1. Increase `versionCode` and update `versionName` in `app/build.gradle.kts`.
-2. Build the APK with the **same signing key** used for the currently distributed build; Android will reject updates signed with a different key.
-3. Copy the new APK to both tracked paths: `app/build/outputs/apk/debug/app-debug.apk` and `VANIE.apk`.
-4. Commit and push the source and APK files to `main`.
+2. Build and verify the APK with the **same signing key** used for currently distributed builds; Android rejects updates signed by a different key.
+3. Update the tracked root `VANIE.apk` fallback. Do not commit generated files under `app/build/`.
+4. Push source and the fallback APK to `main` so existing updater clients can discover the update.
+5. Push a tag matching the version name (for example, `v3.7.7`) from a commit on `main`. The release workflow attaches a signed `VANIE.apk` and `SHA256SUMS.txt`.
 
-The README download link points to the root `VANIE.apk`. GitHub stores APKs as binary downloads, so it will not render their contents as a source file preview.
+The release workflow requires the existing signing key in GitHub Actions secrets. See [CONTRIBUTING.md](CONTRIBUTING.md#publishing-a-compatible-android-release) before creating a release tag. APK files are binary downloads and do not render as source previews on GitHub.
+
+## Contributing credit
+
+VANIE welcomes community contributions. Pair work should be credited with GitHub's `Co-authored-by:` commit trailer; see [CONTRIBUTING.md](CONTRIBUTING.md#authorship-and-commit-messages) for the repository convention.
 
 ## Contributing
 
@@ -97,9 +112,10 @@ Issues and pull requests are welcome:
 2. Fork the repository and create a focused branch.
 3. Make the smallest relevant change and add tests for new behavior.
 4. Run `:app:testDebugUnitTest` and `:app:assembleDebug`.
-5. Open a pull request using the repository template and describe the user impact.
+5. Open a pull request targeting `main` using the repository template and describe the user impact.
 
 Please do not commit API keys, signing keys, local configuration, or personal data. Accessibility and background microphone behavior must remain opt-in and clearly disclosed.
+For architecture notes, the updater/release FAQ, and review expectations, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Project layout
 
@@ -109,7 +125,9 @@ Please do not commit API keys, signing keys, local configuration, or personal da
 | `app/src/main/python/` | Embedded Python components |
 | `app/src/main/res/xml/accessibility_service_config.xml` | Accessibility service declaration |
 | `app/build.gradle.kts` | Android SDK, app version, and dependencies |
-| `VANIE.apk` | Downloadable APK |
+| `.github/workflows/android-ci.yml` | Main-branch and pull-request validation |
+| `.github/workflows/android-release.yml` | Signed, version-tagged APK releases |
+| `VANIE.apk` | Current APK fallback used by the in-app updater |
 
 ## License
 

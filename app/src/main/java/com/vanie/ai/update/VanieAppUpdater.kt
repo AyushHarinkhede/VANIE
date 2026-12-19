@@ -1058,7 +1058,7 @@ class VanieAppUpdater(
     }
 
     private fun resolveRemotePackageSource(): ResolvedPackageSource? {
-        // Phase 1: Discover latest commit touching app-debug.apk (REST API + rate-limit-free Atom fallback) + optional releases
+        // Phase 1: Discover the latest main-branch APK (REST API + Atom fallback) and optional releases.
         var pathCommit = RemoteApkCommitInfo()
         var branchSha = ""
         var releaseCandidate: ResolvedPackageSource? = null
@@ -1073,7 +1073,7 @@ class VanieAppUpdater(
         }
         thread(name = "VanieMainCommit", isDaemon = true) {
             try {
-                branchSha = fetchLatestDefaultOrMainSha()
+                branchSha = fetchLatestMainSha()
             } finally {
                 latch1.countDown()
             }
@@ -1154,13 +1154,13 @@ class VanieAppUpdater(
             meta.versionName.isNotBlank() &&
             compareVersionNames(bestRelease.versionName, meta.versionName) == 0
 
-        if (bestRelease != null && (probedUrl == null || releaseHasHigherSemver)) {
+        if (bestRelease != null && (probedUrl == null || releaseHasHigherSemver || releaseMatchesRepoSemver)) {
             val effectiveReleaseVerCode = if (releaseMatchesRepoSemver && meta.versionCode > 0L) meta.versionCode else 0L
             return bestRelease.copy(
                 versionName = bestRelease.versionName.ifBlank { meta.versionName },
                 versionCode = effectiveReleaseVerCode,
-                commitSha = if (releaseMatchesRepoSemver) resolvedCommitSha else "",
-                blobSha = if (releaseMatchesRepoSemver) blobSha else "",
+                commitSha = "",
+                blobSha = "",
                 releaseNotes = bestRelease.releaseNotes.ifBlank { cleanNotes },
                 updatedAtLabel = formattedDate
             )
@@ -1194,23 +1194,14 @@ class VanieAppUpdater(
             list.add("$RAW_HOST/$REPO_OWNER/$REPO_NAME/$sha/$APK_ROOT_FALLBACK")
         }
         list.add("$RAW_HOST/$REPO_OWNER/$REPO_NAME/main/$APK_REPO_PATH")
-        list.add("$RAW_HOST/$REPO_OWNER/$REPO_NAME/master/$APK_REPO_PATH")
         list.add("$WEB_HOST/$REPO_OWNER/$REPO_NAME/raw/main/$APK_REPO_PATH")
-        list.add("$WEB_HOST/$REPO_OWNER/$REPO_NAME/raw/master/$APK_REPO_PATH")
         list.add("$RAW_HOST/$REPO_OWNER/$REPO_NAME/main/$APK_ROOT_FALLBACK")
         list.add("$WEB_HOST/$REPO_OWNER/$REPO_NAME/releases/latest/download/$APK_FILE_NAME")
         return list
     }
 
     private fun fetchLatestApkCommit(): RemoteApkCommitInfo? {
-        var best: RemoteApkCommitInfo? = null
-        for (branch in listOf("main", "master")) {
-            val candidate = fetchLatestApkCommitOnBranch(branch) ?: continue
-            if (best == null || candidate.commitDateIso > best.commitDateIso) {
-                best = candidate
-            }
-        }
-        return best
+        return fetchLatestApkCommitOnBranch("main")
     }
 
     private fun fetchLatestApkCommitOnBranch(branch: String): RemoteApkCommitInfo? {
@@ -1244,16 +1235,13 @@ class VanieAppUpdater(
 
     private fun fetchLatestApkCommitFromAtom(): RemoteApkCommitInfo? {
         val pathFeedUrls = listOf(
-            "$WEB_HOST/$REPO_OWNER/$REPO_NAME/commits/master/$APK_REPO_PATH.atom",
             "$WEB_HOST/$REPO_OWNER/$REPO_NAME/commits/main/$APK_REPO_PATH.atom",
-            "$WEB_HOST/$REPO_OWNER/$REPO_NAME/commits/master/$APK_ROOT_FALLBACK.atom",
             "$WEB_HOST/$REPO_OWNER/$REPO_NAME/commits/main/$APK_ROOT_FALLBACK.atom"
         )
         var best = findLatestAtomCommit(pathFeedUrls)
         if (best != null) return best
 
         val branchFeedUrls = listOf(
-            "$WEB_HOST/$REPO_OWNER/$REPO_NAME/commits/master.atom",
             "$WEB_HOST/$REPO_OWNER/$REPO_NAME/commits/main.atom"
         )
         best = findLatestAtomCommit(branchFeedUrls)
@@ -1285,7 +1273,7 @@ class VanieAppUpdater(
     private fun fetchLatestReleaseSource(): ResolvedPackageSource? {
         return try {
             val conn = openConnectionWithRedirects(
-                "$API_HOST/repos/$REPO_OWNER/$REPO_NAME/releases/latest",
+                appendCacheBuster("$API_HOST/repos/$REPO_OWNER/$REPO_NAME/releases/latest"),
                 "GET",
                 accept = "application/vnd.github+json",
                 timeoutMs = 7000
@@ -1323,40 +1311,29 @@ class VanieAppUpdater(
         }
     }
 
-    private fun fetchLatestDefaultOrMainSha(): String {
-        var bestSha = ""
-        var bestDate = ""
-        for (branch in listOf("master", "main")) {
+    private fun fetchLatestMainSha(): String {
+        return try {
+            val conn = openConnectionWithRedirects(
+                appendCacheBuster("$API_HOST/repos/$REPO_OWNER/$REPO_NAME/commits/main?per_page=1"),
+                "GET",
+                accept = "application/vnd.github+json",
+                timeoutMs = 7000
+            )
             try {
-                val conn = openConnectionWithRedirects(
-                    appendCacheBuster("$API_HOST/repos/$REPO_OWNER/$REPO_NAME/commits/$branch?per_page=1"),
-                    "GET",
-                    accept = "application/vnd.github+json",
-                    timeoutMs = 7000
-                )
-                try {
-                    if (conn.responseCode in 200..299) {
-                        val body = conn.inputStream.bufferedReader().use { it.readText() }
-                        val root = JsonParser.parseString(body).asJsonObject
-                        val sha = root.get("sha")?.takeIf { !it.isJsonNull }?.asString?.trim().orEmpty()
-                        val date = root.getAsJsonObject("commit")?.getAsJsonObject("committer")
-                            ?.get("date")?.takeIf { !it.isJsonNull }?.asString?.trim().orEmpty()
-                        if (sha.isNotBlank() && (bestSha.isBlank() || date > bestDate)) {
-                            bestSha = sha
-                            bestDate = date
-                        }
-                    }
-                } finally {
-                    conn.disconnect()
-                }
-            } catch (_: Exception) {
+                if (conn.responseCode !in 200..299) return ""
+                val body = conn.inputStream.bufferedReader().use { it.readText() }
+                JsonParser.parseString(body).asJsonObject
+                    .get("sha")?.takeIf { !it.isJsonNull }?.asString?.trim().orEmpty()
+            } finally {
+                conn.disconnect()
             }
+        } catch (_: Exception) {
+            ""
         }
-        return bestSha
     }
 
     private fun fetchRemoteGradleMetadata(sha: String): RemoteVersionInfo {
-        val refs = if (sha.isNotBlank()) listOf(sha) else listOf("master", "main")
+        val refs = if (sha.isNotBlank()) listOf(sha) else listOf("main")
         for (ref in refs) {
             val url = "$RAW_HOST/$REPO_OWNER/$REPO_NAME/$ref/$GRADLE_FILE_PATH"
             try {
@@ -1418,7 +1395,7 @@ class VanieAppUpdater(
             }
         }
 
-        val refs = if (sha.isNotBlank()) listOf(sha) else listOf("master", "main")
+        val refs = if (sha.isNotBlank()) listOf(sha) else listOf("main")
         for (ref in refs) {
             for (path in listOf(APK_REPO_PATH, APK_ROOT_FALLBACK)) {
                 try {
@@ -2141,8 +2118,8 @@ class VanieAppUpdater(
 
         private const val REPO_OWNER = "AyushHarinkhede"
         private const val REPO_NAME = "VANIE"
-        private const val APK_REPO_PATH = "app/build/outputs/apk/debug/app-debug.apk"
-        private const val APK_ROOT_FALLBACK = "VANIE.apk"
+        private const val APK_REPO_PATH = "VANIE.apk"
+        private const val APK_ROOT_FALLBACK = "app/build/outputs/apk/debug/app-debug.apk"
         private const val GRADLE_FILE_PATH = "app/build.gradle.kts"
         private const val APK_FILE_NAME = "VANIE-update.apk"
         private const val TEMP_PART_NAME = "VANIE-update.apk.part"
