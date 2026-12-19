@@ -1,4 +1,6 @@
 @echo off
+setlocal
+cd /d "%~dp0"
 title VANIE AI Backend Server
 color 0A
 echo.
@@ -6,34 +8,68 @@ echo ========================================
 echo    VANIE AI Backend Server Startup
 echo ========================================
 echo.
-
 echo [1/5] Checking Python installation...
-python --version >nul 2>&1
-if errorlevel 1 (
-    echo ERROR: Python not found! Please install Python first.
-    echo Download from: https://www.python.org/downloads/
+set "PYTHON_CMD="
+py -3.11 --version >nul 2>&1
+if not errorlevel 1 set "PYTHON_CMD=py -3.11"
+
+if not defined PYTHON_CMD (
+    py -3 --version >nul 2>&1
+    if not errorlevel 1 set "PYTHON_CMD=py -3"
+)
+
+if not defined PYTHON_CMD (
+    python --version >nul 2>&1
+    if not errorlevel 1 set "PYTHON_CMD=python"
+)
+
+if not defined PYTHON_CMD (
+    python3 --version >nul 2>&1
+    if not errorlevel 1 set "PYTHON_CMD=python3"
+)
+
+if not defined PYTHON_CMD (
+    echo ERROR: No usable Python 3 interpreter was found.
+    echo Install Python 3.11 from https://www.python.org/downloads/
+    echo During setup, enable "Add python.exe to PATH", then restart this window.
+    echo If Python is already installed, make sure the Python Launcher is available.
     pause
     exit /b 1
-) else (
-    echo ✓ Python is installed
+)
+echo Using Python: %PYTHON_CMD%
+%PYTHON_CMD% --version
+
+if not exist "VANIE.py" (
+    echo ERROR: VANIE.py file not found in %CD%.
+    pause
+    exit /b 1
 )
 
 echo.
 echo [2/5] Installing required packages...
-pip show flask >nul 2>&1
-if errorlevel 1 (
-    echo Installing Flask...
-    pip install flask
-) else (
-    echo ✓ Flask is already installed
+if not exist "requirements.txt" (
+    echo ERROR: requirements.txt file not found in %CD%.
+    pause
+    exit /b 1
 )
 
-pip show flask-cors >nul 2>&1
+if not exist "venv\Scripts\python.exe" (
+    echo Creating a local Python environment...
+    %PYTHON_CMD% -m venv venv
+    if errorlevel 1 (
+        echo ERROR: Failed to create the Python environment.
+        pause
+        exit /b 1
+    )
+)
+
+set "VANIE_PYTHON=venv\Scripts\python.exe"
+echo Installing project requirements...
+"%VANIE_PYTHON%" -m pip install -r requirements.txt
 if errorlevel 1 (
-    echo Installing Flask-CORS...
-    pip install flask-cors
-) else (
-    echo ✓ Flask-CORS is already installed
+    echo ERROR: Failed to install project requirements.
+    pause
+    exit /b 1
 )
 
 echo.
@@ -48,14 +84,7 @@ if not errorlevel 1 (
 
 echo.
 echo [4/5] Checking VANIE.py file...
-if not exist "VANIE.py" (
-    echo ERROR: VANIE.py file not found!
-    echo Please make sure VANIE.py is in the same directory.
-    pause
-    exit /b 1
-) else (
-    echo ✓ VANIE.py file found
-)
+echo VANIE.py found.
 
 echo.
 echo [5/5] Starting VANIE AI Backend Server...
@@ -68,18 +97,19 @@ echo Press Ctrl+C to stop the server
 echo ========================================
 echo.
 
-python VANIE.py
+"%VANIE_PYTHON%" VANIE.py
 
 if errorlevel 1 (
     echo.
     echo ERROR: Server failed to start!
     echo.
     echo Troubleshooting steps:
-    echo 1. Make sure Python is installed correctly
+    echo 1. Confirm the selected Python interpreter works
     echo 2. Check if all required packages are installed
     echo 3. Verify VANIE.py file is not corrupted
-    echo 4. Try running: python -m flask run --host=0.0.0.0 --port=5000
+    echo 4. Try running: "%VANIE_PYTHON%" VANIE.py
     echo.
 )
 
 pause
+endlocal
