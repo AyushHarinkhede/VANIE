@@ -19,9 +19,8 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
-
-      - name: Install Android build tools
-        run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
+        with:
+          packages: "platform-tools platforms;android-34 build-tools;34.0.0"
 
       - name: Verify tag, APK metadata, and signing certificate
         shell: bash
