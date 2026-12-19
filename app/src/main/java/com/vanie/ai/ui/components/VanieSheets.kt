@@ -10,18 +10,17 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandIn
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,9 +34,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -85,7 +84,6 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -96,13 +94,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.text.KeyboardOptions
@@ -127,37 +125,42 @@ import com.vanie.ai.update.VanieAppUpdater
 import com.vanie.ai.util.VanieChatStorage
 import com.vanie.ai.util.VanieHaptics
 import com.vanie.ai.util.VanieUserProfile
-import kotlin.math.roundToInt
 
-private val MatteSheetCardBg = Color(0xFF0E1220).copy(alpha = 0.76f)
-private val MatteSheetCardBorder = Color.White.copy(alpha = 0.085f)
+private val MatteSheetCardBg = Color.White.copy(alpha = 0.05f)
+private val MatteSheetCardBorder = Color.White.copy(alpha = 0.14f)
 
 /**
- * Animated bottom pop-up Liquid Glass hover card overlay with scrim blur/dim,
- * bottom-up spring entrance & exit, drag-to-dismiss handle, and back-press support.
+ * A full-screen liquid-glass surface that expands from its launch control.
  */
 @Composable
-fun LiquidGlassHoverSheet(
+fun LiquidGlassExpansionSheet(
     visible: Boolean,
     onDismiss: () -> Unit,
+    expansionAlignment: Alignment = Alignment.TopEnd,
     content: @Composable ColumnScope.() -> Unit
 ) {
     BackHandler(enabled = visible) {
         onDismiss()
     }
 
-    var dragOffsetPx by remember(visible) { mutableFloatStateOf(0f) }
+    val density = LocalDensity.current
+    val launcherSizePx = with(density) { 58.dp.roundToPx() }
+    val transformOrigin = when (expansionAlignment) {
+        Alignment.TopStart -> TransformOrigin(0f, 0f)
+        Alignment.TopEnd -> TransformOrigin(1f, 0f)
+        else -> TransformOrigin(0.5f, 0f)
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         AnimatedVisibility(
             visible = visible,
-            enter = fadeIn(tween(220)),
-            exit = fadeOut(tween(190))
+            enter = fadeIn(tween(90)),
+            exit = fadeOut(tween(120))
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0xFF010207).copy(alpha = 0.74f))
+                    .background(Color.Transparent)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -168,94 +171,66 @@ fun LiquidGlassHoverSheet(
 
         AnimatedVisibility(
             visible = visible,
-            modifier = Modifier.align(Alignment.BottomCenter),
-            enter = slideInVertically(
-                initialOffsetY = { (it * 0.72f).toInt().coerceAtLeast(220) },
-                animationSpec = spring(dampingRatio = 0.80f, stiffness = 360f)
-            ) + fadeIn(tween(220)) + scaleIn(
-                initialScale = 0.94f,
-                transformOrigin = TransformOrigin(0.5f, 1f),
-                animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f)
+            modifier = Modifier.fillMaxSize(),
+            enter = expandIn(
+                expandFrom = expansionAlignment,
+                initialSize = { targetSize ->
+                    IntSize(
+                        launcherSizePx.coerceAtMost(targetSize.width),
+                        launcherSizePx.coerceAtMost(targetSize.height)
+                    )
+                },
+                animationSpec = spring(dampingRatio = 0.70f, stiffness = 390f)
+            ) + fadeIn(tween(110)) + scaleIn(
+                initialScale = 0.92f,
+                transformOrigin = transformOrigin,
+                animationSpec = spring(dampingRatio = 0.72f, stiffness = 410f)
             ),
-            exit = slideOutVertically(
-                targetOffsetY = { (it * 0.82f).toInt().coerceAtLeast(240) },
-                animationSpec = tween(200, easing = FastOutSlowInEasing)
-            ) + fadeOut(tween(180)) + scaleOut(
-                targetScale = 0.95f,
-                transformOrigin = TransformOrigin(0.5f, 1f),
-                animationSpec = tween(180)
+            exit = shrinkOut(
+                shrinkTowards = expansionAlignment,
+                targetSize = { targetSize ->
+                    IntSize(
+                        launcherSizePx.coerceAtMost(targetSize.width),
+                        launcherSizePx.coerceAtMost(targetSize.height)
+                    )
+                },
+                animationSpec = spring(dampingRatio = 0.88f, stiffness = 470f)
+            ) + fadeOut(tween(120)) + scaleOut(
+                targetScale = 0.92f,
+                transformOrigin = transformOrigin,
+                animationSpec = tween(170, easing = FastOutSlowInEasing)
             )
         ) {
             LiquidGlassContainer(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp)
+                    .fillMaxSize()
+                    .statusBarsPadding()
                     .imePadding()
                     .navigationBarsPadding()
-                    .padding(bottom = 8.dp)
-                    .offset { IntOffset(0, dragOffsetPx.roundToInt().coerceAtLeast(0)) }
+                    .padding(8.dp)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                         onClick = {}
                     ),
-                shape = RoundedCornerShape(30.dp),
-                topTint = Color(0xFF0B0E1A).copy(alpha = 0.94f),
-                bottomTint = Color(0xFF03040A).copy(alpha = 0.98f),
-                glowTint = Color.Transparent,
-                glowSecondaryTint = Color.Transparent,
-                borderStart = Color.White.copy(alpha = 0.13f),
-                borderMid = Color.White.copy(alpha = 0.08f),
-                borderEnd = Color.White.copy(alpha = 0.05f),
-                blurRadius = 22.dp,
-                showTopSheen = false
+                shape = RoundedCornerShape(32.dp),
+                topTint = Color(0xFF0B0E1A).copy(alpha = 0.82f),
+                bottomTint = Color(0xFF03040A).copy(alpha = 0.90f),
+                glowTint = VanieNeonViolet.copy(alpha = 0.12f),
+                glowSecondaryTint = VaniePeriwinkleStart.copy(alpha = 0.10f),
+                borderStart = Color.White.copy(alpha = 0.27f),
+                borderMid = VaniePeriwinkleStart.copy(alpha = 0.20f),
+                borderEnd = Color.White.copy(alpha = 0.10f),
+                blurRadius = 20.dp
             ) {
                 Column(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 640.dp)
-                        .padding(bottom = 14.dp)
-                ) {
-                    // Liquid Glass Drag Handle
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .pointerInput(Unit) {
-                                detectVerticalDragGestures(
-                                    onDragEnd = {
-                                        if (dragOffsetPx > 140f) {
-                                            onDismiss()
-                                        }
-                                        dragOffsetPx = 0f
-                                    },
-                                    onDragCancel = { dragOffsetPx = 0f }
-                                ) { _, dragAmount ->
-                                    if (dragOffsetPx + dragAmount >= 0f) {
-                                        dragOffsetPx += dragAmount
-                                    }
-                                }
-                            }
-                            .padding(top = 10.dp, bottom = 8.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .width(42.dp)
-                                .height(4.dp)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(Color.White.copy(alpha = 0.34f))
-                        )
-                    }
-
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 18.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                        content = content
-                    )
-                }
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 18.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    content = content
+                )
             }
         }
     }
@@ -801,9 +776,10 @@ fun VanieUserProfileSheet(
         }
     }
 
-    LiquidGlassHoverSheet(
+    LiquidGlassExpansionSheet(
         visible = visible,
-        onDismiss = onDismiss
+        onDismiss = onDismiss,
+        expansionAlignment = Alignment.TopStart
     ) {
         // Sheet Header Title + Close
         Row(
@@ -862,101 +838,103 @@ fun VanieUserProfileSheet(
         }
 
         // Profile Identity & Photo Selector Card
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(22.dp))
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color(0xFF131932).copy(alpha = 0.90f),
-                            Color(0xFF0A0D1C).copy(alpha = 0.94f)
-                        )
-                    )
-                )
-                .border(1.dp, VaniePeriwinkleStart.copy(alpha = 0.24f), RoundedCornerShape(22.dp))
-                .padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically
+        LiquidGlassContainer(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(22.dp),
+            topTint = Color(0xFF131932).copy(alpha = 0.72f),
+            bottomTint = Color(0xFF0A0D1C).copy(alpha = 0.84f),
+            glowTint = VaniePeriwinkleStart.copy(alpha = 0.12f),
+            borderStart = Color.White.copy(alpha = 0.28f),
+            borderMid = VaniePeriwinkleStart.copy(alpha = 0.22f),
+            borderEnd = Color.White.copy(alpha = 0.10f),
+            blurRadius = 16.dp
         ) {
-            Box(
-                modifier = Modifier.clickable { imagePickerLauncher.launch("image/*") },
-                contentAlignment = Alignment.Center
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                VanieAvatarGraphic(
-                    avatarPath = avatarPathInput,
-                    avatarSize = 64.dp,
-                    independentLogoSize = 64.dp,
-                    pulseGlow = true
-                )
                 Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .size(22.dp)
-                        .clip(CircleShape)
-                        .background(
-                            Brush.horizontalGradient(
-                                colors = listOf(VanieMicBlueStart, VanieVioletCore)
-                            )
-                        )
-                        .border(1.dp, Color.White.copy(alpha = 0.65f), CircleShape),
+                    modifier = Modifier.clickable { imagePickerLauncher.launch("image/*") },
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PhotoCamera,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(12.dp)
+                    VanieAvatarGraphic(
+                        avatarPath = avatarPathInput,
+                        avatarSize = 64.dp,
+                        independentLogoSize = 64.dp,
+                        pulseGlow = true
                     )
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.horizontalGradient(
+                                    colors = listOf(VanieMicBlueStart, VanieVioletCore)
+                                )
+                            )
+                            .border(1.dp, Color.White.copy(alpha = 0.65f), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PhotoCamera,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(12.dp)
+                        )
+                    }
                 }
-            }
-            Spacer(modifier = Modifier.width(14.dp))
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Column {
-                    Text(
-                        text = nameInput.trim().ifBlank { "Friend" },
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = cityInput.trim().ifBlank { "Tap avatar to upload photo" },
-                        fontSize = 11.sp,
-                        color = VanieTextMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                Spacer(modifier = Modifier.width(14.dp))
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Column {
+                        Text(
+                            text = nameInput.trim().ifBlank { "Friend" },
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = cityInput.trim().ifBlank { "Tap avatar to upload photo" },
+                            fontSize = 11.sp,
+                            color = VanieTextMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ControlActionPill(
-                        modifier = Modifier.weight(1f),
-                        icon = Icons.Rounded.PhotoCamera,
-                        label = if (avatarPathInput.isBlank()) "Add Photo" else "Change",
-                        enabled = true,
-                        accent = VaniePeriwinkleStart,
-                        onClick = {
-                            VanieHaptics.performClick(context)
-                            imagePickerLauncher.launch("image/*")
-                        }
-                    )
-                    if (avatarPathInput.isNotBlank()) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ControlActionPill(
-                            modifier = Modifier.weight(0.85f),
-                            icon = Icons.Rounded.DeleteOutline,
-                            label = "Remove",
+                            modifier = Modifier.weight(1f),
+                            icon = Icons.Rounded.PhotoCamera,
+                            label = if (avatarPathInput.isBlank()) "Add Photo" else "Change",
                             enabled = true,
-                            accent = Color(0xFFF87171),
+                            accent = VaniePeriwinkleStart,
                             onClick = {
                                 VanieHaptics.performClick(context)
-                                VanieChatStorage.deleteProfileAvatar(context, avatarPathInput)
-                                avatarPathInput = ""
+                                imagePickerLauncher.launch("image/*")
                             }
                         )
+                        if (avatarPathInput.isNotBlank()) {
+                            ControlActionPill(
+                                modifier = Modifier.weight(0.85f),
+                                icon = Icons.Rounded.DeleteOutline,
+                                label = "Remove",
+                                enabled = true,
+                                accent = Color(0xFFF87171),
+                                onClick = {
+                                    VanieHaptics.performClick(context)
+                                    VanieChatStorage.deleteProfileAvatar(context, avatarPathInput)
+                                    avatarPathInput = ""
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -1139,90 +1117,124 @@ fun VanieChatControlsSheet(
         else -> selectedProvider.displayName
     }
 
-    LiquidGlassHoverSheet(
+    LiquidGlassExpansionSheet(
         visible = visible,
-        onDismiss = onDismiss
+        onDismiss = onDismiss,
+        expansionAlignment = Alignment.TopEnd
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(VanieVioletCore.copy(alpha = 0.32f))
+                        .border(1.dp, VaniePeriwinkleStart.copy(alpha = 0.28f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SettingsSuggest,
+                        contentDescription = null,
+                        tint = VanieLavenderBeam,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(11.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        text = "Menu",
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                    Text(
+                        text = "Personalize how VANIE works",
+                        fontSize = 11.sp,
+                        color = VanieTextMuted
+                    )
+                }
+            }
+            IconButton(
+                onClick = onDismiss,
                 modifier = Modifier
-                    .size(36.dp)
+                    .size(32.dp)
                     .clip(CircleShape)
-                    .background(VanieVioletCore.copy(alpha = 0.32f))
-                    .border(1.dp, VaniePeriwinkleStart.copy(alpha = 0.28f), CircleShape),
-                contentAlignment = Alignment.Center
+                    .background(Color.White.copy(alpha = 0.06f))
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.SettingsSuggest,
-                    contentDescription = null,
-                    tint = VanieLavenderBeam,
-                    modifier = Modifier.size(19.dp)
-                )
-            }
-            Spacer(modifier = Modifier.width(11.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(
-                    text = "Menu",
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
-                Text(
-                    text = "Personalize how VANIE works",
-                    fontSize = 11.sp,
-                    color = VanieTextMuted
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Close",
+                    tint = VanieTextMuted,
+                    modifier = Modifier.size(16.dp)
                 )
             }
         }
 
         // 1. User Profile Info Card
-        Row(
+        LiquidGlassContainer(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(22.dp))
-                .background(MatteSheetCardBg)
-                .border(1.dp, MatteSheetCardBorder, RoundedCornerShape(22.dp))
                 .clickable {
                     VanieHaptics.performClick(context)
                     onDismiss()
                     onOpenProfile()
-                }
-                .padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically
+                },
+            shape = RoundedCornerShape(22.dp),
+            topTint = Color(0xFF151B30).copy(alpha = 0.72f),
+            bottomTint = Color(0xFF080B17).copy(alpha = 0.84f),
+            glowTint = VaniePeriwinkleStart.copy(alpha = 0.10f),
+            borderStart = Color.White.copy(alpha = 0.24f),
+            borderMid = VaniePeriwinkleStart.copy(alpha = 0.16f),
+            borderEnd = Color.White.copy(alpha = 0.08f),
+            blurRadius = 16.dp
         ) {
-            VanieAvatarGraphic(
-                avatarPath = profile.avatarPath,
-                avatarSize = 46.dp,
-                independentLogoSize = 46.dp,
-                pulseGlow = false
-            )
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = profile.name.ifBlank { "Friend" },
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                VanieAvatarGraphic(
+                    avatarPath = profile.avatarPath,
+                    avatarSize = 46.dp,
+                    independentLogoSize = 46.dp,
+                    pulseGlow = false
                 )
-                val sub = listOfNotNull(
-                    profile.age?.let { "Age $it" },
-                    profile.city.takeIf { it.isNotBlank() },
-                    profile.bio.takeIf { it.isNotBlank() }
-                ).joinToString(" • ").ifBlank { "Tap to edit profile & photo" }
-                Text(
-                    text = sub,
-                    fontSize = 12.sp,
-                    color = VanieTextMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = profile.name.ifBlank { "Friend" },
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                    val sub = listOfNotNull(
+                        profile.age?.let { "Age $it" },
+                        profile.city.takeIf { it.isNotBlank() },
+                        profile.bio.takeIf { it.isNotBlank() }
+                    ).joinToString(" • ").ifBlank { "Tap to edit profile & photo" }
+                    Text(
+                        text = sub,
+                        fontSize = 12.sp,
+                        color = VanieTextMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Rounded.Edit,
+                    contentDescription = "Edit Profile",
+                    tint = VanieTextSecondary,
+                    modifier = Modifier.size(18.dp)
                 )
             }
-            Icon(
-                imageVector = Icons.Rounded.Edit,
-                contentDescription = "Edit Profile",
-                tint = VanieTextSecondary,
-                modifier = Modifier.size(18.dp)
-            )
         }
 
         // 2. Export Chat & Clear Chat (both trigger confirmation warnings — never direct!)
@@ -2125,22 +2137,23 @@ private fun GoogleAccountSyncCard(
             .any { normalized.contains(it) }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        Color(0xFF121830).copy(alpha = 0.90f),
-                        Color(0xFF0A0D1B).copy(alpha = 0.96f)
-                    )
-                )
-            )
-            .border(1.dp, VaniePeriwinkleStart.copy(alpha = 0.24f), RoundedCornerShape(22.dp))
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+    LiquidGlassContainer(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        topTint = Color(0xFF121830).copy(alpha = 0.72f),
+        bottomTint = Color(0xFF0A0D1B).copy(alpha = 0.84f),
+        glowTint = VaniePeriwinkleStart.copy(alpha = 0.12f),
+        borderStart = Color.White.copy(alpha = 0.28f),
+        borderMid = VaniePeriwinkleStart.copy(alpha = 0.22f),
+        borderEnd = Color.White.copy(alpha = 0.10f),
+        blurRadius = 16.dp
     ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
         if (isLinked) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -2307,6 +2320,7 @@ private fun GoogleAccountSyncCard(
                         }
                     )
                 }
+                }
             }
         }
     }
@@ -2334,34 +2348,43 @@ private fun ControlSwitchRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(MatteSheetCardBg)
-            .border(1.dp, MatteSheetCardBorder, RoundedCornerShape(18.dp))
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
+    LiquidGlassContainer(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        topTint = Color(0xFF151B30).copy(alpha = 0.78f),
+        bottomTint = Color(0xFF080B17).copy(alpha = 0.86f),
+        glowTint = VaniePeriwinkleStart.copy(alpha = 0.10f),
+        borderStart = Color.White.copy(alpha = 0.24f),
+        borderMid = VaniePeriwinkleStart.copy(alpha = 0.16f),
+        borderEnd = Color.White.copy(alpha = 0.08f),
+        blurRadius = 12.dp
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = VaniePeriwinkleStart,
-            modifier = Modifier.size(20.dp)
-        )
-        Spacer(modifier = Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color.White)
-            Text(text = subtitle, fontSize = 11.sp, color = VanieTextMuted)
-        }
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
-                checkedTrackColor = VanieMicBlueEnd
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = VaniePeriwinkleStart,
+                modifier = Modifier.size(20.dp)
             )
-        )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(text = title, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color.White)
+                Text(text = subtitle, fontSize = 11.sp, color = VanieTextMuted)
+            }
+            Switch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Color.White,
+                    checkedTrackColor = VanieMicBlueEnd
+                )
+            )
+        }
     }
 }
 
@@ -2374,42 +2397,47 @@ fun ControlActionPill(
     accent: Color,
     onClick: () -> Unit
 ) {
-    Row(
-        modifier = modifier
-            .height(44.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        Color(0xFF14192C).copy(alpha = if (enabled) 0.92f else 0.45f),
-                        accent.copy(alpha = if (enabled) 0.09f else 0.02f)
-                    )
-                )
-            )
-            .border(
-                width = 1.dp,
-                color = Color.White.copy(alpha = if (enabled) 0.13f else 0.06f),
-                shape = RoundedCornerShape(16.dp)
-            )
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center
+    val shape = RoundedCornerShape(16.dp)
+    val interactionSource = remember { MutableInteractionSource() }
+    LiquidGlassContainer(
+        modifier = modifier.height(44.dp),
+        shape = shape,
+        topTint = Color(0xFF14192C).copy(alpha = if (enabled) 0.78f else 0.42f),
+        bottomTint = accent.copy(alpha = if (enabled) 0.18f else 0.04f),
+        glowTint = accent.copy(alpha = if (enabled) 0.14f else 0.02f),
+        borderStart = Color.White.copy(alpha = if (enabled) 0.28f else 0.08f),
+        borderMid = accent.copy(alpha = if (enabled) 0.24f else 0.05f),
+        borderEnd = Color.White.copy(alpha = if (enabled) 0.10f else 0.03f),
+        blurRadius = 10.dp
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = if (enabled) accent else VanieTextMuted.copy(alpha = 0.4f),
-            modifier = Modifier.size(17.dp)
-        )
-        Spacer(modifier = Modifier.width(7.dp))
-        Text(
-            text = label,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = if (enabled) Color.White else VanieTextMuted.copy(alpha = 0.4f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    enabled = enabled,
+                    onClick = onClick
+                )
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = if (enabled) accent else VanieTextMuted.copy(alpha = 0.4f),
+                modifier = Modifier.size(17.dp)
+            )
+            Spacer(modifier = Modifier.width(7.dp))
+            Text(
+                text = label,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if (enabled) Color.White else VanieTextMuted.copy(alpha = 0.4f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
