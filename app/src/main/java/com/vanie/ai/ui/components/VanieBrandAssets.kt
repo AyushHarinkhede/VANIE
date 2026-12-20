@@ -27,7 +27,9 @@ import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -422,9 +424,31 @@ fun VanieNeuralGridBackground(modifier: Modifier = Modifier) {
 }
 
 /**
- * Isolated dark-blurred frosted liquid caustic backdrop layer.
- * Applies RenderEffect blur to the internal translucent gradient & caustic glow layers
- * while keeping crisp specular refraction highlights and foreground text razor-sharp.
+ * Diagonal specular bevel rim matching `.glass::before` from Liquid_Glass.html:
+ * bright catchlight at top-left, transparent band through the middle (32%–66%),
+ * and a softer specular catch at bottom-right.
+ */
+fun liquidGlassRimBrush(
+    specStart: Color = Color.White.copy(alpha = 0.60f),
+    specMid: Color = Color.Transparent,
+    specEnd: Color = Color.White.copy(alpha = 0.22f)
+): Brush = Brush.linearGradient(
+    colorStops = arrayOf(
+        0.00f to specStart,
+        0.32f to specMid,
+        0.66f to specMid,
+        1.00f to specEnd
+    )
+)
+
+/**
+ * Isolated Liquid Glass surface layer adapted directly from Liquid_Glass.html
+ * (glass surface only — zero scene background or font overrides):
+ * - Diagonal translucent glass lift (preserving caller tints for User vs VANIE chat bubbles)
+ * - Soft RenderEffect blur (14dp) + caustic depth glow
+ * - `::after` top-left radial lens glow at (12%, 0%)
+ * - Crisp inset top/bottom specular bevel highlights (`inset 0 1px 1px` / `inset 0 -1px 1px`)
+ * - Optional arrival shimmer sweep
  */
 @Composable
 fun BoxScope.DarkBlurredGlassLayer(
@@ -432,13 +456,14 @@ fun BoxScope.DarkBlurredGlassLayer(
     bottomTint: Color,
     glowTint: Color,
     glowSecondaryTint: Color = VanieAuroraRoyalBlue.copy(alpha = 0.14f),
-    glowCenterFraction: Offset = Offset(0.20f, 0.18f),
-    blurRadius: Dp = 18.dp,
+    glowCenterFraction: Offset = Offset(0.12f, 0.0f),
+    blurRadius: Dp = 14.dp,
     showTopSheen: Boolean = true,
     liquidFrostAlpha: Float = 0.0f,
-    shimmerSweepProgress: Float = -1f
+    shimmerSweepProgress: Float = -1f,
+    ambientGlowAlpha: Float = 0.10f
 ) {
-    // 1. Blurred frosted liquid depth + caustic plasma orbs
+    // 1. Blurred frosted liquid depth + 135deg translucent glass lift + caustic glow
     Box(
         modifier = Modifier
             .matchParentSize()
@@ -451,19 +476,20 @@ fun BoxScope.DarkBlurredGlassLayer(
                             colors = listOf(topTint, bottomTint)
                         )
                     )
-                    if (liquidFrostAlpha > 0f) {
-                        drawRect(
-                            brush = Brush.linearGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = liquidFrostAlpha),
-                                    Color.White.copy(alpha = liquidFrostAlpha * 0.35f),
-                                    Color.White.copy(alpha = liquidFrostAlpha * 0.65f)
-                                ),
-                                start = Offset.Zero,
-                                end = Offset(size.width, size.height)
-                            )
+                    // 135deg liquid-glass surface lift (--t1 -> --t2)
+                    val t1Alpha = (0.14f + liquidFrostAlpha * 0.65f).coerceIn(0f, 0.28f)
+                    val t2Alpha = (0.04f + liquidFrostAlpha * 0.25f).coerceIn(0f, 0.14f)
+                    drawRect(
+                        brush = Brush.linearGradient(
+                            colorStops = arrayOf(
+                                0.0f to Color.White.copy(alpha = t1Alpha),
+                                0.55f to Color.White.copy(alpha = (t1Alpha + t2Alpha) * 0.45f),
+                                1.0f to Color.White.copy(alpha = t2Alpha)
+                            ),
+                            start = Offset.Zero,
+                            end = Offset(size.width, size.height)
                         )
-                    }
+                    )
                     val cx = size.width * glowCenterFraction.x
                     val cy = size.height * glowCenterFraction.y
                     drawCircle(
@@ -483,32 +509,66 @@ fun BoxScope.DarkBlurredGlassLayer(
             }
     )
 
-    // 2. Crisp unblurred specular liquid meniscus + optional arrival glass sheen
+    // 2. Crisp unblurred `::after` top-left lens glow + inset specular bevel lines + shimmer
     Box(
         modifier = Modifier
             .matchParentSize()
             .zIndex(-0.5f)
             .drawWithCache {
                 onDrawBehind {
+                    // `::after` radial-gradient(120% 70% at 12% 0, var(--glow), transparent 60%)
                     if (showTopSheen) {
-                        drawRect(
-                            brush = Brush.verticalGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = 0.14f),
-                                    Color.White.copy(alpha = 0.03f),
-                                    Color.Transparent
+                        val lensCenter = Offset(size.width * 0.12f, 0f)
+                        val lensRadius = (size.width * 0.95f).coerceAtLeast(size.height * 0.72f)
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colorStops = arrayOf(
+                                    0.00f to Color.White.copy(alpha = ambientGlowAlpha.coerceIn(0f, 0.26f)),
+                                    0.60f to Color.White.copy(alpha = (ambientGlowAlpha * 0.22f).coerceIn(0f, 0.08f)),
+                                    1.00f to Color.Transparent
                                 ),
-                                endY = (size.height * 0.38f).coerceAtMost(32.dp.toPx())
-                            )
+                                center = lensCenter,
+                                radius = lensRadius
+                            ),
+                            radius = lensRadius,
+                            center = lensCenter
+                        )
+                        // inset 0 1px 1px var(--spec)
+                        val topHighlightH = 1.6.dp.toPx().coerceAtLeast(1f)
+                        drawRect(
+                            brush = Brush.horizontalGradient(
+                                colorStops = arrayOf(
+                                    0.00f to Color.White.copy(alpha = 0.06f),
+                                    0.18f to Color.White.copy(alpha = 0.52f),
+                                    0.55f to Color.White.copy(alpha = 0.22f),
+                                    1.00f to Color.White.copy(alpha = 0.04f)
+                                )
+                            ),
+                            topLeft = Offset.Zero,
+                            size = Size(size.width, topHighlightH)
                         )
                     }
+                    // inset 0 -1px 1px var(--spec2)
+                    val bottomHighlightH = 1.4.dp.toPx().coerceAtLeast(1f)
+                    drawRect(
+                        brush = Brush.horizontalGradient(
+                            colorStops = arrayOf(
+                                0.00f to Color.White.copy(alpha = 0.03f),
+                                0.65f to Color.White.copy(alpha = 0.18f),
+                                1.00f to Color.White.copy(alpha = 0.08f)
+                            )
+                        ),
+                        topLeft = Offset(0f, (size.height - bottomHighlightH).coerceAtLeast(0f)),
+                        size = Size(size.width, bottomHighlightH)
+                    )
+                    // Subtle lower meniscus depth
                     drawRect(
                         brush = Brush.verticalGradient(
                             colors = listOf(
                                 Color.Transparent,
-                                Color.Black.copy(alpha = 0.22f)
+                                Color.Black.copy(alpha = 0.18f)
                             ),
-                            startY = size.height * 0.62f,
+                            startY = size.height * 0.66f,
                             endY = size.height
                         )
                     )
@@ -519,7 +579,7 @@ fun BoxScope.DarkBlurredGlassLayer(
                             brush = Brush.linearGradient(
                                 colors = listOf(
                                     Color.Transparent,
-                                    Color.White.copy(alpha = 0.13f),
+                                    Color.White.copy(alpha = 0.15f),
                                     Color.Transparent
                                 ),
                                 start = Offset(startX, 0f),
@@ -533,36 +593,48 @@ fun BoxScope.DarkBlurredGlassLayer(
 }
 
 /**
- * Shared dark-blurred frosted Liquid Glass container with internal blurred caustic depth,
- * smoked obsidian frosting, top specular sheen, and luminous gradient rim.
+ * Shared Liquid Glass container adapted from Liquid_Glass.html:
+ * translucent glass gradient fill, 14dp blur, top-left radial lens glow,
+ * 1.5dp diagonal specular bevel rim (`::before`), and soft outer shadow.
  */
 @Composable
 fun LiquidGlassContainer(
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(24.dp),
-    topTint: Color = Color(0xFF0E1328).copy(alpha = 0.84f),
-    bottomTint: Color = Color(0xFF04050C).copy(alpha = 0.93f),
-    glowTint: Color = VanieNeonViolet.copy(alpha = 0.18f),
-    glowSecondaryTint: Color = VanieAuroraRoyalBlue.copy(alpha = 0.14f),
-    borderStart: Color = Color.White.copy(alpha = 0.34f),
-    borderMid: Color = VaniePeriwinkleStart.copy(alpha = 0.30f),
-    borderEnd: Color = Color.White.copy(alpha = 0.10f),
-    blurRadius: Dp = 18.dp,
+    topTint: Color = Color(0xFF10152B).copy(alpha = 0.72f),
+    bottomTint: Color = Color(0xFF050712).copy(alpha = 0.84f),
+    glowTint: Color = VanieNeonViolet.copy(alpha = 0.16f),
+    glowSecondaryTint: Color = VanieAuroraRoyalBlue.copy(alpha = 0.12f),
+    borderStart: Color = Color.White.copy(alpha = 0.60f),
+    borderMid: Color = Color.Transparent,
+    borderEnd: Color = Color.White.copy(alpha = 0.22f),
+    blurRadius: Dp = 14.dp,
     showTopSheen: Boolean = true,
+    shadowElevation: Dp = 10.dp,
+    ambientGlowAlpha: Float = 0.10f,
     contentAlignment: Alignment = Alignment.TopStart,
     content: @Composable BoxScope.() -> Unit
 ) {
     Box(
         modifier = modifier
+            .then(
+                if (shadowElevation > 0.dp) {
+                    Modifier.shadow(
+                        elevation = shadowElevation,
+                        shape = shape,
+                        clip = false,
+                        ambientColor = Color.Black.copy(alpha = 0.50f),
+                        spotColor = Color.Black.copy(alpha = 0.55f)
+                    )
+                } else Modifier
+            )
             .clip(shape)
             .border(
-                width = 1.dp,
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        borderStart,
-                        borderMid,
-                        borderEnd
-                    )
+                width = 1.5.dp,
+                brush = liquidGlassRimBrush(
+                    specStart = borderStart,
+                    specMid = borderMid,
+                    specEnd = borderEnd
                 ),
                 shape = shape
             ),
@@ -574,7 +646,8 @@ fun LiquidGlassContainer(
             glowTint = glowTint,
             glowSecondaryTint = glowSecondaryTint,
             blurRadius = blurRadius,
-            showTopSheen = showTopSheen
+            showTopSheen = showTopSheen,
+            ambientGlowAlpha = ambientGlowAlpha
         )
         content()
     }

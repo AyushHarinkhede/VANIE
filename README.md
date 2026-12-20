@@ -14,7 +14,7 @@ VANIE combines on-device command handling and speech tools with optional online 
 ## Download and install
 
 **[Download the current VANIE APK](https://github.com/AyushHarinkhede/VANIE/raw/refs/heads/main/VANIE.apk)**
-Current build: **3.7.7 (version code 17)**. Pushing a matching version tag from `main` publishes the already-signed APK and its checksum to [GitHub Releases](https://github.com/AyushHarinkhede/VANIE/releases).
+Current build: **3.7.8 (version code 18)**. Pushing a matching version tag from `main` publishes the already-signed APK and its checksum to [GitHub Releases](https://github.com/AyushHarinkhede/VANIE/releases).
 The current main-branch APK checksum is in [`VANIE.apk.sha256`](VANIE.apk.sha256).
 
 1. Download `VANIE.apk` on your Android device.

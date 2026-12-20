@@ -172,6 +172,7 @@ import com.vanie.ai.ui.components.DarkBlurredGlassLayer
 import com.vanie.ai.ui.components.LiquidGlassConfirmationDialog
 import com.vanie.ai.ui.components.LiquidGlassContainer
 import com.vanie.ai.ui.components.LiquidGlassUpdateDialog
+import com.vanie.ai.ui.components.liquidGlassRimBrush
 import com.vanie.ai.ui.components.VanieAvatarGraphic
 import com.vanie.ai.ui.components.VanieChatControlsSheet
 import com.vanie.ai.ui.components.VanieNeuralGridBackground
@@ -908,16 +909,27 @@ private fun ChatHistoryDialog(
     onOpenSession: (String) -> Unit
 ) {
     Dialog(onDismissRequest = onDismiss) {
-        Column(
+        LiquidGlassContainer(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 520.dp)
-                .heightIn(max = 640.dp)
-                .clip(RoundedCornerShape(28.dp))
-                .background(Color(0xFF090B17).copy(alpha = 0.98f))
-                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(28.dp))
-                .padding(18.dp)
+                .heightIn(max = 640.dp),
+            shape = RoundedCornerShape(40.dp),
+            topTint = Color(0xFF10152B).copy(alpha = 0.84f),
+            bottomTint = Color(0xFF050712).copy(alpha = 0.94f),
+            glowTint = VaniePeriwinkleStart.copy(alpha = 0.16f),
+            borderStart = Color.White.copy(alpha = 0.60f),
+            borderMid = Color.Transparent,
+            borderEnd = Color.White.copy(alpha = 0.22f),
+            blurRadius = 14.dp,
+            shadowElevation = 18.dp,
+            ambientGlowAlpha = 0.12f
         ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp)
+            ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1019,6 +1031,7 @@ private fun ChatHistoryDialog(
                     }
                 }
             }
+            }
         }
     }
 }
@@ -1053,20 +1066,29 @@ private fun MessageActionToolbar(
     onLike: () -> Unit,
     onDislike: () -> Unit
 ) {
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(999.dp))
-            .background(Color(0xFF111426).copy(alpha = 0.94f))
-            .border(1.dp, Color.White.copy(alpha = 0.13f), RoundedCornerShape(999.dp))
-            .padding(horizontal = 4.dp, vertical = 3.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(2.dp)
+    LiquidGlassContainer(
+        shape = RoundedCornerShape(999.dp),
+        topTint = Color(0xFF11152A).copy(alpha = 0.82f),
+        bottomTint = Color(0xFF060814).copy(alpha = 0.92f),
+        glowTint = VaniePeriwinkleStart.copy(alpha = 0.14f),
+        borderStart = Color.White.copy(alpha = 0.60f),
+        borderMid = Color.Transparent,
+        borderEnd = Color.White.copy(alpha = 0.22f),
+        blurRadius = 14.dp,
+        shadowElevation = 10.dp,
+        ambientGlowAlpha = 0.11f
     ) {
-        MessageActionButton(Icons.Rounded.ContentCopy, "Copy message", false, onCopy)
-        MessageActionButton(Icons.AutoMirrored.Rounded.Reply, "Reply to message", false, onReply)
-        if (isAssistant) {
-            MessageActionButton(Icons.Rounded.ThumbUp, "Like response", selectedReaction == "like", onLike)
-            MessageActionButton(Icons.Rounded.ThumbDown, "Dislike response", selectedReaction == "dislike", onDislike)
+        Row(
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            MessageActionButton(Icons.Rounded.ContentCopy, "Copy message", false, onCopy)
+            MessageActionButton(Icons.AutoMirrored.Rounded.Reply, "Reply to message", false, onReply)
+            if (isAssistant) {
+                MessageActionButton(Icons.Rounded.ThumbUp, "Like response", selectedReaction == "like", onLike)
+                MessageActionButton(Icons.Rounded.ThumbDown, "Dislike response", selectedReaction == "dislike", onDislike)
+            }
         }
     }
 }
@@ -1266,13 +1288,15 @@ private fun VanieTopControlBar(
             ) {
                 LiquidGlassContainer(
                     shape = RoundedCornerShape(999.dp),
-                    topTint = Color(0xFF0D1124).copy(alpha = 0.82f),
-                    bottomTint = Color(0xFF04050C).copy(alpha = 0.92f),
+                    topTint = Color(0xFF10152B).copy(alpha = 0.72f),
+                    bottomTint = Color(0xFF050712).copy(alpha = 0.84f),
                     glowTint = VaniePeriwinkleStart.copy(alpha = 0.14f),
-                    borderStart = Color.White.copy(alpha = 0.18f),
-                    borderMid = VaniePeriwinkleStart.copy(alpha = 0.16f),
-                    borderEnd = Color.White.copy(alpha = 0.07f),
-                    blurRadius = 14.dp
+                    borderStart = Color.White.copy(alpha = 0.60f),
+                    borderMid = Color.Transparent,
+                    borderEnd = Color.White.copy(alpha = 0.22f),
+                    blurRadius = 14.dp,
+                    shadowElevation = 10.dp,
+                    ambientGlowAlpha = 0.11f
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 5.dp, vertical = 4.dp),
@@ -1305,13 +1329,15 @@ private fun VanieTopControlBar(
                 Box {
                     LiquidGlassContainer(
                         shape = CircleShape,
-                        topTint = Color(0xFF0D1124).copy(alpha = 0.84f),
-                        bottomTint = Color(0xFF04050C).copy(alpha = 0.94f),
+                        topTint = Color(0xFF10152B).copy(alpha = 0.74f),
+                        bottomTint = Color(0xFF050712).copy(alpha = 0.86f),
                         glowTint = VaniePeriwinkleStart.copy(alpha = 0.14f),
-                        borderStart = Color.White.copy(alpha = 0.18f),
-                        borderMid = VaniePeriwinkleStart.copy(alpha = 0.16f),
-                        borderEnd = Color.White.copy(alpha = 0.07f),
-                        blurRadius = 14.dp
+                        borderStart = Color.White.copy(alpha = 0.60f),
+                        borderMid = Color.Transparent,
+                        borderEnd = Color.White.copy(alpha = 0.22f),
+                        blurRadius = 14.dp,
+                        shadowElevation = 10.dp,
+                        ambientGlowAlpha = 0.11f
                     ) {
                         Box(
                             modifier = Modifier.padding(4.dp),
@@ -1374,14 +1400,16 @@ private fun TopLiquidGlassButton(
                 scaleY = pressScale
             },
         shape = CircleShape,
-        topTint = Color.White.copy(alpha = if (enabled) 0.12f else 0.04f),
-        bottomTint = Color(0xFF070A16).copy(alpha = if (enabled) 0.76f else 0.48f),
+        topTint = Color.White.copy(alpha = if (enabled) 0.17f else 0.05f),
+        bottomTint = Color(0xFF070A16).copy(alpha = if (enabled) 0.68f else 0.42f),
         glowTint = surfaceGlow,
         glowSecondaryTint = VaniePeriwinkleStart.copy(alpha = if (enabled) 0.08f else 0.02f),
-        borderStart = Color.White.copy(alpha = if (enabled) 0.30f else 0.10f),
-        borderMid = VaniePeriwinkleStart.copy(alpha = if (enabled) 0.22f else 0.05f),
-        borderEnd = Color.White.copy(alpha = if (enabled) 0.10f else 0.03f),
-        blurRadius = 12.dp
+        borderStart = Color.White.copy(alpha = if (enabled) 0.60f else 0.12f),
+        borderMid = Color.Transparent,
+        borderEnd = Color.White.copy(alpha = if (enabled) 0.22f else 0.05f),
+        blurRadius = 14.dp,
+        shadowElevation = if (enabled) 6.dp else 0.dp,
+        ambientGlowAlpha = if (enabled) 0.12f else 0.03f
     ) {
         Box(
             modifier = Modifier
@@ -1639,6 +1667,13 @@ private fun VanieLiquidBubble(
             modifier = Modifier
                 .widthIn(min = 76.dp, max = 324.dp)
                 .replySwipeGesture(message.id, onSwipeReply)
+                .shadow(
+                    elevation = 10.dp,
+                    shape = bubbleShape,
+                    clip = false,
+                    ambientColor = Color.Black.copy(alpha = 0.48f),
+                    spotColor = VanieNeonViolet.copy(alpha = 0.28f)
+                )
                 .clip(bubbleShape)
                 .animateContentSize(
                     animationSpec = spring(
@@ -1647,13 +1682,11 @@ private fun VanieLiquidBubble(
                     )
                 )
                 .border(
-                    width = 1.dp,
-                    brush = Brush.linearGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.34f),
-                            VanieAiBorderGlow.copy(alpha = 0.46f),
-                            Color.White.copy(alpha = 0.12f)
-                        )
+                    width = 1.5.dp,
+                    brush = liquidGlassRimBrush(
+                        specStart = Color.White.copy(alpha = 0.60f),
+                        specMid = Color.Transparent,
+                        specEnd = VanieAiBorderGlow.copy(alpha = 0.36f)
                     ),
                     shape = bubbleShape
                 )
@@ -1669,10 +1702,11 @@ private fun VanieLiquidBubble(
                 bottomTint = VanieAiGlassBottom.copy(alpha = 0.80f),
                 glowTint = VanieNeonViolet.copy(alpha = 0.22f),
                 glowSecondaryTint = VaniePeriwinkleStart.copy(alpha = 0.12f),
-                glowCenterFraction = Offset(0.22f, 0.24f),
-                blurRadius = 22.dp,
+                glowCenterFraction = Offset(0.12f, 0.0f),
+                blurRadius = 14.dp,
                 liquidFrostAlpha = 0.045f,
-                shimmerSweepProgress = sheenProgress.value
+                shimmerSweepProgress = sheenProgress.value,
+                ambientGlowAlpha = 0.12f
             )
             val renderedText: AnnotatedString = if (!isTypingFinished) {
                 val safeCount = revealedWordCount.coerceIn(0, wordRanges.size)
@@ -1774,15 +1808,20 @@ private fun UserLiquidBubble(
             modifier = Modifier
                 .widthIn(min = 64.dp, max = 306.dp)
                 .replySwipeGesture(message.id, onSwipeReply)
+                .shadow(
+                    elevation = 10.dp,
+                    shape = bubbleShape,
+                    clip = false,
+                    ambientColor = Color.Black.copy(alpha = 0.48f),
+                    spotColor = VaniePeriwinkleStart.copy(alpha = 0.32f)
+                )
                 .clip(bubbleShape)
                 .border(
-                    width = 1.dp,
-                    brush = Brush.linearGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.36f),
-                            VanieUserBorderGlow.copy(alpha = 0.56f),
-                            Color.White.copy(alpha = 0.16f)
-                        )
+                    width = 1.5.dp,
+                    brush = liquidGlassRimBrush(
+                        specStart = Color.White.copy(alpha = 0.62f),
+                        specMid = Color.Transparent,
+                        specEnd = VanieUserBorderGlow.copy(alpha = 0.42f)
                     ),
                     shape = bubbleShape
                 )
@@ -1798,10 +1837,11 @@ private fun UserLiquidBubble(
                 bottomTint = VanieUserGlassBottom.copy(alpha = 0.78f),
                 glowTint = VaniePeriwinkleStart.copy(alpha = 0.26f),
                 glowSecondaryTint = VanieMicBlueStart.copy(alpha = 0.14f),
-                glowCenterFraction = Offset(0.80f, 0.25f),
-                blurRadius = 22.dp,
+                glowCenterFraction = Offset(0.88f, 0.0f),
+                blurRadius = 14.dp,
                 liquidFrostAlpha = 0.05f,
-                shimmerSweepProgress = sheenProgress.value
+                shimmerSweepProgress = sheenProgress.value,
+                ambientGlowAlpha = 0.14f
             )
             Column(
                 modifier = Modifier.padding(start = 16.dp, end = 22.dp, top = 11.dp, bottom = 8.dp)
@@ -1898,14 +1938,20 @@ private fun ThinkingLiquidBubble() {
     ) {
         Box(
             modifier = Modifier
+                .shadow(
+                    elevation = 10.dp,
+                    shape = bubbleShape,
+                    clip = false,
+                    ambientColor = Color.Black.copy(alpha = 0.45f),
+                    spotColor = VanieNeonViolet.copy(alpha = 0.26f)
+                )
                 .clip(bubbleShape)
                 .border(
-                    width = 1.dp,
-                    brush = Brush.linearGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.32f),
-                            VanieAiBorderGlow.copy(alpha = 0.46f)
-                        )
+                    width = 1.5.dp,
+                    brush = liquidGlassRimBrush(
+                        specStart = Color.White.copy(alpha = 0.60f),
+                        specMid = Color.Transparent,
+                        specEnd = VanieAiBorderGlow.copy(alpha = 0.36f)
                     ),
                     shape = bubbleShape
                 )
@@ -1914,9 +1960,10 @@ private fun ThinkingLiquidBubble() {
                 topTint = VanieAiGlassTop.copy(alpha = 0.68f),
                 bottomTint = VanieAiGlassBottom.copy(alpha = 0.80f),
                 glowTint = VanieNeonViolet.copy(alpha = 0.20f),
-                blurRadius = 22.dp,
+                blurRadius = 14.dp,
                 liquidFrostAlpha = 0.045f,
-                shimmerSweepProgress = shimmerSweep
+                shimmerSweepProgress = shimmerSweep,
+                ambientGlowAlpha = 0.12f
             )
             Row(
                 modifier = Modifier.padding(start = 22.dp, end = 18.dp, top = 13.dp, bottom = 13.dp),
@@ -2289,12 +2336,11 @@ private fun VanieBottomInputBar(
                 )
                 .clip(capsuleShape)
                 .border(
-                    width = if (isKeystrokePulse) 0.9.dp else 0.65.dp,
-                    brush = Brush.verticalGradient(
-                        colors = listOf(
-                            borderColor,
-                            borderColor.copy(alpha = 0.22f)
-                        )
+                    width = 1.5.dp,
+                    brush = liquidGlassRimBrush(
+                        specStart = Color.White.copy(alpha = if (isKeystrokePulse) 0.72f else 0.60f),
+                        specMid = Color.Transparent,
+                        specEnd = borderColor.copy(alpha = 0.38f)
                     ),
                     shape = capsuleShape
                 )
@@ -2306,16 +2352,17 @@ private fun VanieBottomInputBar(
                 )
         ) {
             DarkBlurredGlassLayer(
-                topTint = Color(0xFF0C1022).copy(alpha = 0.74f),
-                bottomTint = VanieInputSurface.copy(alpha = 0.86f),
+                topTint = Color(0xFF0C1022).copy(alpha = 0.72f),
+                bottomTint = VanieInputSurface.copy(alpha = 0.84f),
                 glowTint = when {
                     isVoiceListening -> Color(0xFF881337).copy(alpha = 0.28f)
                     isVanieSpeaking -> Color(0xFF0E4A6F).copy(alpha = 0.30f)
                     isContinuousVoiceActive -> VanieVioletCore.copy(alpha = 0.22f)
                     else -> VaniePeriwinkleStart.copy(alpha = 0.16f)
                 },
-                blurRadius = 20.dp,
-                liquidFrostAlpha = 0.04f
+                blurRadius = 14.dp,
+                liquidFrostAlpha = 0.04f,
+                ambientGlowAlpha = 0.12f
             )
 
             Column(modifier = Modifier.fillMaxWidth()) {

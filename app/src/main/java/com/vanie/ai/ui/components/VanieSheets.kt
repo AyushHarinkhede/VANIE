@@ -6,8 +6,11 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandIn
@@ -93,6 +96,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -130,7 +134,11 @@ private val MatteSheetCardBg = Color.White.copy(alpha = 0.05f)
 private val MatteSheetCardBorder = Color.White.copy(alpha = 0.14f)
 
 /**
- * A full-screen liquid-glass surface that expands from its launch control.
+ * Full-screen liquid-glass page that expands directly from its circular 58dp launch button
+ * using the exact `liquid-arrive` (860ms) / `liquid-collapse` (480ms) squish-morph keyframes
+ * from Liquid_Glass.html:
+ * - Arrive: 0% (0.72, 0.72) -> 38% (1.08, 0.88) -> 62% (0.96, 1.06) -> 82% (1.025, 0.985) -> 100% (1, 1)
+ * - Collapse: 0% (1, 1) -> 45% (1.04, 0.90) -> 100% (0.72, 0.72)
  */
 @Composable
 fun LiquidGlassExpansionSheet(
@@ -151,16 +159,85 @@ fun LiquidGlassExpansionSheet(
         else -> TransformOrigin(0.5f, 0f)
     }
 
+    val scaleXAnim = remember { Animatable(0.72f) }
+    val scaleYAnim = remember { Animatable(0.72f) }
+    val morphProgress = remember { Animatable(0f) }
+
+    androidx.compose.runtime.LaunchedEffect(visible) {
+        if (visible) {
+            scaleXAnim.snapTo(0.72f)
+            scaleYAnim.snapTo(0.72f)
+            morphProgress.snapTo(0f)
+            scaleXAnim.animateTo(
+                targetValue = 1f,
+                animationSpec = keyframes {
+                    durationMillis = 860
+                    0.72f at 0 using CubicBezierEasing(0.2f, 1.35f, 0.35f, 1f)
+                    1.08f at 327
+                    0.96f at 533
+                    1.025f at 705
+                    1.0f at 860
+                }
+            )
+        } else {
+            scaleXAnim.animateTo(
+                targetValue = 0.72f,
+                animationSpec = keyframes {
+                    durationMillis = 480
+                    1.0f at 0 using CubicBezierEasing(0.6f, -0.1f, 0.8f, 0.4f)
+                    1.04f at 216
+                    0.72f at 480
+                }
+            )
+        }
+    }
+    androidx.compose.runtime.LaunchedEffect(visible) {
+        if (visible) {
+            scaleYAnim.animateTo(
+                targetValue = 1f,
+                animationSpec = keyframes {
+                    durationMillis = 860
+                    0.72f at 0 using CubicBezierEasing(0.2f, 1.35f, 0.35f, 1f)
+                    0.88f at 327
+                    1.06f at 533
+                    0.985f at 705
+                    1.0f at 860
+                }
+            )
+        } else {
+            scaleYAnim.animateTo(
+                targetValue = 0.72f,
+                animationSpec = keyframes {
+                    durationMillis = 480
+                    1.0f at 0 using CubicBezierEasing(0.6f, -0.1f, 0.8f, 0.4f)
+                    0.90f at 216
+                    0.72f at 480
+                }
+            )
+        }
+    }
+    androidx.compose.runtime.LaunchedEffect(visible) {
+        morphProgress.animateTo(
+            targetValue = if (visible) 1f else 0f,
+            animationSpec = tween(
+                durationMillis = if (visible) 520 else 320,
+                easing = if (visible) CubicBezierEasing(0.2f, 1.15f, 0.35f, 1f) else FastOutSlowInEasing
+            )
+        )
+    }
+
+    val dynamicCornerDp = (40f + (1f - morphProgress.value.coerceIn(0f, 1f)) * 28f).dp
+
     Box(modifier = Modifier.fillMaxSize()) {
         AnimatedVisibility(
             visible = visible,
-            enter = fadeIn(tween(90)),
-            exit = fadeOut(tween(120))
+            enter = fadeIn(tween(140)),
+            exit = fadeOut(tween(180))
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Transparent)
+                    .background(Color.Black.copy(alpha = 0.28f))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -180,12 +257,8 @@ fun LiquidGlassExpansionSheet(
                         launcherSizePx.coerceAtMost(targetSize.height)
                     )
                 },
-                animationSpec = spring(dampingRatio = 0.70f, stiffness = 390f)
-            ) + fadeIn(tween(110)) + scaleIn(
-                initialScale = 0.92f,
-                transformOrigin = transformOrigin,
-                animationSpec = spring(dampingRatio = 0.72f, stiffness = 410f)
-            ),
+                animationSpec = tween(640, easing = CubicBezierEasing(0.2f, 1.25f, 0.35f, 1f))
+            ) + fadeIn(tween(150)),
             exit = shrinkOut(
                 shrinkTowards = expansionAlignment,
                 targetSize = { targetSize ->
@@ -194,12 +267,8 @@ fun LiquidGlassExpansionSheet(
                         launcherSizePx.coerceAtMost(targetSize.height)
                     )
                 },
-                animationSpec = spring(dampingRatio = 0.88f, stiffness = 470f)
-            ) + fadeOut(tween(120)) + scaleOut(
-                targetScale = 0.92f,
-                transformOrigin = transformOrigin,
-                animationSpec = tween(170, easing = FastOutSlowInEasing)
-            )
+                animationSpec = tween(420, easing = CubicBezierEasing(0.6f, 0.0f, 0.8f, 0.4f))
+            ) + fadeOut(tween(260))
         ) {
             LiquidGlassContainer(
                 modifier = Modifier
@@ -208,20 +277,27 @@ fun LiquidGlassExpansionSheet(
                     .imePadding()
                     .navigationBarsPadding()
                     .padding(8.dp)
+                    .graphicsLayer {
+                        this.transformOrigin = transformOrigin
+                        scaleX = scaleXAnim.value
+                        scaleY = scaleYAnim.value
+                    }
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                         onClick = {}
                     ),
-                shape = RoundedCornerShape(32.dp),
-                topTint = Color(0xFF0B0E1A).copy(alpha = 0.82f),
-                bottomTint = Color(0xFF03040A).copy(alpha = 0.90f),
-                glowTint = VanieNeonViolet.copy(alpha = 0.12f),
-                glowSecondaryTint = VaniePeriwinkleStart.copy(alpha = 0.10f),
-                borderStart = Color.White.copy(alpha = 0.27f),
-                borderMid = VaniePeriwinkleStart.copy(alpha = 0.20f),
-                borderEnd = Color.White.copy(alpha = 0.10f),
-                blurRadius = 20.dp
+                shape = RoundedCornerShape(dynamicCornerDp),
+                topTint = Color(0xFF10152B).copy(alpha = 0.78f),
+                bottomTint = Color(0xFF050712).copy(alpha = 0.88f),
+                glowTint = VanieNeonViolet.copy(alpha = 0.14f),
+                glowSecondaryTint = VaniePeriwinkleStart.copy(alpha = 0.11f),
+                borderStart = Color.White.copy(alpha = 0.60f),
+                borderMid = Color.Transparent,
+                borderEnd = Color.White.copy(alpha = 0.22f),
+                blurRadius = 14.dp,
+                shadowElevation = 18.dp,
+                ambientGlowAlpha = 0.12f
             ) {
                 Column(
                     modifier = Modifier
@@ -295,11 +371,16 @@ fun LiquidGlassConfirmationDialog(
                         indication = null,
                         onClick = {}
                     ),
-                shape = RoundedCornerShape(28.dp),
-                topTint = Color(0xFF0E142C).copy(alpha = 0.88f),
-                bottomTint = Color(0xFF04050B).copy(alpha = 0.96f),
-                glowTint = accent.copy(alpha = 0.20f),
-                blurRadius = 20.dp
+                shape = RoundedCornerShape(40.dp),
+                topTint = Color(0xFF10152B).copy(alpha = 0.82f),
+                bottomTint = Color(0xFF050712).copy(alpha = 0.92f),
+                glowTint = accent.copy(alpha = 0.18f),
+                borderStart = Color.White.copy(alpha = 0.60f),
+                borderMid = Color.Transparent,
+                borderEnd = Color.White.copy(alpha = 0.22f),
+                blurRadius = 14.dp,
+                shadowElevation = 18.dp,
+                ambientGlowAlpha = 0.12f
             ) {
                 Column(
                     modifier = Modifier
@@ -451,11 +532,16 @@ fun LiquidGlassUpdateDialog(
                         indication = null,
                         onClick = {}
                     ),
-                shape = RoundedCornerShape(28.dp),
-                topTint = Color(0xFF0E142C).copy(alpha = 0.88f),
-                bottomTint = Color(0xFF04050B).copy(alpha = 0.96f),
-                glowTint = VaniePeriwinkleStart.copy(alpha = 0.20f),
-                blurRadius = 20.dp
+                shape = RoundedCornerShape(40.dp),
+                topTint = Color(0xFF10152B).copy(alpha = 0.82f),
+                bottomTint = Color(0xFF050712).copy(alpha = 0.92f),
+                glowTint = VaniePeriwinkleStart.copy(alpha = 0.18f),
+                borderStart = Color.White.copy(alpha = 0.60f),
+                borderMid = Color.Transparent,
+                borderEnd = Color.White.copy(alpha = 0.22f),
+                blurRadius = 14.dp,
+                shadowElevation = 18.dp,
+                ambientGlowAlpha = 0.12f
             ) {
                 Column(
                     modifier = Modifier
@@ -2405,10 +2491,11 @@ fun ControlActionPill(
         topTint = Color(0xFF14192C).copy(alpha = if (enabled) 0.78f else 0.42f),
         bottomTint = accent.copy(alpha = if (enabled) 0.18f else 0.04f),
         glowTint = accent.copy(alpha = if (enabled) 0.14f else 0.02f),
-        borderStart = Color.White.copy(alpha = if (enabled) 0.28f else 0.08f),
-        borderMid = accent.copy(alpha = if (enabled) 0.24f else 0.05f),
-        borderEnd = Color.White.copy(alpha = if (enabled) 0.10f else 0.03f),
-        blurRadius = 10.dp
+        borderStart = Color.White.copy(alpha = if (enabled) 0.60f else 0.12f),
+        borderMid = Color.Transparent,
+        borderEnd = Color.White.copy(alpha = if (enabled) 0.22f else 0.05f),
+        blurRadius = 14.dp,
+        shadowElevation = if (enabled) 8.dp else 0.dp
     ) {
         Row(
             modifier = Modifier
