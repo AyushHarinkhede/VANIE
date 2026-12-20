@@ -25,7 +25,7 @@ jobs:
       - name: Verify tag, APK metadata, and signing certificate
         shell: bash
         run: |
-          git fetch origin refs/heads/main
+          git fetch origin refs/heads/master
           git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD
 
           version_name="$(sed -nE 's/^[[:space:]]*versionName = "([^"]+)".*/\1/p' app/build.gradle.kts)"
