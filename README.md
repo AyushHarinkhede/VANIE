@@ -6,16 +6,16 @@ VANIE combines on-device command handling and speech tools with optional online 
 
 [![Android](https://img.shields.io/badge/Platform-Android-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://developer.android.com/)
 [![Kotlin](https://img.shields.io/badge/Kotlin-1.9.24-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](https://kotlinlang.org/)
-[![Android CI](https://github.com/AyushHarinkhede/VANIE/actions/workflows/android-ci.yml/badge.svg?branch=main)](https://github.com/AyushHarinkhede/VANIE/actions/workflows/android-ci.yml)
+[![Android CI](https://github.com/AyushHarinkhede/VANIE/actions/workflows/android-ci.yml/badge.svg?branch=master)](https://github.com/AyushHarinkhede/VANIE/actions/workflows/android-ci.yml)
 [![Latest Release](https://img.shields.io/github/v/release/AyushHarinkhede/VANIE?display_name=tag)](https://github.com/AyushHarinkhede/VANIE/releases)
 [![License](https://img.shields.io/github/license/AyushHarinkhede/VANIE?style=for-the-badge)](LICENSE)
 [![Stars](https://img.shields.io/github/stars/AyushHarinkhede/VANIE?style=for-the-badge&logo=github)](https://github.com/AyushHarinkhede/VANIE/stargazers)
 
 ## Download and install
 
-**[Download the current VANIE APK](https://github.com/AyushHarinkhede/VANIE/raw/refs/heads/main/VANIE.apk)**
-Current build: **3.7.8 (version code 18)**. Pushing a matching version tag from `main` publishes the already-signed APK and its checksum to [GitHub Releases](https://github.com/AyushHarinkhede/VANIE/releases).
-The current main-branch APK checksum is in [`VANIE.apk.sha256`](VANIE.apk.sha256).
+**[Download the current VANIE APK](https://github.com/AyushHarinkhede/VANIE/raw/refs/heads/master/VANIE.apk)**
+Current build: **3.7.8 (version code 18)**. Pushing a matching version tag from `master` publishes the already-signed APK and its checksum to [GitHub Releases](https://github.com/AyushHarinkhede/VANIE/releases).
+The current APK checksum is in [`VANIE.apk.sha256`](VANIE.apk.sha256).
 
 1. Download `VANIE.apk` on your Android device.
 2. Open it and follow Android's install prompt. If asked, allow your browser or file manager to install apps.
@@ -34,6 +34,7 @@ Compare the displayed hash with the checksum file for the download source (`VANI
 
 ## What VANIE can do
 
+- **Liquid Glass UI (v3.7.8):** translucent frosted glass surfaces with `135°` specular bevel rims, top-left lens glow, distinct User vs. VANIE chat bubble tints, and button-to-page liquid expansion animations for Menu and Profile sheets.
 - **Voice and chat:** speak or type commands in the chat interface.
 - **Device controls:** open apps and supported system settings, manage common controls, and work with alarms and timers.
 - **Screen interaction:** use Android Accessibility to inspect visible controls and perform user-requested actions in apps.
@@ -96,8 +97,8 @@ The in-app updater checks the current APK on `main` and the latest GitHub Releas
 1. Increase `versionCode` and update `versionName` in `app/build.gradle.kts`.
 2. Build and verify the APK with the **same signing key** used for currently distributed builds; Android rejects updates signed by a different key.
 3. Update the tracked root `VANIE.apk` fallback and its `VANIE.apk.sha256` checksum. Do not commit generated files under `app/build/`.
-4. Push source and the fallback APK to `main` so existing updater clients can discover the update.
-5. Push a tag matching the version name (for example, `v3.7.7`) from a commit on `main`. The release workflow attaches a signed `VANIE.apk` and `SHA256SUMS.txt`.
+4. Push source and the fallback APK to `master` (and keep `main` synced for existing OTA updater clients) so users can discover the update.
+5. Push a tag matching the version name (for example, `v3.7.8`) from a commit on `master`. The release workflow attaches a signed `VANIE.apk` and `SHA256SUMS.txt`.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md#publishing-a-compatible-android-release) before creating a release tag. APK files are binary downloads and do not render as source previews on GitHub.
 
@@ -113,7 +114,7 @@ Issues and pull requests are welcome:
 2. Fork the repository and create a focused branch.
 3. Make the smallest relevant change and add tests for new behavior.
 4. Run `:app:testDebugUnitTest` and `:app:assembleDebug`.
-5. Open a pull request targeting `main` using the repository template and describe the user impact.
+5. Open a pull request targeting `master` using the repository template and describe the user impact.
 
 Please do not commit API keys, signing keys, local configuration, or personal data. Accessibility and background microphone behavior must remain opt-in and clearly disclosed.
 For architecture notes, the updater/release FAQ, and review expectations, see [CONTRIBUTING.md](CONTRIBUTING.md).

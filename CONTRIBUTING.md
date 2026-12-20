@@ -20,7 +20,7 @@ On Windows, use `gradlew.bat` from a normal ASCII-only path if the JDK has troub
 ## Architecture notes
 
 - **Android entry point and lifecycle:** `app/src/main/java/com/vanie/ai/MainActivity.kt`
-- **Chat and Compose UI:** `ui/screens/ChatScreen.kt` and `ui/components/`
+- **Chat and Compose UI:** `ui/screens/ChatScreen.kt` and `ui/components/` (`VanieBrandAssets.kt` provides the shared `LiquidGlassContainer`, `DarkBlurredGlassLayer`, and `liquidGlassRimBrush` surface; `VanieSheets.kt` hosts `LiquidGlassExpansionSheet` with button-to-page `liquid-arrive` / `liquid-collapse` animations for Menu and Profile).
 - **Command routing and offline responses:** `brain/` and `nlp/`
 - **Device actions and accessibility:** `control/`, `service/`, and `notification/`
 - **Online providers:** `api/`; network features remain optional and must handle unavailable providers explicitly.
@@ -38,7 +38,7 @@ Before opening a pull request:
 3. Run `:app:testDebugUnitTest` and `:app:assembleDebug`.
 4. For UI changes, include a screenshot or a short description of the device/emulator used.
 5. Confirm no secrets, local config, generated APKs, or unrelated files are included.
-6. Target the `main` branch and fill in the repository pull-request template.
+6. Target the `master` branch and fill in the repository pull-request template.
 
 Use the issue templates for bug reports and feature requests. Include VANIE version, Android version, device/OEM, and relevant opt-in permissions when reporting device-specific behavior. Redact personal data from logs and screenshots.
 
@@ -46,16 +46,20 @@ Use the issue templates for bug reports and feature requests. Include VANIE vers
 
 The root `VANIE.apk` is retained as a compatibility fallback for existing updater clients. `app/build/outputs/` is generated locally and ignored. Versioned downloads should be attached to a GitHub Release, not committed as additional build outputs.
 
-1. On `main`, increment `versionCode` and set `versionName` in `app/build.gradle.kts`.
+1. On `master`, increment `versionCode` and set `versionName` in `app/build.gradle.kts`.
 2. Build the APK and verify that it is signed with the same certificate used by the currently distributed app. Android will reject an update signed by a different key.
 3. Update the root `VANIE.apk` fallback and `VANIE.apk.sha256` checksum for clients that have not yet moved to Release downloads.
-4. Push a tag matching the app version (for example `v3.7.7`) from a commit on `main`. The Android Release workflow checks the tag/version, APK metadata, and signer, then uploads the already-signed `VANIE.apk` and `SHA256SUMS.txt`. No signing key is uploaded to GitHub Actions.
+4. Push `master` (and mirror to `main` for legacy updater clients), then push a tag matching the app version (for example `v3.7.8`) from a commit on `master`. The Android Release workflow checks the tag/version, APK metadata, and signer, then uploads the already-signed `VANIE.apk` and `SHA256SUMS.txt`. No signing key is uploaded to GitHub Actions.
 
 The currently distributed APK uses the Android debug signing certificate. Its SHA-256 fingerprint is pinned in the release workflow to prevent accidentally publishing an APK that installed users cannot update to. Build locally with the existing key before pushing the version tag; never commit or share the keystore. Do not replace that key as part of routine releases.
 
 The in-app updater checks `main` directly (not the repository's default branch), uses cache-busted metadata requests and immutable commit URLs, and validates the APK's package/version and signer before installation. Main-branch downloads are also checked against their GitHub blob hash. If an update is not offered, first check that the APK `versionCode` is higher, the APK exists at the canonical path or in the latest Release, and the signing certificate matches.
 
 ## FAQ
+
+### Why is a newly committed change not showing up in the VANIE app updater?
+
+Two things must happen for installed clients to see new changes: (1) rebuild and commit the updated root `VANIE.apk` with a **higher `versionCode` and `versionName`** than the latest GitHub Release tag (otherwise the updater prefers the matching Release asset), and (2) keep `main` in sync with `master` because existing `v3.7.x` clients query `main/VANIE.apk` directly.
 
 ### Why is the APK not shown as a source file?
 
