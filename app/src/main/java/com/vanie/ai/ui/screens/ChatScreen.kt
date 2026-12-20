@@ -425,6 +425,7 @@ fun ChatScreen(
         if (openUpdateTrigger > 0) {
             showControlsSheet = false
             showUpdateDialog = true
+            onCheckUpdate()
         }
     }
 
@@ -845,9 +846,7 @@ fun ChatScreen(
             onOpenProfile = { showProfileSheet = true },
             onOpenUpdateDialog = {
                 showUpdateDialog = true
-                if (updateState.status == "idle") {
-                    onCheckUpdate()
-                }
+                onCheckUpdate()
             },
             onToggleTts = onToggleTts,
             onChangeSpeechRate = onChangeSpeechRate,
