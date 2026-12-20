@@ -78,7 +78,7 @@ No. VANIE includes local command/response functionality. Online providers and li
 Use Conventional Commit subjects such as `fix(updater): read APK metadata from main` or `docs: explain release signing`. Keep the primary author in Git's configured author fields. When a change is pair-authored, include a trailer:
 
 ```text
-Co-authored-by: aakanksha-hr <aakanksha-hr@users.noreply.github.com>
+Co-authored-by: aakanksha-hr <284811274+aakanksha-hr@users.noreply.github.com>
 ```
 
-The GitHub profile's public email is hidden; the noreply address above is used instead of guessing a personal address. Current project attribution: **Aayush Harinkhede** (primary maintainer) and **aakanksha-hr** (pair contributor).
+The GitHub profile's public email is private (`id: 284811274`), so GitHub's verified ID-based noreply address above is used instead of guessing a personal address. Current project attribution: **Aayush Harinkhede** (primary maintainer) and **aakanksha-hr** (pair contributor).
