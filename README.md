@@ -1,4 +1,4 @@
-# VANIE
+# VANIE 
 
 **A voice-first Android assistant for everyday device controls, chat, and hands-free workflows.**
 
