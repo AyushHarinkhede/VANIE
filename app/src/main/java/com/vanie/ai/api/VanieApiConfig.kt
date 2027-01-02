@@ -149,7 +149,7 @@ data class ApiSettingsSnapshot(
 
     fun effectiveBaseUrl(): String {
         val providerEnum = ApiProvider.fromId(provider)
-        return customBaseUrl.trim().ifBlank { providerEnum.defaultBaseUrl }
+        return if (providerEnum == ApiProvider.CUSTOM) customBaseUrl.trim() else providerEnum.defaultBaseUrl
     }
 
     fun effectiveWebSearchProvider(): WebSearchProvider {
