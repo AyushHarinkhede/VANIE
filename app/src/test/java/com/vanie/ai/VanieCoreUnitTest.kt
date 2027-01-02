@@ -158,6 +158,30 @@ class VanieCoreUnitTest {
     }
 
     @Test
+    fun savedCustomEndpointIsUsedByCustomProviderOnly() {
+        val requestedUrls = mutableListOf<String>()
+        val client = VanieOnlineApiClient(null, HttpTransport { url, _, _, _ ->
+            requestedUrls += url
+            HttpResponseData(404, "{}")
+        })
+        val saved = ApiSettingsSnapshot(
+            provider = ApiProvider.CUSTOM.id,
+            apiKey = "test-key",
+            customBaseUrl = " https://custom.example.test/v1 "
+        )
+
+        client.queryOnlineAi("hi", saved)
+        assertEquals(listOf("https://custom.example.test/v1/chat/completions"), requestedUrls)
+
+        ApiProvider.entries.filter { it != ApiProvider.CUSTOM }.forEach { provider ->
+            requestedUrls.clear()
+            client.queryOnlineAi("hi", saved.copy(provider = provider.id, model = ""))
+            assertTrue(provider.id, requestedUrls.isNotEmpty())
+            assertTrue(provider.id, requestedUrls.all { it.startsWith(provider.defaultBaseUrl) })
+        }
+    }
+
+    @Test
     fun onlineAiStructuredJsonAndPlainTextParsingWork() {
         val fencedJson = """
             ```json
